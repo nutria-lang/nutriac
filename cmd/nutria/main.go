@@ -3,8 +3,8 @@ package main
 import (
 	"flag"
 	"fmt"
-	"io/ioutil"
 	"log"
+	"os"
 
 	"github.com/nutria-lang/nutriac/compiler"
 )
@@ -16,7 +16,7 @@ func main() {
 	}
 
 	srcFile := flag.Arg(0)
-	data, err := ioutil.ReadFile(srcFile)
+	data, err := os.ReadFile(srcFile)
 	if err != nil {
 		log.Fatalf("read %s: %v", srcFile, err)
 	}

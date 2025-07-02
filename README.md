@@ -12,6 +12,7 @@ It currently supports tokenizing and parsing a very small subset of the language
 - `parser`    – simple parser building an AST
 - `ast`       – basic AST node definitions
 - `token`     – token definitions
+- `examples`  – sample Nutria programs
 
 ## Building
 
@@ -23,8 +24,14 @@ go build ./cmd/nutria
 
 To parse a `.nu` source file and print the AST:
 
-```
+```sh
 ./nutria path/to/file.nu
+```
+
+For example, try parsing the sample programs in `examples`:
+
+```sh
+./nutria examples/hello.nu
 ```
 
 This is only a start and not a fully working compiler yet.
