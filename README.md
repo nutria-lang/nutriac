@@ -4,6 +4,8 @@ This repository contains a minimal skeleton for the Nutria language compiler wri
 
 It currently supports tokenizing and parsing a very small subset of the language described in the [Nutria documentation](https://github.com/nutria-lang/nutria-docs/tree/main/docs).
 
+The normative v0.1 feature boundary is defined in the [Nutria Language Charter v0.1](docs/language/v0.1.md).
+
 ## Directory Structure
 
 - `cmd/nutria` – CLI entry point
