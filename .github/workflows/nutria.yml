@@ -33,9 +33,9 @@ jobs:
           test "$result" = '{"orders":2,"total_cents":4600}'
           printf '{' > sales-report/settings.json
           status=0
-          "$RUNNER_TEMP/nutria" --diagnostic-format=json sales-report/main.nutria january.json >report.json 2>report.err || status=$?
+          "$RUNNER_TEMP/nutria" --diagnostic-format=json sales-report/main.nutria january.json >failed-stdout.json 2>report.err || status=$?
           test "$status" -eq 1
-          test ! -s report.json
+          test ! -s failed-stdout.json
           grep -F '"code":"N4001"' report.err
           mkdir -p bad-source
           printf 'pkg main\nfun Main( {\n' > bad-source/main.nutria
@@ -45,5 +45,46 @@ jobs:
           fi
           test ! -s output.txt
           grep -F ':2:11: error[N1001]: expected identifier' diagnostic.txt
+      - name: Verify the documented report save command
+        shell: bash
+        run: |
+          # Run the exact quickstart snippet against a disposable report bundle.
+          cd "$RUNNER_TEMP"
+          mkdir -p examples
+          cp -R "$GITHUB_WORKSPACE/examples/sales_report" examples/
+          awk '
+            /^## Save a report without overwriting on failure$/ { section = 1 }
+            section && /^```sh$/ { code = 1; next }
+            code && /^```$/ { exit }
+            code { print }
+          ' examples/sales_report/README.md > save-report.sh
+          test -s save-report.sh
+
+          printf '{' > examples/sales_report/settings.json
+          if sh save-report.sh 2>save-report.err; then
+            echo "Expected invalid settings to fail"
+            exit 1
+          fi
+          test ! -e report.json
+          grep -F '"code":"N4001"' save-report.err
+
+          printf '{"orders":2,"total_cents":4600}\n' > expected.json
+          rm examples/sales_report/settings.json
+          sh save-report.sh
+          cmp expected.json report.json
+
+          printf '{}' > examples/sales_report/settings.json
+          if sh save-report.sh 2>save-report.err; then
+            echo "Expected missing adjustment_cents to fail"
+            exit 1
+          fi
+          cmp expected.json report.json
+          test -s save-report.err
+
+          printf '{"adjustment_cents":-100}' > examples/sales_report/settings.json
+          printf '{"orders":2,"total_cents":4500}\n' > expected.json
+          sh save-report.sh
+          cmp expected.json report.json
+          test -z "$(find . -maxdepth 1 -name 'report.json.*' -print)"
       - name: Verify REPL behavior in a pseudo-terminal
         run: python3 scripts/test-repl-terminal.py "$RUNNER_TEMP/nutria"
