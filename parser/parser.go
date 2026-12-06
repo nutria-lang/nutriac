@@ -211,6 +211,9 @@ func (p *parser) statement() ast.Stmt {
 		}
 		s.Value = p.expr(1)
 		p.nl()
+		if s.Kind == "forCondition" {
+			p.checkConditionColon()
+		}
 		s.Body = p.loopBody()
 		return s
 	case "let":
@@ -290,6 +293,7 @@ func (p *parser) conditional(at token.Pos) ast.Stmt {
 	defer p.enter()()
 	s := ast.Stmt{Kind: "if", At: at, Value: p.expr(1)}
 	p.nl()
+	p.checkConditionColon()
 	s.Body = p.block()
 	mark := p.i
 	p.nl()
@@ -302,6 +306,21 @@ func (p *parser) conditional(at token.Pos) ast.Stmt {
 		p.i = mark
 	}
 	return s
+}
+
+// A bare colon cannot continue a predicate. When operands follow, list
+// the comparison operators without guessing which ordering was intended.
+func (p *parser) checkConditionColon() {
+	if !p.at(":") {
+		return
+	}
+	t := p.cur()
+	hint := "Use a comparison operator between values: <, >, <=, >=, ==, or !=."
+	if p.peek(token.NL) || p.peek(token.EOF) || p.peek("{") {
+		hint = "Use '{' to open the block after the condition."
+	}
+	panic(&token.Diagnostic{At: t.At, Range: t.Span(), Code: token.Unexpected,
+		Message: "unexpected ':' in condition", Hint: hint})
 }
 
 var precedence = map[token.Kind]int{"||": 1, "&&": 2, "==": 3, "!=": 3, "<": 4, "<=": 4, ">": 4, ">=": 4, "..": 5, "+": 6, "-": 6, "*": 7, "/": 7, "%": 7}

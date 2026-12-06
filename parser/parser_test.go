@@ -3,6 +3,8 @@ package parser
 import (
 	"strings"
 	"testing"
+
+	"github.com/nutria-lang/nutriac/token"
 )
 
 func TestNewlinesAndRange(t *testing.T) {
@@ -45,5 +47,30 @@ func TestCallCloserAtBoundary(t *testing.T) {
 	}
 	if _, err := Parse("call.nutria", "pkg main\nfun Main() {\n  Println(\n    {\n      \"a\": [1, 2],\n    },\n  )\n}\n"); err != nil {
 		t.Fatalf("valid multiline call: %v", err)
+	}
+}
+
+func TestConditionColonHintDoesNotChangeValidConditions(t *testing.T) {
+	for _, fragment := range []string{
+		"if age : 2 {}",
+		"if false {} elseif age : 2 && age < 18 {}",
+		"for age : 2 {}",
+	} {
+		_, err := Parse("condition.nutria", "pkg main\nfun Main() { "+fragment+" }")
+		d, ok := err.(*token.Diagnostic)
+		if !ok || d.Message != "unexpected ':' in condition" || !strings.Contains(d.Hint, "<, >, <=, >=, ==, or !=") ||
+			!d.Range.Valid() || d.Range[3]-d.Range[1] != 1 {
+			t.Fatalf("%q gave %v", fragment, err)
+		}
+	}
+	_, err := Parse("condition.nutria", "pkg main\nfun Main() { if true:\n {} }")
+	if d, ok := err.(*token.Diagnostic); !ok || !strings.Contains(d.Hint, "open the block") {
+		t.Fatalf("completed condition with colon: %v", err)
+	}
+	for _, op := range []string{"<", ">", "<=", ">=", "==", "!="} {
+		src := "pkg main\nfun Main() { if {\"age\": 20}[\"age\"] " + op + " 2 {} }"
+		if _, err := Parse("condition.nutria", src); err != nil {
+			t.Fatalf("%q: %v", src, err)
+		}
 	}
 }

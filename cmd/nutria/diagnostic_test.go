@@ -108,3 +108,25 @@ func TestUnclosedCallPointsBeforeNextBlockBoundary(t *testing.T) {
 		t.Fatalf("unexpected machine diagnostic: %q, %v", agent.String(), err)
 	}
 }
+
+func TestConditionColonPointsToOperatorInBothFormats(t *testing.T) {
+	p := writeFixture(t, "pkg main\nfun Main() {\n  let age = 20\n  if age < 2 {\n    Println(\"baby\")\n  } elseif age : 2 && age < 18 {\n    Println(\"kid\")\n  }\n}\n")
+	var stdout, human, agent bytes.Buffer
+	if code := runCLI([]string{"--color=never", p}, &stdout, &human); code != 1 || stdout.Len() != 0 {
+		t.Fatalf("exit %d, stdout %q, stderr %q", code, stdout.String(), human.String())
+	}
+	if !strings.Contains(human.String(), ":6:16: error[N1001]: unexpected ':' in condition") ||
+		!strings.Contains(human.String(), "  | "+strings.Repeat(" ", 15)+"^\n") ||
+		!strings.Contains(human.String(), "hint: Use a comparison operator") {
+		t.Fatalf("unexpected human diagnostic: %q", human.String())
+	}
+	if code := runCLI([]string{"--diagnostic-format=json", p}, &stdout, &agent); code != 1 || stdout.Len() != 0 {
+		t.Fatalf("exit %d, stdout %q, stderr %q", code, stdout.String(), agent.String())
+	}
+	var diagnostic wireDiagnostic
+	want := token.Span{6, 16, 6, 17}
+	if err := json.Unmarshal(agent.Bytes(), &diagnostic); err != nil || diagnostic.Code != token.Unexpected ||
+		diagnostic.Span == nil || *diagnostic.Span != want || !strings.Contains(diagnostic.Hint, "comparison operator") {
+		t.Fatalf("unexpected machine diagnostic: %q, %v", agent.String(), err)
+	}
+}
