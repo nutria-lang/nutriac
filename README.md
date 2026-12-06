@@ -43,6 +43,11 @@ The CLI runs the package containing the entry file. Canonical source files
 end in .nutria. Explicit .nu entry files run in legacy mode; a .nutria
 package does not pick up a Nushell .nu file sitting next to it.
 
+## Performance
+
+Run `scripts/bench.sh` to measure parsing, interpreter workloads, and CLI
+startup. See the [pinned baseline and comparison method](docs/performance/README.md).
+
 ## Language status
 
 [The v0.2 charter update and migration guide](docs/language/v0.2.md)

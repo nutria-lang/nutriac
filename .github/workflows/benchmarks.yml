@@ -1,0 +1,36 @@
+name: Nutria benchmark report
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  report:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.26.2'
+          cache: false
+      - name: Run and publish benchmark sample (informational)
+        shell: bash
+        continue-on-error: true
+        run: |
+          log="$RUNNER_TEMP/nutria-bench.txt"
+          status=0
+          scripts/bench.sh -benchtime=150ms -count=3 >"$log" 2>&1 || status=$?
+          cat "$log"
+          {
+            echo '### Nutria benchmark sample'
+            echo 'Shared runner timings are informational, not regression thresholds.'
+            printf 'Benchmark process exit code: %s\n\n' "$status"
+            printf '%s\n' '```text'
+            cat "$log"
+            printf '%s\n' '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit "$status"
