@@ -1,6 +1,9 @@
 package token
 
-import "fmt"
+import (
+	"fmt"
+	"unicode/utf8"
+)
 
 type Kind string
 
@@ -11,9 +14,33 @@ type Pos struct {
 
 func (p Pos) String() string { return fmt.Sprintf("%s:%d:%d", p.File, p.Line, p.Column) }
 
+// Point and Span use one-based rune columns and an exclusive end.
+type Point struct{ Line, Column int32 }
+type Span [4]int32
+
+func (p Pos) Point() Point { return Point{int32(p.Line), int32(p.Column)} }
+func Between(start Pos, end Point) Span {
+	return Span{int32(start.Line), int32(start.Column), end.Line, end.Column}
+}
+func WordSpan(at Pos, word string) Span {
+	return Between(at, Point{int32(at.Line), int32(at.Column + utf8.RuneCountInString(word))})
+}
+func (s Span) Valid() bool { return s[0] > 0 && s[1] > 0 && s[2] > 0 && s[3] > 0 }
+
+const (
+	Unexpected       = "N1001"
+	UndefinedName    = "N2001"
+	ContractMismatch = "N3001"
+	IndexBounds      = "N3002"
+)
+
 type Diagnostic struct {
-	At      Pos
-	Message string
+	At         Pos
+	Range      Span
+	Code       string
+	Message    string
+	Hint       string
+	SourceLine string
 }
 
 func (d *Diagnostic) Error() string { return d.At.String() + ": " + d.Message }
@@ -22,7 +49,10 @@ type Token struct {
 	Kind Kind
 	Text string
 	At   Pos
+	End  Point
 }
+
+func (t Token) Span() Span { return Between(t.At, t.End) }
 
 const (
 	EOF        Kind = "end of file"

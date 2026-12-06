@@ -1,0 +1,56 @@
+# Nutria diagnostics
+
+Nutria stops at the first fatal error. CLI diagnostics go to stderr and
+the exit status is 1. Successful program output stays on stdout. Invalid
+CLI flags or usage are separate from language diagnostics and use status 2.
+
+For humans, the default shows the file, line, column, code, and message.
+When the failing source line was loaded, Nutria renders a bounded excerpt
+and caret range, with at most one hint. Color defaults to auto (terminal
+stderr); `--color=always` or `--color=never` overrides it. A nonempty
+`NO_COLOR` or `TERM=dumb` disables auto color. The position and caret
+remain meaningful without color. Tabs use four-column stops; visual
+width approximates wide and combining Unicode characters.
+
+For tools and agents, use:
+
+```sh
+nutria --diagnostic-format=json main.nutria
+```
+
+There is one JSON object per fatal diagnostic, on one stderr line.
+`code` and `message` are always included. When known, `file` is relative to
+the current directory if it is beneath it, otherwise absolute. The span
+`[startLine,startColumn,endLine,endColumn]` uses one-based lines and
+Unicode code-point columns, with an exclusive end. A zero-width span is
+a point (for example, end of file or an indirect call without individual
+argument source spans). `hint` is optional. Do not parse message wording
+to classify an error. The JSON omits ANSI, source excerpts, and tracebacks.
+
+| Code | Meaning |
+| --- | --- |
+| N1001 | Unexpected token or character |
+| N2001 | Undefined name |
+| N3001 | Argument contract mismatch |
+| N3002 | Index out of bounds |
+| N0000 | Other error without a dedicated code yet |
+
+A direct contract mismatch marks the argument expression. An index error
+marks the index expression. An undefined name receives a spelling hint
+only when there is a single nearby name; Nutria does not apply edits.
+
+## Size check
+
+Actual CLI stderr bytes for four small fixtures with relative
+`main.nutria` paths; includes the final newline. These are byte counts,
+not model token counts.
+
+| Example | Human (no color) | JSON Lines |
+| --- | ---: | ---: |
+| Unexpected token | 121 | 101 |
+| Undefined name (with hint) | 142 | 123 |
+| Argument contract | 141 | 111 |
+| Index out of bounds | 144 | 107 |
+
+Absolute paths or longer messages can make a record larger, and token
+counts depend on the model. Agents can open the reported range when needed.

@@ -55,7 +55,7 @@ func (s *scanner) take() rune {
 	return r
 }
 func (s *scanner) emit(k token.Kind, v string, at token.Pos) {
-	s.out = append(s.out, token.Token{Kind: k, Text: v, At: at})
+	s.out = append(s.out, token.Token{Kind: k, Text: v, At: at, End: s.pos.Point()})
 }
 func digit(r rune) bool { return r >= '0' && r <= '9' }
 func ident(r rune) bool { return r == '_' || unicode.IsLetter(r) }
@@ -150,7 +150,7 @@ func (s *scanner) next() error {
 			s.emit(token.Kind(r), string(r), p)
 			return nil
 		}
-		return &token.Diagnostic{At: p, Message: "unexpected character " + strconv.QuoteRune(r)}
+		return &token.Diagnostic{At: p, Range: token.Between(p, s.pos.Point()), Code: token.Unexpected, Message: "unexpected character " + strconv.QuoteRune(r)}
 	}
 	return nil
 }

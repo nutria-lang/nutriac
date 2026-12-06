@@ -33,6 +33,7 @@ type builtin func(*machine, token.Pos, []any) any
 type machine struct {
 	extension                      string
 	sourceBytes                    int
+	sources                        map[string]string
 	root                           string
 	out                            io.Writer
 	loaded                         map[string]*module
@@ -49,12 +50,26 @@ type frame struct {
 const sourceLimit = 1 << 20
 
 // Run executes the package in the directory of the given source file.
-func Run(filename string, out io.Writer) (err error) {
+func Run(filename string, out io.Writer) error { return run(filename, out, false) }
+
+// RunWithSource attaches the already loaded source line to a diagnostic for
+// CLI rendering. It never reopens the file after a failure.
+func RunWithSource(filename string, out io.Writer) error { return run(filename, out, true) }
+
+func run(filename string, out io.Writer, includeSource bool) (err error) {
+	var m machine
 	defer func() {
 		if v := recover(); v != nil {
 			d, ok := v.(*token.Diagnostic)
 			if !ok {
 				panic(v)
+			}
+			if src, found := m.sources[d.At.File]; found {
+				line := d.At.Line
+				if d.Range.Valid() {
+					line = int(d.Range[0])
+				}
+				d.SourceLine = diagnosticLine(src, line)
 			}
 			err = d
 		}
@@ -78,7 +93,10 @@ func Run(filename string, out io.Writer) (err error) {
 	if err != nil {
 		return &token.Diagnostic{At: at, Message: err.Error()}
 	}
-	m := machine{root: root, extension: filepath.Ext(filename), out: out, loaded: map[string]*module{}, loading: map[string]bool{}}
+	m = machine{root: root, extension: filepath.Ext(filename), out: out, loaded: map[string]*module{}, loading: map[string]bool{}}
+	if includeSource {
+		m.sources = make(map[string]string)
+	}
 	pkg := m.load(root, at)
 	if pkg.name != "main" {
 		m.fail(at, "entry package must be named main")
@@ -193,7 +211,11 @@ func (m *machine) load(dir string, at token.Pos) *module {
 		if m.sourceBytes > 8*sourceLimit {
 			m.fail(where, "total package source exceeds size limit")
 		}
-		p, err := Parse(path, string(src))
+		code := string(src)
+		if m.sources != nil {
+			m.sources[path] = code
+		}
+		p, err := Parse(path, code)
 		if err != nil {
 			panic(err)
 		}
@@ -288,7 +310,7 @@ func (m *machine) charge(at token.Pos, n int) {
 	}
 	m.steps += n
 }
-func (m *machine) call(fn *function, at token.Pos, args []any) any {
+func (m *machine) call(fn *function, at token.Pos, args []any, argExprs ...*ast.Expr) any {
 	if len(args) != len(fn.decl.Params) {
 		m.fail(at, "%s expects %d arguments, got %d", fn.decl.Name.Text, len(fn.decl.Params), len(args))
 	}
@@ -298,7 +320,7 @@ func (m *machine) call(fn *function, at token.Pos, args []any) any {
 		m.fail(at, "call depth limit exceeded")
 	}
 	if len(fn.contracts) != 0 {
-		m.checkContracts(fn, at, args)
+		m.checkContracts(fn, at, args, argExprs)
 	}
 	// A call owns its parameter bindings, even when the caller reuses
 	// its arguments slice. Values themselves are still shallowly shared.
@@ -563,7 +585,7 @@ func (m *machine) eval(f *frame, e *ast.Expr) any {
 		}
 		switch v := target.(type) {
 		case *function:
-			return m.call(v, e.At, args)
+			return m.call(v, e.At, args, e.Args[1:]...)
 		case builtin:
 			return v(m, e.At, args)
 		}
@@ -590,7 +612,7 @@ func (m *machine) eval(f *frame, e *ast.Expr) any {
 		}
 		return v
 	case "index":
-		return m.index(e.At, m.eval(f, e.Args[0]), m.eval(f, e.Args[1]))
+		return m.index(e.At, e.Args[1], m.eval(f, e.Args[0]), m.eval(f, e.Args[1]))
 	case "range":
 		var values []int64
 		for _, x := range e.Args {

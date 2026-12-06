@@ -1,6 +1,7 @@
 package compiler
 
 import (
+	"fmt"
 	"math"
 	"strconv"
 	"strings"
@@ -253,7 +254,7 @@ func (m *machine) binary(at token.Pos, op string, a, b any) any {
 	m.fail(at, "%s is not defined for %s and %s", op, typeName(a), typeName(b))
 	return nil
 }
-func (m *machine) index(at token.Pos, container, key any) any {
+func (m *machine) index(at token.Pos, keyExpr *ast.Expr, container, key any) any {
 	switch v := container.(type) {
 	case *list:
 		i, ok := key.(int64)
@@ -261,7 +262,8 @@ func (m *machine) index(at token.Pos, container, key any) any {
 			m.fail(at, "list index must be an integer")
 		}
 		if i < 0 || i >= int64(len(v.items)) {
-			m.fail(at, "list index %d out of bounds (length %d)", i, len(v.items))
+			panic(&token.Diagnostic{At: at, Range: keyExpr.Range, Code: token.IndexBounds,
+				Message: fmt.Sprintf("list index %d out of bounds (length %d)", i, len(v.items))})
 		}
 		return v.items[i]
 	case string:
@@ -270,7 +272,8 @@ func (m *machine) index(at token.Pos, container, key any) any {
 			m.fail(at, "string index must be an integer")
 		}
 		if i < 0 {
-			m.fail(at, "string index %d out of bounds", i)
+			panic(&token.Diagnostic{At: at, Range: keyExpr.Range, Code: token.IndexBounds,
+				Message: fmt.Sprintf("string index %d out of bounds", i)})
 		}
 		for _, r := range v {
 			if i == 0 {
@@ -278,7 +281,7 @@ func (m *machine) index(at token.Pos, container, key any) any {
 			}
 			i--
 		}
-		m.fail(at, "string index out of bounds")
+		panic(&token.Diagnostic{At: at, Range: keyExpr.Range, Code: token.IndexBounds, Message: "string index out of bounds"})
 	case *ordered:
 		if v.set {
 			m.fail(at, "sets cannot be indexed")

@@ -38,8 +38,9 @@ type MatchArm struct {
 	Body  []Stmt
 }
 type Expr struct {
-	Kind string
-	At   token.Pos
-	Text string
-	Args []*Expr
+	Kind  string
+	At    token.Pos
+	Text  string
+	Args  []*Expr
+	Range token.Span
 }

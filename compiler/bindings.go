@@ -1,6 +1,8 @@
 package compiler
 
 import (
+	"fmt"
+
 	"github.com/nutria-lang/nutriac/ast"
 	"github.com/nutria-lang/nutriac/token"
 )
@@ -35,7 +37,8 @@ func (m *machine) validateBindings(fn *function) {
 				_, function := fn.pkg.funcs[e.Text]
 				_, builtin := core[e.Text]
 				if !local && !imported && !function && !builtin {
-					m.fail(e.At, "undefined name %s", e.Text)
+					panic(&token.Diagnostic{At: e.At, Range: token.WordSpan(e.At, e.Text), Code: token.UndefinedName,
+						Message: fmt.Sprintf("undefined name %s", e.Text), Hint: nameHint(e.Text, visible, fn)})
 				}
 			}
 			for i := len(e.Args) - 1; i >= 0; i-- {

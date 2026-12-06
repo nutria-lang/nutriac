@@ -35,4 +35,4 @@ jobs:
             exit 1
           fi
           test ! -s output.txt
-          grep -F ':2:11: expected identifier' diagnostic.txt
+          grep -F ':2:11: error[N1001]: expected identifier' diagnostic.txt

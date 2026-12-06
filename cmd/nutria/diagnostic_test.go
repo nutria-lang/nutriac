@@ -1,0 +1,89 @@
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"unicode/utf8"
+
+	"github.com/nutria-lang/nutriac/token"
+)
+
+func writeFixture(t *testing.T, body string) string {
+	t.Helper()
+	p := filepath.Join(t.TempDir(), "main.nutria")
+	if err := os.WriteFile(p, []byte(body), 0600); err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+func TestDiagnosticFormats(t *testing.T) {
+	for _, tc := range []struct {
+		name, source, line, marked, code, message, hint string
+		number, offset                                  int
+	}{
+		{"unexpected", "pkg main\nfun Main() { Println(]) }\n", "fun Main() { Println(]) }", "]", token.Unexpected, "expected an expression", "", 2, 21},
+		{"unknown Unicode tab", "\uFEFFpkg main\r\nfun Main() {\r\n\tlet total = 0\r\n\tPrintln(\"漢é\", totla)\r\n}\r\n", "\tPrintln(\"漢é\", totla)", "totla", token.UndefinedName, "undefined name totla", "Did you mean \"total\"?", 4, 19},
+		{"contract", "pkg main\nfun Main() { Need(\"x\" + \"y\") }\nfun Need(n: Int) { Println(\"unreachable\") }\n", "fun Main() { Need(\"x\" + \"y\") }", "\"x\" + \"y\"", token.ContractMismatch, "Need: parameter n expects Int, got String", "", 2, 18},
+		{"index", "pkg main\nfun Main() { Println([0][1 + 2]) }\n", "fun Main() { Println([0][1 + 2]) }", "1 + 2", token.IndexBounds, "list index 3 out of bounds", "", 2, 25},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := writeFixture(t, tc.source)
+			var out, text, machine bytes.Buffer
+			if rc := runCLI([]string{"--color=never", p}, &out, &text); rc != 1 || out.Len() != 0 {
+				t.Fatalf("code %d, stdout %q, stderr %q", rc, out.String(), text.String())
+			}
+			if rc := runCLI([]string{"--diagnostic-format=json", "--color=always", p}, &out, &machine); rc != 1 || out.Len() != 0 {
+				t.Fatalf("code %d, stdout %q, stderr %q", rc, out.String(), machine.String())
+			}
+			var got wireDiagnostic
+			if err := json.Unmarshal(machine.Bytes(), &got); err != nil {
+				t.Fatal(err)
+			}
+			start := utf8.RuneCountInString(tc.line[:strings.Index(tc.line, tc.marked)]) + 1
+			want := token.Span{int32(tc.number), int32(start), int32(tc.number), int32(start + utf8.RuneCountInString(tc.marked))}
+			if got.Span == nil || *got.Span != want || got.Code != tc.code || got.Hint != tc.hint || !strings.Contains(got.Message, tc.message) {
+				t.Fatalf("diagnostic %+v span %v, want %v", got, got.Span, want)
+			}
+			if got.File == "" || !strings.HasSuffix(got.File, "main.nutria") ||
+				strings.Count(machine.String(), "\n") != 1 || strings.Contains(machine.String(), "\\u001b") ||
+				strings.Contains(machine.String(), "sourceLine") || machine.Len() > 350 {
+				t.Fatalf("bad JSON line (%d bytes): %q", machine.Len(), machine.String())
+			}
+			lines := strings.Split(text.String(), "\n")
+			wantCaret := "  | " + strings.Repeat(" ", tc.offset) + strings.Repeat("^", utf8.RuneCountInString(tc.marked))
+			if len(lines) < 4 || !strings.Contains(lines[0], "error["+tc.code+"]") || lines[2] != wantCaret || strings.Contains(text.String(), "\x1b") {
+				t.Fatalf("human output %q; want underline %q", text.String(), wantCaret)
+			}
+			t.Logf("text=%d bytes JSON=%d bytes", text.Len(), machine.Len())
+		})
+	}
+}
+
+func TestColorIsOptionalAndDoesNotLeakSourceEscapes(t *testing.T) {
+	t.Setenv("NO_COLOR", "1")
+	p := writeFixture(t, "pkg main\nfun Main() { Println(]) }\n")
+	for _, mode := range []string{"auto", "never", "always"} {
+		var out, err bytes.Buffer
+		if rc := runCLI([]string{"--color=" + mode, p}, &out, &err); rc != 1 || strings.Contains(err.String(), "\x1b[1;31m") != (mode == "always") {
+			t.Fatalf("mode %q code %d: %q", mode, rc, err.String())
+		}
+	}
+	var out bytes.Buffer
+	writeDiagnostic(&out, &token.Diagnostic{At: token.Pos{File: "main.nutria", Line: 2, Column: 305}, SourceLine: strings.Repeat("a", 300) + "\x1b[31m" + strings.Repeat("x", 1000), Message: strings.Repeat("漢", 1000)}, "text", false)
+	if strings.Contains(out.String(), "\x1b") || out.Len() > 650 || !strings.Contains(out.String(), "…") {
+		t.Fatalf("unsafe or unbounded output (%d bytes)", out.Len())
+	}
+}
+
+func TestJSONSuccessLeavesProgramOutputAlone(t *testing.T) {
+	p := writeFixture(t, "pkg main\nfun Main() { Println(\"ok\") }\n")
+	var out, err bytes.Buffer
+	if status := runCLI([]string{"--diagnostic-format=json", p}, &out, &err); status != 0 || out.String() != "ok\n" || err.Len() != 0 {
+		t.Fatalf("status %d, %q, %q", status, out.String(), err.String())
+	}
+}

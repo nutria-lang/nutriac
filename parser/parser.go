@@ -50,9 +50,12 @@ func (p *parser) eat(k token.Kind) bool {
 	return false
 }
 func (p *parser) fail(at token.Pos, msg string) { panic(&token.Diagnostic{At: at, Message: msg}) }
+func (p *parser) unexpected(t token.Token, message string) {
+	panic(&token.Diagnostic{At: t.At, Range: t.Span(), Code: token.Unexpected, Message: message})
+}
 func (p *parser) need(k token.Kind) token.Token {
 	if !p.at(k) {
-		p.fail(p.cur().At, fmt.Sprintf("expected %s, found %s", k, p.cur().Kind))
+		p.unexpected(p.cur(), fmt.Sprintf("expected %s, found %s", k, p.cur().Kind))
 	}
 	return p.read()
 }
@@ -69,7 +72,7 @@ func (p *parser) end() {
 		return
 	}
 	if !p.at(token.NL) && !p.at(";") {
-		p.fail(p.cur().At, "expected a newline or semicolon")
+		p.unexpected(p.cur(), "expected a newline or semicolon")
 	}
 	p.sep()
 }
@@ -361,9 +364,10 @@ func (p *parser) expr(min int) *ast.Expr {
 			}
 		}
 	default:
-		p.fail(t.At, "expected an expression, found "+string(t.Kind))
+		p.unexpected(t, "expected an expression, found "+string(t.Kind))
 	}
 	for {
+		x.Range = token.Between(t.At, p.ts[p.i-1].End)
 		op := p.cur()
 		switch op.Kind {
 		case "(":

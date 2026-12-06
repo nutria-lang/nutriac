@@ -1,6 +1,11 @@
 package compiler
 
-import "github.com/nutria-lang/nutriac/token"
+import (
+	"fmt"
+
+	"github.com/nutria-lang/nutriac/ast"
+	"github.com/nutria-lang/nutriac/token"
+)
 
 type parameterContract struct {
 	slot int
@@ -38,7 +43,7 @@ func contractKind(value any) string {
 	}
 }
 
-func (m *machine) checkContracts(fn *function, at token.Pos, args []any) {
+func (m *machine) checkContracts(fn *function, at token.Pos, args []any, argExprs []*ast.Expr) {
 	for _, c := range fn.contracts {
 		value := args[c.slot]
 		got := contractKind(value)
@@ -48,6 +53,11 @@ func (m *machine) checkContracts(fn *function, at token.Pos, args []any) {
 		if got == "" {
 			got = typeName(value)
 		}
-		m.fail(at, "%s: parameter %s expects %s, got %s", fn.decl.Name.Text, fn.decl.Params[c.slot].Text, c.kind, got)
+		var span token.Span
+		if c.slot < len(argExprs) {
+			span = argExprs[c.slot].Range
+		}
+		panic(&token.Diagnostic{At: at, Range: span, Code: token.ContractMismatch,
+			Message: fmt.Sprintf("%s: parameter %s expects %s, got %s", fn.decl.Name.Text, fn.decl.Params[c.slot].Text, c.kind, got)})
 	}
 }

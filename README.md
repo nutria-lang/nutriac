@@ -44,6 +44,12 @@ The CLI runs the package containing the entry file. Canonical source files
 end in .nutria. Explicit .nu entry files run in legacy mode; a .nutria
 package does not pick up a Nushell .nu file sitting next to it.
 
+## Diagnostics
+
+By default, errors show a source range and caret where available. For
+tools, `--diagnostic-format=json` emits compact JSON Lines to stderr.
+See [diagnostic codes and output formats](docs/language/diagnostics.md).
+
 ## Performance
 
 Run `scripts/bench.sh` to measure parsing, interpreter workloads, and CLI
