@@ -23,13 +23,14 @@ func source(t *testing.T, root, name, body string) string {
 }
 func TestExamples(t *testing.T) {
 	cases := map[string]string{
-		"list_preview":   "{\"preview\":[{\"count\":3,\"word\":\"tea\"},{\"count\":2,\"word\":\"café\"},{\"count\":2,\"word\":\"coffee\"},{\"omitted\":1}],\"rows\":4}\n",
-		"gcd":            "6\n21\n1\n24\n6\n0\n",
-		"hello":          "Hello, Nutria!\n",
-		"if_else":        "You are an adult!\n",
-		"loop_range":     "1 2 3 4 5 6 7 8 9 10\n",
-		"word_frequency": "tea 3\ncoffee 2\ncafé 2\nwater 1\n",
-		"sales_report":   "{\"orders\":3,\"total_cents\":1999}\n",
+		"text_word_frequency": "of 3\nwas 2\nabout 1\nage 1\nan 1\nbienvenu 1\nbishop 1\ncharles 1\nd 1\nfive 1\n",
+		"list_preview":        "{\"preview\":[{\"count\":3,\"word\":\"tea\"},{\"count\":2,\"word\":\"café\"},{\"count\":2,\"word\":\"coffee\"},{\"omitted\":1}],\"rows\":4}\n",
+		"gcd":                 "6\n21\n1\n24\n6\n0\n",
+		"hello":               "Hello, Nutria!\n",
+		"if_else":             "You are an adult!\n",
+		"loop_range":          "1 2 3 4 5 6 7 8 9 10\n",
+		"word_frequency":      "tea 3\ncoffee 2\ncafé 2\nwater 1\n",
+		"sales_report":        "{\"orders\":3,\"total_cents\":1999}\n",
 	}
 	for name, want := range cases {
 		t.Run(name, func(t *testing.T) {

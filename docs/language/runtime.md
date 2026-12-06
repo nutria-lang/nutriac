@@ -18,7 +18,7 @@ Imports come after the package line, before functions. Use import helper,
 import enc/json, import helper as H, a quoted path, or grouped imports in
 parentheses. Import aliases are file-scoped. Named local paths resolve
 below the entry file's directory, not against the caller's working directory.
-enc/json, collections/dict, collections/list, and core/result are reserved
+enc/json, collections/dict, collections/list, core/result, and io/text are reserved
 built-in packages. Absolute paths, parent
 segments, imports escaping the program root, and cycles are rejected.
 Package-level functions whose names begin with an uppercase Unicode letter
@@ -176,6 +176,16 @@ without entering either arm. Control flow inside an arm works as in an
 `if` block. `match` is a reserved keyword; `ok` and `err` are arm
 labels only in that context. There is no match expression or general
 pattern matching. The `result.*` helpers remain supported.
+
+With `import io/text`, `text.Load(path)` reads a regular UTF-8 file
+(relative to the program root, maximum 1 MiB) and returns a string.
+It uses the same path and symlink checks as JSON input, and stops on
+failure. `text.Words(s)` returns a case-preserving list of Unicode
+letter runs: combining marks can extend a run but cannot start one.
+Digits and punctuation split runs. `text.Lower(s)` applies simple
+Unicode lowercasing; it does not normalize or perform full case folding.
+Tokenization and lowercasing charge the existing execution budget.
+The text API does not stream or implement locale-specific word segmentation.
 
 Errors carry a source file, line, and column and produce a nonzero CLI
 exit status. The prototype bounds source size, runtime expression and call

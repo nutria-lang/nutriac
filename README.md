@@ -21,6 +21,7 @@ From this checkout, build and test with Go 1.21 or later:
     ./nutria examples/loop_range/main.nutria
     ./nutria examples/sales_report/main.nutria
     ./nutria examples/word_frequency/main.nutria
+    ./nutria examples/text_word_frequency/main.nutria
     ./nutria examples/list_preview/main.nutria
     ./nutria examples/json_batch/main.nutria
     ./nutria examples/gcd/main.nutria
@@ -29,7 +30,8 @@ The sales report outputs {"orders":3,"total_cents":1999}. It reads a JSON
 file, calls a sibling file's function, imports a local package, and emits
 deterministic JSON so the output can be piped into another tool. The
 word-frequency example counts a pre-tokenized JSON list in a single pass
-using indexed dictionary assignment and `dict.Get`. The list preview builds
+using indexed dictionary assignment and `dict.Get`. The [plain-text example](examples/text_word_frequency)
+reads a bounded UTF-8 book excerpt, tokenizes it, and prints the top ten. The list preview builds
 rows with `list.Append`, ranks them with a named comparator passed to
 `list.Sorted`, and copies a prefix with strict `list.Slice`. The ranking is
 count descending, then word ascending for ties. Two examples test

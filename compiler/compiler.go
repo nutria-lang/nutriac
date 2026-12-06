@@ -254,6 +254,9 @@ func (m *machine) load(dir string, at token.Pos) *module {
 			case "collections/list":
 				imports[a.Text] = listModule()
 				continue
+			case "io/text":
+				imports[a.Text] = textModule()
+				continue
 			case "core/result":
 				imports[a.Text] = resultModule()
 				continue
