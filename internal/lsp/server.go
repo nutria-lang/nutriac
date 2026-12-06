@@ -133,11 +133,13 @@ func (s *server) handle(msg request) (bool, error) {
 			}
 			s.ready = true
 			return false, write(s.out, map[string]any{"id": msg.ID, "result": map[string]any{
-				"capabilities": map[string]any{"positionEncoding": "utf-16", "definitionProvider": true, "documentFormattingProvider": true, "textDocumentSync": map[string]any{"openClose": true, "change": 1, "save": true}},
+				"capabilities": map[string]any{"positionEncoding": "utf-16", "definitionProvider": true, "hoverProvider": true, "documentFormattingProvider": true, "textDocumentSync": map[string]any{"openClose": true, "change": 1, "save": true}},
 				"serverInfo":   map[string]any{"name": "nutria"},
 			}})
 		case "textDocument/definition":
 			return false, s.definition(msg)
+		case "textDocument/hover":
+			return false, s.hover(msg)
 		case "textDocument/formatting":
 			return false, s.formatting(msg)
 		case "shutdown":

@@ -49,7 +49,10 @@ unsaved changes in open local imports. **Go to Definition** jumps to
 functions (including local imported functions) and local declarations,
 using unsaved edits in both files. If the current source does not
 resolve a name, there is no jump. Built-ins and dynamic members are not
-navigation targets. These features never execute the script.
+navigation targets. **Hover** over a resolved Nutria function reference to
+see its parameters and runtime contracts. It respects unsaved edits, just
+like Go to Definition, and does not guess at unresolved names, built-ins,
+or dynamic members. These features never execute the script.
 In the command palette, run **editor: format** (Format Document) with a
 Nutria file open. It formats the whole current buffer, including unsaved
 changes, without saving it. Syntax errors leave it unchanged; unresolved

@@ -26,7 +26,7 @@ func TestDefinitionProtocolUsesCurrentBuffers(t *testing.T) {
 	savedMain := "pkg main\nfun Main() { Println(1 / 0) }\n"
 	main := "pkg main\nimport \"my report\" as r\nfun Main() { Println(\"😀\", r.Make()); Println(1 / 0) }\n"
 	saved := "pkg report\nfun Make() { ret 0 }\n"
-	moved := "pkg report\r\n\r\n\r\nfun Make() { ret 0 }\r\n"
+	moved := "pkg report\r\n\r\n\r\nfun Make(n: Int, label, _: List) { ret 0 }\r\n"
 	for path, src := range map[string]string{entry: savedMain, target: saved} {
 		if err := os.WriteFile(path, []byte(src), 0600); err != nil {
 			t.Fatal(err)
@@ -47,6 +47,9 @@ func TestDefinitionProtocolUsesCurrentBuffers(t *testing.T) {
 	ask := func(id any, uri string, p position) {
 		send(id, "textDocument/definition", map[string]any{"textDocument": document{URI: uri}, "position": p})
 	}
+	hover := func(id string) {
+		send(id, "textDocument/hover", map[string]any{"textDocument": document{URI: mainURI}, "position": pos})
+	}
 	edit := func(v int, src string) {
 		send(nil, "textDocument/didChange", map[string]any{"textDocument": document{URI: targetURI, Version: v},
 			"contentChanges": []map[string]string{{"text": src}}})
@@ -55,12 +58,15 @@ func TestDefinitionProtocolUsesCurrentBuffers(t *testing.T) {
 	send(nil, "textDocument/didOpen", map[string]any{"textDocument": document{URI: mainURI, Text: main, Version: 1}})
 	send(nil, "textDocument/didOpen", map[string]any{"textDocument": document{URI: targetURI, Text: saved, Version: 1}})
 	ask(1, mainURI, pos)
+	hover("saved")
 	edit(2, moved)
 	ask(2, mainURI, pos)
+	hover("unsaved")
 	ask(3, mainURI, position{2, 1000})
 	ask(4, pathURI(filepath.Join(t.TempDir(), "main.nutria")), pos)
 	edit(3, "pkg report\nfun Make(")
 	ask(5, mainURI, pos)
+	hover("invalid")
 	edit(4, moved)
 	ask(6, mainURI, pos)
 	send(7, "shutdown", nil)
@@ -111,6 +117,21 @@ func TestDefinitionProtocolUsesCurrentBuffers(t *testing.T) {
 		if string(responses[id]) != "null" {
 			t.Errorf("response %s should not jump: %s", id, responses[id])
 		}
+	}
+	if !bytes.Contains(responses[`"init"`], []byte(`"hoverProvider":true`)) {
+		t.Fatalf("hover capability missing: %s", responses[`"init"`])
+	}
+	for id, signature := range map[string]string{
+		`"saved"`: "fun Make()", `"unsaved"`: "fun Make(n: Int, label, _: List)",
+	} {
+		var got hoverInfo
+		want := hoverInfo{markupContent{"plaintext", signature}, span{position{2, pos.Character - 2}, position{2, pos.Character + 2}}}
+		if err := json.Unmarshal(responses[id], &got); err != nil || got != want {
+			t.Errorf("hover %s: %+v, want %+v, err %v", id, got, want, err)
+		}
+	}
+	if got := string(responses[`"invalid"`]); got != "null" {
+		t.Errorf("hover used stale signature: %s", got)
 	}
 	data, err := os.ReadFile(target)
 	if err != nil || string(data) != saved {

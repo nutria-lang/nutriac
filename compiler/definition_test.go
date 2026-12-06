@@ -58,7 +58,7 @@ fun Sibling(input: Int) {
     ret input
 }
 `
-	const report = "pkg report\nfun Réport(total) { ret total }\nfun private(){ ret 0 }\n"
+	const report = "pkg report\nfun Réport(total: Int) { ret total }\nfun private(){ ret 0 }\n"
 	const saved = "pkg report\nfun Réport(old) { ret old }\nfun private(){ ret 0 }\n"
 	entry := source(t, root, "main.nutria", "pkg main\nfun Main() { Println(0) }\n")
 	other := source(t, root, "sibling.nutria", sibling)
@@ -106,6 +106,28 @@ fun Sibling(input: Int) {
 	} {
 		if got := FindDefinition(entry, overlay, entry, occurrence(t, main, c.line, c.name)); got != nil {
 			t.Fatalf("%s should not resolve: %+v", c.line, got)
+		}
+	}
+	for _, tc := range []struct{ line, name, signature string }{
+		{"Sibling(1)", "Sibling", "fun Sibling(input: Int)"},
+		{"r.Réport(total)", "Réport", "fun Réport(total: Int)"},
+		{"total = 2", "total", ""},
+		{"r.private()", "private", ""},
+		{"Println(unknown)", "unknown", ""},
+		{"json.TryLoad", "TryLoad", ""},
+		{"unknown)", "Println", ""},
+	} {
+		at := occurrence(t, main, tc.line, tc.name)
+		got := FindFunctionHover(entry, overlay, entry, at)
+		if tc.signature == "" {
+			if got != nil {
+				t.Errorf("hover for %s = %+v, want none", tc.name, got)
+			}
+		} else {
+			want := &FunctionHover{tc.signature, token.WordSpan(token.Pos{File: entry, Line: int(at.Line), Column: int(at.Column)}, tc.name)}
+			if got == nil || *got != *want {
+				t.Errorf("hover for %s = %+v, want %+v", tc.name, got, want)
+			}
 		}
 	}
 	overlay[imported] = "pkg report\nfun Réport("

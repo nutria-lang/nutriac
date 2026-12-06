@@ -30,20 +30,8 @@ func (s *server) definition(msg request) error {
 }
 
 func (s *server) findDefinition(uri string, pos position) *location {
-	path, ok := uriPath(uri)
-	if !ok || !s.allowed(path) || !nutriaSource(path) {
-		return nil
-	}
-	doc, open := s.docs[path]
-	if !open {
-		return nil
-	}
-	at, ok := sourcePoint(doc.Text, pos)
+	entry, path, _, at, ok := s.symbolOrigin(uri, pos)
 	if !ok {
-		return nil
-	}
-	entry := s.entry(path)
-	if entry == "" {
 		return nil
 	}
 	target := compiler.FindDefinition(entry, s.sourceOverlay(), path, at)
@@ -57,6 +45,27 @@ func (s *server) findDefinition(uri string, pos position) *location {
 		targetURI = buffer.URI
 	}
 	return &location{targetURI, span{utf16Position(target.Source, a), utf16Position(target.Source, b)}}
+}
+
+// symbolOrigin requires a current open document for all symbol queries.
+func (s *server) symbolOrigin(uri string, pos position) (entry, path string, doc document, at token.Point, ok bool) {
+	path, ok = uriPath(uri)
+	if !ok || !s.allowed(path) || !nutriaSource(path) {
+		return "", "", document{}, token.Point{}, false
+	}
+	doc, open := s.docs[path]
+	if !open {
+		return "", "", document{}, token.Point{}, false
+	}
+	at, ok = sourcePoint(doc.Text, pos)
+	if !ok {
+		return "", "", document{}, token.Point{}, false
+	}
+	entry = s.entry(path)
+	if entry == "" {
+		return "", "", document{}, token.Point{}, false
+	}
+	return entry, path, doc, at, true
 }
 
 // sourcePoint maps an LSP position to the lexer's one-based rune coordinates.

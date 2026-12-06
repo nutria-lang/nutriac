@@ -50,7 +50,7 @@ func (m *machine) validateBindings(fn *function) {
 						target := imported.funcs[e.Text]
 						if query != nil {
 							if target != nil && exported(e.Text) && !fn.ambiguousImports[alias] && !imported.ambiguous[e.Text] {
-								query.link(e.At, e.Text, target.decl.Name.At)
+								query.link(e.At, e.Text, target.decl.Name.At, &target.decl)
 							}
 						} else if !imported.partial {
 							_, native := imported.native[e.Text]
@@ -73,9 +73,9 @@ func (m *machine) validateBindings(fn *function) {
 				_, builtin := core[e.Text]
 				if query != nil {
 					if local && ambiguous[e.Text] == 0 {
-						query.link(e.At, e.Text, declaration)
+						query.link(e.At, e.Text, declaration, nil)
 					} else if !local && !imported && function != nil && !fn.pkg.ambiguous[e.Text] {
-						query.link(e.At, e.Text, function.decl.Name.At)
+						query.link(e.At, e.Text, function.decl.Name.At, &function.decl)
 					}
 				} else if !local && !imported && function == nil && !builtin {
 					m.report(&token.Diagnostic{At: e.At, Range: token.WordSpan(e.At, e.Text), Code: token.UndefinedName,
@@ -117,7 +117,7 @@ func (m *machine) validateBindings(fn *function) {
 				if declaration, ok := visible[name.Text]; !ok {
 					m.bindingError(name.At, "assignment to undeclared local %q; use let to declare it", name.Text)
 				} else if query != nil && ambiguous[name.Text] == 0 {
-					query.link(name.At, name.Text, declaration)
+					query.link(name.At, name.Text, declaration, nil)
 				}
 			}
 			checkExpr(s.Target)
