@@ -28,5 +28,12 @@ import sys
 print("Zed settings (development binary):")
 print(json.dumps({"lsp": {"nutria": {"binary": {
     "path": sys.argv[1], "arguments": ["--lsp"],
-}}}}, indent=2))
+}}}, "languages": {"Nutria": {
+    "tab_size": 4,
+    "formatter": "language_server",
+    "format_on_save": "off",
+    # Let only the formatter touch the buffer during Format Document.
+    "remove_trailing_whitespace_on_save": False,
+    "ensure_final_newline_on_save": False,
+}}}, indent=2))
 PYTHON

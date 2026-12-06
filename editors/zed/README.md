@@ -27,6 +27,15 @@ to stderr. The binary path must end in /nutria, not just the directory:
         "arguments": ["--lsp"]
       }
     }
+  },
+  "languages": {
+    "Nutria": {
+      "tab_size": 4,
+      "formatter": "language_server",
+      "format_on_save": "off",
+      "remove_trailing_whitespace_on_save": false,
+      "ensure_final_newline_on_save": false
+    }
   }
 }
 ```
@@ -41,5 +50,15 @@ functions (including local imported functions) and local declarations,
 using unsaved edits in both files. If the current source does not
 resolve a name, there is no jump. Built-ins and dynamic members are not
 navigation targets. These features never execute the script.
-This prototype does not provide completion, formatting, or project-wide
+In the command palette, run **editor: format** (Format Document) with a
+Nutria file open. It formats the whole current buffer, including unsaved
+changes, without saving it. Syntax errors leave it unchanged; unresolved
+names and imports do not block formatting. The settings above keep Zed's
+own whitespace cleanup out of the formatter path. Nutria uses four spaces
+for indentation. To opt in to formatting on save, change the Nutria
+`format_on_save` setting to `"on"`.
+
+After updating an existing dev installation, prepare and install the updated
+extension, apply the printed settings, and restart the language server.
+This prototype does not provide Format Selection, completion, or project-wide
 discovery of unrelated entry packages.

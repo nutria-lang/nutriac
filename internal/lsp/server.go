@@ -25,9 +25,10 @@ const (
 )
 
 type document struct {
-	URI     string
-	Text    string
-	Version int
+	URI       string
+	Text      string
+	Version   int
+	overLimit bool
 }
 type position struct {
 	Line      int `json:"line"`
@@ -132,11 +133,13 @@ func (s *server) handle(msg request) (bool, error) {
 			}
 			s.ready = true
 			return false, write(s.out, map[string]any{"id": msg.ID, "result": map[string]any{
-				"capabilities": map[string]any{"positionEncoding": "utf-16", "definitionProvider": true, "textDocumentSync": map[string]any{"openClose": true, "change": 1, "save": true}},
+				"capabilities": map[string]any{"positionEncoding": "utf-16", "definitionProvider": true, "documentFormattingProvider": true, "textDocumentSync": map[string]any{"openClose": true, "change": 1, "save": true}},
 				"serverInfo":   map[string]any{"name": "nutria"},
 			}})
 		case "textDocument/definition":
 			return false, s.definition(msg)
+		case "textDocument/formatting":
+			return false, s.formatting(msg)
 		case "shutdown":
 			s.stopped = true
 			return false, write(s.out, map[string]any{"id": msg.ID, "result": nil})
@@ -177,6 +180,7 @@ func (s *server) handle(msg request) (bool, error) {
 		}
 		if !s.fits(path, args.TextDocument.Text) {
 			args.TextDocument.Text = "" // Invalid overlay, never fall back to saved text.
+			args.TextDocument.overLimit = true
 			s.docs[path] = args.TextDocument
 			return true, s.tooLarge(args.TextDocument)
 		}
@@ -188,6 +192,7 @@ func (s *server) handle(msg request) (bool, error) {
 		args.TextDocument.Text = args.Changes[0].Text
 		if !s.fits(path, args.TextDocument.Text) {
 			args.TextDocument.Text = "" // Leave an invalid overlay until the next edit or close.
+			args.TextDocument.overLimit = true
 			s.docs[path] = args.TextDocument
 			return true, s.tooLarge(args.TextDocument)
 		}

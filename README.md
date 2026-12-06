@@ -58,7 +58,9 @@ It normalizes spacing without wrapping or reordering imports. Existing line
 breaks, literal spellings, and comment contents stay intact. It formats one
 regular file at a time; it does not load imports, check names, or execute code.
 A syntax error leaves the file unchanged. Add `--diagnostic-format=json` to
-get the same structured diagnostic format as `nutria --check`.
+get the same structured diagnostic format as `nutria --check`. In Zed,
+[Format Document](editors/zed/README.md) uses the same formatter on the
+unsaved buffer. Formatting on save is off in the provided setup.
 
 ## Diagnostics
 
