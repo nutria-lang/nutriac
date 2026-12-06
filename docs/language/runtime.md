@@ -18,7 +18,7 @@ Imports come after the package line, before functions. Use import helper,
 import enc/json, import helper as H, a quoted path, or grouped imports in
 parentheses. Import aliases are file-scoped. Named local paths resolve
 below the entry file's directory, not against the caller's working directory.
-enc/json and collections/dict are reserved built-in packages. Absolute paths, parent
+enc/json, collections/dict, and core/result are reserved built-in packages. Absolute paths, parent
 segments, imports escaping the program root, and cycles are rejected.
 Package-level functions whose names begin with an uppercase Unicode letter
 are exported. Lowercase functions are private. pub is reserved.
@@ -87,6 +87,20 @@ dictionary, or set. enc/json provides Load (relative file path), Loads
 objects use string keys, reject duplicates, and preserve input member
 order for iteration. json.Load rejects paths resolving outside the entry
 directory; there are no command execution or network built-ins.
+
+`json.Load` and `json.Loads` stop the run on failure. To recover from
+expected file input errors, use `json.TryLoad(path)` with
+`import core/result`. It returns a dedicated result, not a dictionary or
+a JSON value. `result.Ok(r)` checks success; `result.Value(r)` returns
+the decoded value, including null. On failure, `result.Code(r)` returns
+`not_found` for missing files, `io_error` for unreadable or non-regular
+files, or `invalid_json` for rejected JSON contents; `result.Error(r)`
+gives a readable message. Only the codes are stable. Reading the wrong
+side is a runtime error.
+
+Wrong arguments, unsafe paths (including unverifiable symbolic links),
+and file-size, JSON depth, or execution limits still stop the run.
+This is opt-in file input recovery, not general exception handling.
 
 Errors carry a source file, line, and column and produce a nonzero CLI
 exit status. The prototype bounds source size, runtime expression and call

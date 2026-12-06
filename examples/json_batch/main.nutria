@@ -1,0 +1,17 @@
+pkg main
+
+import (
+  core/result
+  enc/json
+)
+
+fun Main() {
+  for path := ["first.json", "malformed.json", "missing.json", "last.json"] {
+    loaded = json.TryLoad(path)
+    if result.Ok(loaded) {
+      Println(path, "ok", json.Dumps(result.Value(loaded)))
+    } else {
+      Println(path, result.Code(loaded), result.Error(loaded))
+    }
+  }
+}

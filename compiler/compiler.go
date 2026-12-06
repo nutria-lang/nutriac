@@ -117,24 +117,32 @@ func (m *machine) boundedRead(path string, max int64, at token.Pos) []byte {
 	}
 	return data
 }
-func (m *machine) inside(base, path string, at token.Pos) string {
+func (m *machine) relativeParts(path string, at token.Pos) []string {
 	if path == "" || filepath.IsAbs(path) || strings.ContainsAny(path, "\\:\x00") {
 		m.fail(at, "expected a safe relative path")
 	}
-	for _, part := range strings.Split(path, "/") {
+	parts := strings.Split(path, "/")
+	for _, part := range parts {
 		if part == "" || part == "." || part == ".." {
 			m.fail(at, "path must not contain empty, . or .. segments")
 		}
 	}
+	return parts
+}
+func (m *machine) inside(base, path string, at token.Pos) string {
+	m.relativeParts(path, at)
 	resolved, err := filepath.EvalSymlinks(filepath.Join(base, filepath.FromSlash(path)))
 	if err != nil {
 		m.fail(at, "cannot resolve %q: %v", path, err)
 	}
+	m.requireInside(base, resolved, path, at)
+	return resolved
+}
+func (m *machine) requireInside(base, resolved, path string, at token.Pos) {
 	rel, err := filepath.Rel(base, resolved)
 	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
 		m.fail(at, "path escapes the program directory: %q", path)
 	}
-	return resolved
 }
 func packageName(s string) bool {
 	if s == "" || s[0] < 'a' || s[0] > 'z' {
@@ -216,6 +224,9 @@ func (m *machine) load(dir string, at token.Pos) *module {
 				continue
 			case "collections/dict":
 				imports[a.Text] = dictModule()
+				continue
+			case "core/result":
+				imports[a.Text] = resultModule()
 				continue
 			}
 			imports[a.Text] = m.load(m.inside(m.root, spec.Path, a.At), a.At)
@@ -591,6 +602,12 @@ func (m *machine) write(at token.Pos, v any) {
 			appendText("<function " + x.decl.Name.Text + ">")
 		case builtin:
 			appendText("<builtin>")
+		case inputResult:
+			if x.failure == nil {
+				appendText("<result ok>")
+			} else {
+				appendText("<result error: " + x.failure.code + ">")
+			}
 		case interval:
 			appendText(fmt.Sprintf("%d..%d..%d", x.start, x.end, x.step))
 		default:

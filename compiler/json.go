@@ -6,7 +6,6 @@ import (
 	"io"
 	"math"
 	"strconv"
-	"unicode/utf8"
 
 	"github.com/nutria-lang/nutriac/token"
 )
@@ -14,18 +13,10 @@ import (
 func jsonModule() *module {
 	return &module{name: "json", native: map[string]builtin{
 		"Load": func(m *machine, at token.Pos, args []any) any {
-			if len(args) != 1 {
-				m.fail(at, "json.Load expects one relative path")
-			}
-			path, ok := args[0].(string)
-			if !ok {
-				m.fail(at, "json.Load expects a string path")
-			}
-			data := m.boundedRead(m.inside(m.root, path, at), sourceLimit, at)
-			if !utf8.Valid(data) {
-				m.fail(at, "JSON must be valid UTF-8")
-			}
-			return m.decodeJSON(at, data)
+			return m.loadJSONResult(at, args, "json.Load").requireValue(m, at)
+		},
+		"TryLoad": func(m *machine, at token.Pos, args []any) any {
+			return m.loadJSONResult(at, args, "json.TryLoad")
 		},
 		"Loads": func(m *machine, at token.Pos, args []any) any {
 			if len(args) != 1 {
@@ -35,7 +26,8 @@ func jsonModule() *module {
 			if !ok {
 				m.fail(at, "json.Loads expects a string")
 			}
-			return m.decodeJSON(at, []byte(s))
+			r := captureInput(func() any { return m.decodeJSON(at, []byte(s)) })
+			return r.requireValue(m, at)
 		},
 		"Dumps": func(m *machine, at token.Pos, args []any) any {
 			if len(args) != 1 {
@@ -61,7 +53,7 @@ func (m *machine) decodeJSON(at token.Pos, data []byte) any {
 	dec.UseNumber()
 	value := m.jsonRead(at, dec, 0)
 	if _, err := dec.Token(); err != io.EOF {
-		m.fail(at, "unexpected content after the JSON value")
+		failInput("invalid_json", "unexpected content after the JSON value")
 	}
 	return value
 }
@@ -72,7 +64,7 @@ func (m *machine) jsonRead(at token.Pos, dec *json.Decoder, depth int) any {
 	}
 	value, err := dec.Token()
 	if err != nil {
-		m.fail(at, "invalid JSON: %v", err)
+		failInput("invalid_json", "invalid JSON: %v", err)
 	}
 	switch v := value.(type) {
 	case json.Delim:
@@ -84,7 +76,7 @@ func (m *machine) jsonRead(at token.Pos, dec *json.Decoder, depth int) any {
 			}
 			end, err := dec.Token()
 			if err != nil || end != json.Delim(']') {
-				m.fail(at, "invalid JSON array")
+				failInput("invalid_json", "invalid JSON array")
 			}
 			return out
 		case '{':
@@ -93,31 +85,31 @@ func (m *machine) jsonRead(at token.Pos, dec *json.Decoder, depth int) any {
 				key, err := dec.Token()
 				s, ok := key.(string)
 				if err != nil || !ok {
-					m.fail(at, "invalid JSON object key")
+					failInput("invalid_json", "invalid JSON object key")
 				}
 				if _, ok := out.items[s]; ok {
-					m.fail(at, "duplicate JSON object key")
+					failInput("invalid_json", "duplicate JSON object key")
 				}
 				out.put(s, m.jsonRead(at, dec, depth+1))
 			}
 			end, err := dec.Token()
 			if err != nil || end != json.Delim('}') {
-				m.fail(at, "invalid JSON object")
+				failInput("invalid_json", "invalid JSON object")
 			}
 			return out
 		}
-		m.fail(at, "invalid JSON delimiter")
+		failInput("invalid_json", "invalid JSON delimiter")
 	case json.Number:
 		if bytes.ContainsAny([]byte(v.String()), ".eE") {
 			f, err := strconv.ParseFloat(v.String(), 64)
 			if err != nil || math.IsInf(f, 0) {
-				m.fail(at, "JSON number is out of range")
+				failInput("invalid_json", "JSON number is out of range")
 			}
 			return f
 		}
 		i, err := v.Int64()
 		if err != nil {
-			m.fail(at, "JSON integer is out of range")
+			failInput("invalid_json", "JSON integer is out of range")
 		}
 		return i
 	default:

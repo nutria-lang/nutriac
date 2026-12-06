@@ -46,6 +46,8 @@ func typeName(v any) string {
 		return "dictionary"
 	case interval:
 		return "range"
+	case inputResult:
+		return "result"
 	case *module:
 		return "package"
 	case *function, builtin:
