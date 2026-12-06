@@ -1,6 +1,9 @@
 package parser
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestNewlinesAndRange(t *testing.T) {
 	p, err := Parse("example.nutria", "pkg main\n/* two\nlines */\nfun Main() {\n for i := 1..9..2 {\n  Println(\n    i,\n  )\n }\n}\n")
@@ -24,4 +27,23 @@ func FuzzParse(f *testing.F) {
 			t.Fatalf("expected exactly one of syntax tree or error; got %v, %v", p, err)
 		}
 	})
+}
+
+func TestCallCloserAtBoundary(t *testing.T) {
+	for _, tc := range []struct{ src, want string }{
+		{"pkg main\nfun Main() { Println(\n  }", "expected ')' before \"}\""},
+		{"pkg main\nfun Main() { Println(1,\n  }", "expected ')' before \"}\""},
+		{"pkg main\nfun Main() { Println(Other(1\n  }", "expected ')' before \"}\""},
+		{"pkg main\nfun Main() { Println(1", "expected ')' before end of file"},
+		{"pkg main\nfun Main() { Println(1; Println(2) }", "expected ')' before \";\""},
+		{"pkg main\nfun Main() { Println(1 2) }", "expected ,, found integer"},
+	} {
+		_, err := Parse("call.nutria", tc.src)
+		if err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Fatalf("got %v for %q, want %q", err, tc.src, tc.want)
+		}
+	}
+	if _, err := Parse("call.nutria", "pkg main\nfun Main() {\n  Println(\n    {\n      \"a\": [1, 2],\n    },\n  )\n}\n"); err != nil {
+		t.Fatalf("valid multiline call: %v", err)
+	}
 }

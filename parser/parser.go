@@ -410,21 +410,46 @@ func (p *parser) expr(min int) *ast.Expr {
 	}
 }
 func (p *parser) items(end token.Kind) []*ast.Expr {
+	after := p.ts[p.i-1].End
 	p.nl()
 	var out []*ast.Expr
 	if p.eat(end) {
 		return out
 	}
 	for {
+		p.checkMissingCallClose(end, after)
 		out = append(out, p.expr(1))
+		after = p.ts[p.i-1].End
 		p.nl()
 		if p.eat(end) {
 			return out
 		}
-		p.need(",")
+		p.checkMissingCallClose(end, after)
+		after = p.need(",").End
 		p.nl()
 		if p.eat(end) {
 			return out
 		}
 	}
+}
+
+// At a block or statement boundary the comma is not the omission. Put
+// the insertion point on the last line of the call, not on the next token.
+func (p *parser) checkMissingCallClose(end token.Kind, after token.Point) {
+	if end != ")" {
+		return
+	}
+	t := p.cur()
+	var boundary string
+	switch t.Kind {
+	case "}", ";":
+		boundary = fmt.Sprintf("%q", t.Kind)
+	case token.EOF:
+		boundary = string(token.EOF)
+	default:
+		return
+	}
+	t.At.Line, t.At.Column = int(after.Line), int(after.Column)
+	t.End = after
+	p.unexpected(t, "expected ')' before "+boundary)
 }
