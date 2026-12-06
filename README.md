@@ -21,6 +21,7 @@ From this checkout, build and test with Go 1.21 or later:
     ./nutria examples/loop_range/main.nutria
     ./nutria examples/sales_report/main.nutria
     ./nutria examples/word_frequency/main.nutria
+    ./nutria examples/list_preview/main.nutria
     ./nutria examples/json_batch/main.nutria
     ./nutria examples/gcd/main.nutria
 
@@ -28,7 +29,9 @@ The sales report outputs {"orders":3,"total_cents":1999}. It reads a JSON
 file, calls a sibling file's function, imports a local package, and emits
 deterministic JSON so the output can be piped into another tool. The
 word-frequency example counts a pre-tokenized JSON list in a single pass
-using indexed dictionary assignment and `dict.Get`. Two examples test
+using indexed dictionary assignment and `dict.Get`. The list preview builds
+rows with `list.Append` and copies a prefix with strict `list.Slice`.
+The preview follows first-seen order, not ranking. Two examples test
 result-only `match`: the JSON batch skips each recoverable error; the
 sales report falls back only when its optional `settings.json` is missing.
 A settings file such as `{"adjustment_cents": -100}` in the sales report

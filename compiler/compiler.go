@@ -226,6 +226,9 @@ func (m *machine) load(dir string, at token.Pos) *module {
 			case "collections/dict":
 				imports[a.Text] = dictModule()
 				continue
+			case "collections/list":
+				imports[a.Text] = listModule()
+				continue
 			case "core/result":
 				imports[a.Text] = resultModule()
 				continue
@@ -262,11 +265,12 @@ func (m *machine) load(dir string, at token.Pos) *module {
 }
 func exported(s string) bool { r, _ := utf8.DecodeRuneInString(s); return unicode.IsUpper(r) }
 
-func (m *machine) step(at token.Pos) {
-	m.steps++
-	if m.steps > 1000000 {
+func (m *machine) step(at token.Pos) { m.charge(at, 1) }
+func (m *machine) charge(at token.Pos, n int) {
+	if n > 1000000-m.steps {
 		m.fail(at, "execution step limit exceeded")
 	}
+	m.steps += n
 }
 func (m *machine) call(fn *function, at token.Pos, args []any) any {
 	if len(args) != len(fn.decl.Params) {
@@ -445,8 +449,10 @@ func (m *machine) loop(f *frame, s ast.Stmt) (result any, returned bool) {
 			}
 			i = next
 		}
-	case list:
-		for i, item := range v {
+	case *list:
+		v.iterating++
+		defer func() { v.iterating-- }()
+		for i, item := range v.items {
 			if each(int64(i), item) {
 				break
 			}
@@ -536,11 +542,11 @@ func (m *machine) eval(f *frame, e *ast.Expr) any {
 		}
 		m.fail(e.At, "cannot call %s", typeName(target))
 	case "list":
-		out := make(list, 0, len(e.Args))
+		out := make([]any, 0, len(e.Args))
 		for _, item := range e.Args {
 			out = append(out, m.eval(f, item))
 		}
-		return out
+		return &list{items: out}
 	case "set", "dict":
 		v := newOrdered(e.Kind == "set")
 		for i := 0; i < len(e.Args); i++ {
@@ -607,8 +613,8 @@ var core = map[string]builtin{
 		switch v := args[0].(type) {
 		case string:
 			return int64(utf8.RuneCountInString(v))
-		case list:
-			return int64(len(v))
+		case *list:
+			return int64(len(v.items))
 		case *ordered:
 			return int64(len(v.keys))
 		}
@@ -634,9 +640,9 @@ func (m *machine) write(at token.Pos, v any) {
 		switch x := v.(type) {
 		case nil:
 			appendText("null")
-		case list:
+		case *list:
 			appendText("[")
-			for i, y := range x {
+			for i, y := range x.items {
 				if i > 0 {
 					appendText(", ")
 				}

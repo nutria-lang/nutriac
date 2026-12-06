@@ -34,7 +34,7 @@ func jsonModule() *module {
 				m.fail(at, "json.Dumps expects one value")
 			}
 			var bytesBudget = sourceLimit
-			data, err := json.Marshal(m.jsonValue(at, args[0], 0, &bytesBudget))
+			data, err := json.Marshal(m.jsonValue(at, args[0], 0, &bytesBudget, make(map[any]bool)))
 			if err != nil {
 				m.fail(at, "cannot encode JSON: %v", err)
 			}
@@ -70,7 +70,7 @@ func (m *machine) jsonRead(at token.Pos, dec *json.Decoder, depth int) any {
 	case json.Delim:
 		switch v {
 		case '[':
-			out := list{}
+			var out []any
 			for dec.More() {
 				out = append(out, m.jsonRead(at, dec, depth+1))
 			}
@@ -78,7 +78,7 @@ func (m *machine) jsonRead(at token.Pos, dec *json.Decoder, depth int) any {
 			if err != nil || end != json.Delim(']') {
 				failInput("invalid_json", "invalid JSON array")
 			}
-			return out
+			return &list{items: out}
 		case '{':
 			out := newOrdered(false)
 			for dec.More() {
@@ -117,7 +117,7 @@ func (m *machine) jsonRead(at token.Pos, dec *json.Decoder, depth int) any {
 	}
 	return nil
 }
-func (m *machine) jsonValue(at token.Pos, v any, depth int, budget *int) any {
+func (m *machine) jsonValue(at token.Pos, v any, depth int, budget *int, active map[any]bool) any {
 	m.step(at)
 	if depth > 128 {
 		m.fail(at, "JSON nesting limit exceeded")
@@ -129,18 +129,32 @@ func (m *machine) jsonValue(at token.Pos, v any, depth int, budget *int) any {
 	if *budget < 0 {
 		m.fail(at, "JSON value exceeds size limit")
 	}
+	switch v.(type) {
+	case *list, *ordered:
+		if active[v] {
+			m.fail(at, "cannot encode cyclic collection as JSON")
+		}
+		active[v] = true
+		defer delete(active, v)
+	}
 	switch x := v.(type) {
 	case nil, bool, int64, float64, string:
 		return x
-	case list:
-		out := make([]any, len(x))
-		for i, y := range x {
-			out[i] = m.jsonValue(at, y, depth+1, budget)
+	case *list:
+		if len(x.items) > *budget/8 {
+			m.fail(at, "JSON value exceeds size limit")
+		}
+		out := make([]any, len(x.items))
+		for i, y := range x.items {
+			out[i] = m.jsonValue(at, y, depth+1, budget, active)
 		}
 		return out
 	case *ordered:
 		if x.set {
 			m.fail(at, "sets cannot be encoded as JSON")
+		}
+		if len(x.keys) > *budget/8 {
+			m.fail(at, "JSON value exceeds size limit")
 		}
 		out := make(map[string]any, len(x.keys))
 		for _, k := range x.keys {
@@ -149,7 +163,7 @@ func (m *machine) jsonValue(at token.Pos, v any, depth int, budget *int) any {
 				m.fail(at, "JSON dictionary keys must be strings")
 			}
 			*budget -= len(key)
-			out[key] = m.jsonValue(at, x.items[k], depth+1, budget)
+			out[key] = m.jsonValue(at, x.items[k], depth+1, budget, active)
 		}
 		return out
 	default:

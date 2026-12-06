@@ -23,6 +23,7 @@ func source(t *testing.T, root, name, body string) string {
 }
 func TestExamples(t *testing.T) {
 	cases := map[string]string{
+		"list_preview":   "{\"preview\":[{\"count\":3,\"word\":\"tea\"},{\"count\":2,\"word\":\"coffee\"},{\"omitted\":2}],\"rows\":4}\n",
 		"gcd":            "6\n21\n1\n24\n6\n0\n",
 		"hello":          "Hello, Nutria!\n",
 		"if_else":        "You are an adult!\n",
@@ -206,7 +207,7 @@ func TestDictionaryAssignmentDiagnostics(t *testing.T) {
 		{"fallback arity", `dict.Get({}, "x")`, "", "dict.Get expects a dictionary, key, and fallback"},
 		{"fallback receiver", `dict.Get({"x"}, "x", 1)`, "", "dict.Get expects a dictionary, got set"},
 		{"fallback eager", `dict.Get({"x": 1}, "x", missing)`, "", "undefined name missing"},
-		{"cyclic JSON output remains bounded", `let d = {}; d["self"] = d; json.Dumps(d)`, "", "JSON nesting limit exceeded"},
+		{"cyclic JSON output remains bounded", `let d = {}; d["self"] = d; json.Dumps(d)`, "", "cannot encode cyclic collection as JSON"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			path := source(t, t.TempDir(), "main.nutria", "pkg main\nimport (collections/dict, enc/json)\nfun Main() { "+tc.body+" }\n"+tc.suffix)

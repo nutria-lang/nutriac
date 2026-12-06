@@ -18,7 +18,8 @@ Imports come after the package line, before functions. Use import helper,
 import enc/json, import helper as H, a quoted path, or grouped imports in
 parentheses. Import aliases are file-scoped. Named local paths resolve
 below the entry file's directory, not against the caller's working directory.
-enc/json, collections/dict, and core/result are reserved built-in packages. Absolute paths, parent
+enc/json, collections/dict, collections/list, and core/result are reserved
+built-in packages. Absolute paths, parent
 segments, imports escaping the program root, and cycles are rejected.
 Package-level functions whose names begin with an uppercase Unicode letter
 are exported. Lowercase functions are private. pub is reserved.
@@ -68,7 +69,15 @@ compare unequal). Composite values do not have implicit deep equality.
 ## Collections and iteration
 
 Lists are ordered; indices start at zero. Negative and out-of-bounds indices
-are errors. Strings index by Unicode code point. Dictionaries iterate in
+are errors. With `import collections/list`, `list.Append(xs, item)` adds
+one item in place and returns null. List bindings and arguments share the
+same object. Appending to the list currently being iterated is an error,
+including through an alias. `list.Slice(xs, start, end)` makes an
+independent, shallow copy using integer bounds
+`0 <= start <= end <= Len(xs)`. The end is excluded; equal bounds
+yield an empty list. Nested objects stay shared. Copying entries counts
+against the execution budget. Indexed writes still apply only to dictionaries.
+Strings index by Unicode code point. Dictionaries iterate in
 insertion order. A missing key or duplicate literal key is an error.
 Sets keep first-insertion order and collapse duplicate members. Dictionary
 keys and set members are integers, strings, or booleans. The empty braces
@@ -101,6 +110,8 @@ dictionary, or set. enc/json provides Load (relative file path), Loads
 objects use string keys, reject duplicates, and preserve input member
 order for iteration. json.Load rejects paths resolving outside the entry
 directory; there are no command execution or network built-ins.
+JSON output rejects cyclic collections; sharing a nested object without
+a cycle remains valid.
 
 `json.Load` and `json.Loads` stop the run on failure. To recover from
 expected file input errors, use `json.TryLoad(path)` with

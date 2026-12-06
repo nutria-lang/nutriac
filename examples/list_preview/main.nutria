@@ -1,0 +1,26 @@
+pkg main
+
+import (
+  collections/dict
+  collections/list
+  enc/json
+)
+
+fun Main() {
+  let words = ["tea", "coffee", "tea", "café", "coffee", "tea", "café", "water"]
+  let counts = {}
+  for word := words {
+    counts[word] = dict.Get(counts, word, 0) + 1
+  }
+
+  let rows = []
+  for term, count := counts {
+    list.Append(rows, {"word": term, "count": count})
+  }
+
+  let stop = Len(rows)
+  if stop > 2 { stop = 2 }
+  let preview = list.Slice(rows, 0, stop)
+  list.Append(preview, {"omitted": Len(rows) - stop})
+  Println(json.Dumps({"rows": Len(rows), "preview": preview}))
+}

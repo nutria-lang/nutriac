@@ -9,7 +9,10 @@ import (
 	"github.com/nutria-lang/nutriac/token"
 )
 
-type list []any
+type list struct {
+	items     []any
+	iterating int
+}
 type interval struct{ start, end, step int64 }
 type ordered struct {
 	set       bool
@@ -37,7 +40,7 @@ func typeName(v any) string {
 		return "float"
 	case string:
 		return "string"
-	case list:
+	case *list:
 		return "list"
 	case *ordered:
 		if x.set {
@@ -251,15 +254,15 @@ func (m *machine) binary(at token.Pos, op string, a, b any) any {
 }
 func (m *machine) index(at token.Pos, container, key any) any {
 	switch v := container.(type) {
-	case list:
+	case *list:
 		i, ok := key.(int64)
 		if !ok {
 			m.fail(at, "list index must be an integer")
 		}
-		if i < 0 || i >= int64(len(v)) {
-			m.fail(at, "list index %d out of bounds (length %d)", i, len(v))
+		if i < 0 || i >= int64(len(v.items)) {
+			m.fail(at, "list index %d out of bounds (length %d)", i, len(v.items))
 		}
-		return v[i]
+		return v.items[i]
 	case string:
 		i, ok := key.(int64)
 		if !ok {
