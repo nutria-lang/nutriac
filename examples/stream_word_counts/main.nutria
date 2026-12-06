@@ -1,0 +1,8 @@
+pkg main
+
+import (enc/json, io/text)
+
+fun Main() {
+  let counts = text.WordCounts(text.Lines("sample.txt"), "lower")
+  Println(json.Dumps(counts))
+}

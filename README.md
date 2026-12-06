@@ -31,7 +31,9 @@ file, calls a sibling file's function, imports a local package, and emits
 deterministic JSON so the output can be piped into another tool. The
 word-frequency example counts a pre-tokenized JSON list in a single pass
 using indexed dictionary assignment and `dict.Get`. The [plain-text example](examples/text_word_frequency)
-reads a bounded UTF-8 book excerpt, tokenizes it, and prints the top ten. The list preview builds
+reads a bounded UTF-8 book excerpt, tokenizes it, and prints the top ten. The
+[streaming example](examples/stream_word_counts) counts a UTF-8 file without
+loading it all into memory. The list preview builds
 rows with `list.Append`, ranks them with a named comparator passed to
 `list.Sorted`, and copies a prefix with strict `list.Slice`. The ranking is
 count descending, then word ascending for ties. Two examples test

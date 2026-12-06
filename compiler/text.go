@@ -37,24 +37,13 @@ func textModule() *module {
 				return string(data)
 			}).requireValue(m, at)
 		},
+		"WordCounts": (*machine).textWordCounts,
 		"Words": func(m *machine, at token.Pos, args []any) any {
 			s := m.textArgument(at, "text.Words", args)
 			out := &list{}
-			start := -1
-			for i, r := range s {
-				m.step(at)
-				if unicode.IsLetter(r) || (start >= 0 && unicode.IsMark(r)) {
-					if start < 0 {
-						start = i
-					}
-				} else if start >= 0 {
-					out.items = append(out.items, s[start:i])
-					start = -1
-				}
-			}
-			if start >= 0 {
-				out.items = append(out.items, s[start:])
-			}
+			m.scanWordRuns(at, s, true, func(word string) {
+				out.items = append(out.items, word)
+			})
 			return out
 		},
 		"Lower": func(m *machine, at token.Pos, args []any) any {
@@ -81,4 +70,26 @@ func (m *machine) textArgument(at token.Pos, name string, args []any) string {
 		m.fail(at, "%s input exceeds size limit", name)
 	}
 	return s
+}
+
+// scanWordRuns emits slices of s without materializing an intermediate list.
+// text.Words preserves its original per-rune charge; WordCounts meters separately.
+func (m *machine) scanWordRuns(at token.Pos, s string, meterRunes bool, emit func(string)) {
+	start := -1
+	for i, r := range s {
+		if meterRunes {
+			m.step(at)
+		}
+		if unicode.IsLetter(r) || (start >= 0 && unicode.IsMark(r)) {
+			if start < 0 {
+				start = i
+			}
+		} else if start >= 0 {
+			emit(s[start:i])
+			start = -1
+		}
+	}
+	if start >= 0 {
+		emit(s[start:])
+	}
 }

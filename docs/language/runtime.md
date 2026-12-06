@@ -213,6 +213,17 @@ program; it never acts like EOF. Each iteration and its body use the
 existing execution budget. Streaming a file does not make every operation
 on that file fit within the budget.
 
+`text.WordCounts(text.Lines(path))` counts all words in one pass and
+returns a dictionary in first-seen order. It uses the same Unicode word
+rules as `text.Words`, with no temporary list of words. Case is preserved
+by default (`"exact"`); pass `"lower"` as the second argument for the
+same simple lowercase conversion as `text.Lower`. It stops at the
+existing stream limits or if a 65,537th distinct word is encountered.
+The native count charges one step per line, one per started 32-byte
+block of line content, and one per word tallied. These charges share
+the existing 1,000,000-step program budget; dense inputs can still
+exhaust it.
+
 Errors carry a source file, line, and column and produce a nonzero CLI
 exit status. The prototype bounds source size, runtime expression and call
 depth, operations, input, and output. Runtime errors and write failures
