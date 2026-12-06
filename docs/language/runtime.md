@@ -41,7 +41,16 @@ escapes. Expression precedence, highest first: calls/selection/subscripts,
 unary ! + -, then multiplication/division/remainder, addition/subtraction,
 range, comparison, equality, &&, ||. The last two short-circuit and require
 booleans for operands they evaluate. Conditions always require booleans.
-Use if/elseif/else and ret with an optional value. A function without an
+Use if/elseif/else and ret with an optional value. In addition to
+`for item := items`, write `for condition` to test a boolean before each
+iteration. `continue` skips the rest of the body and advances the iterator
+or rechecks the condition. `break` ends the loop. Both only affect the
+innermost loop in the same function and are rejected during parsing outside
+a loop, including in unreachable code. They are reserved keywords.
+Use `for true` for an open-ended loop subject to the same execution budget.
+There are no labels, bare `for {}`, or three-part loops.
+
+A function without an
 explicit return returns null. Calling the wrong number of arguments fails.
 
 Numbers are checked signed 64-bit integers or finite binary64 floats.

@@ -23,6 +23,7 @@ func source(t *testing.T, root, name, body string) string {
 }
 func TestExamples(t *testing.T) {
 	cases := map[string]string{
+		"gcd":            "6\n21\n1\n24\n6\n0\n",
 		"hello":          "Hello, Nutria!\n",
 		"if_else":        "You are an adult!\n",
 		"loop_range":     "1 2 3 4 5 6 7 8 9 10\n",

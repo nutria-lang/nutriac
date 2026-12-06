@@ -22,13 +22,16 @@ From this checkout, build and test with Go 1.21 or later:
     ./nutria examples/sales_report/main.nutria
     ./nutria examples/word_frequency/main.nutria
     ./nutria examples/json_batch/main.nutria
+    ./nutria examples/gcd/main.nutria
 
 The sales report outputs {"orders":3,"total_cents":1999}. It reads a JSON
 file, calls a sibling file's function, imports a local package, and emits
 deterministic JSON so the output can be piped into another tool. The
 word-frequency example counts a pre-tokenized JSON list in a single pass
 using indexed dictionary assignment and `dict.Get`. The JSON batch shows
-how to report bad or missing inputs with `json.TryLoad` without stopping.
+how to report bad or missing inputs with `json.TryLoad` and skip them with
+`continue`. The GCD example uses `for condition` to compute the result
+iteratively.
 
 The CLI runs the package containing the entry file. Canonical source files
 end in .nutria. Explicit .nu entry files run in legacy mode; a .nutria

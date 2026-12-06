@@ -1,0 +1,18 @@
+pkg main
+
+// Euclid's algorithm; checked arithmetic rejects an unrepresentable GCD.
+fun gcd(a, b) {
+  for b != 0 {
+    remainder = a % b
+    a = b
+    b = remainder
+  }
+  if a < 0 { ret -a }
+  ret a
+}
+
+fun Main() {
+  for pair := [[48, 18], [1071, 462], [17, 13], [0, 24], [-24, 18], [0, 0]] {
+    Println(gcd(pair[0], pair[1]))
+  }
+}

@@ -10,8 +10,8 @@ import (
 )
 
 type parser struct {
-	ts       []token.Token
-	i, depth int
+	ts                  []token.Token
+	i, depth, loopDepth int
 }
 
 func Parse(file, src string) (program *ast.Program, err error) {
@@ -177,17 +177,28 @@ func (p *parser) statement() ast.Stmt {
 	case "if":
 		p.read()
 		return p.conditional(t.At)
+	case "break", "continue":
+		p.read()
+		if p.loopDepth == 0 {
+			p.fail(t.At, string(t.Kind)+" must be inside a loop")
+		}
+		return ast.Stmt{Kind: string(t.Kind), At: t.At}
 	case "for":
 		p.read()
-		s := ast.Stmt{Kind: "for", At: t.At, Names: []token.Token{p.need(token.Identifier)}}
-		if p.eat(",") {
-			s.Names = append(s.Names, p.need(token.Identifier))
-		}
-		p.need(":=")
 		p.nl()
+		s := ast.Stmt{Kind: "forCondition", At: t.At}
+		if p.at(token.Identifier) && (p.peek(":=") || p.peek(",")) {
+			s.Kind = "for"
+			s.Names = []token.Token{p.read()}
+			if p.eat(",") {
+				s.Names = append(s.Names, p.need(token.Identifier))
+			}
+			p.need(":=")
+			p.nl()
+		}
 		s.Value = p.expr(1)
 		p.nl()
-		s.Body = p.block()
+		s.Body = p.loopBody()
 		return s
 	case token.Identifier:
 		if p.peek("=") {
@@ -208,6 +219,12 @@ func (p *parser) statement() ast.Stmt {
 	}
 	return ast.Stmt{Kind: "expr", At: t.At, Value: left}
 }
+func (p *parser) loopBody() []ast.Stmt {
+	p.loopDepth++
+	defer func() { p.loopDepth-- }()
+	return p.block()
+}
+
 func (p *parser) conditional(at token.Pos) ast.Stmt {
 	defer p.enter()()
 	s := ast.Stmt{Kind: "if", At: at, Value: p.expr(1)}

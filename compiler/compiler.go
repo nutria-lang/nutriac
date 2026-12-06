@@ -313,15 +313,29 @@ func (f *frame) assign(name string, v any) {
 	}
 	f.locals[name] = v
 }
-func (m *machine) block(f *frame, stmts []ast.Stmt) (any, bool) {
+
+type flow uint8
+
+const (
+	flowNext flow = iota
+	flowReturn
+	flowBreak
+	flowContinue
+)
+
+func (m *machine) block(f *frame, stmts []ast.Stmt) (any, flow) {
 	for _, s := range stmts {
 		m.step(s.At)
 		switch s.Kind {
 		case "ret":
 			if s.Value == nil {
-				return nil, true
+				return nil, flowReturn
 			}
-			return m.eval(f, s.Value), true
+			return m.eval(f, s.Value), flowReturn
+		case "break":
+			return nil, flowBreak
+		case "continue":
+			return nil, flowContinue
 		case "expr":
 			m.eval(f, s.Value)
 		case "assign":
@@ -336,18 +350,31 @@ func (m *machine) block(f *frame, stmts []ast.Stmt) (any, bool) {
 			if m.boolean(s.At, m.eval(f, s.Value)) {
 				body = s.Body
 			}
-			if value, done := m.block(f, body); done {
-				return value, true
+			if value, signal := m.block(f, body); signal != flowNext {
+				return value, signal
 			}
-		case "for":
-			if value, done := m.loop(f, s); done {
-				return value, true
+		case "for", "forCondition":
+			if value, returned := m.loop(f, s); returned {
+				return value, flowReturn
 			}
 		}
 	}
-	return nil, false
+	return nil, flowNext
 }
 func (m *machine) loop(f *frame, s ast.Stmt) (result any, returned bool) {
+	if s.Kind == "forCondition" {
+		for m.boolean(s.Value.At, m.eval(f, s.Value)) {
+			m.step(s.At)
+			value, signal := m.block(f, s.Body)
+			switch signal {
+			case flowBreak:
+				return nil, false
+			case flowReturn:
+				return value, true
+			}
+		}
+		return nil, false
+	}
 	if len(s.Names) == 2 && s.Names[0].Text == s.Names[1].Text && s.Names[0].Text != "_" {
 		m.fail(s.Names[1].At, "duplicate iteration binding")
 	}
@@ -363,9 +390,12 @@ func (m *machine) loop(f *frame, s ast.Stmt) (result any, returned bool) {
 		}
 		delete(scope, "_")
 		f.iteration = append(f.iteration, scope)
-		result, returned = m.block(f, s.Body)
+		resultValue, signal := m.block(f, s.Body)
 		f.iteration = f.iteration[:len(f.iteration)-1]
-		return returned
+		if signal == flowReturn {
+			result, returned = resultValue, true
+		}
+		return signal == flowReturn || signal == flowBreak
 	}
 	switch v := iterable.(type) {
 	case interval:
