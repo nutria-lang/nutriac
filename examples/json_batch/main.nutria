@@ -7,7 +7,7 @@ import (
 
 fun Main() {
   for path := ["first.json", "malformed.json", "missing.json", "last.json"] {
-    loaded = json.TryLoad(path)
+    let loaded = json.TryLoad(path)
     if !result.Ok(loaded) {
       Println(path, result.Code(loaded), result.Error(loaded))
       continue

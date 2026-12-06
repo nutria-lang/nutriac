@@ -200,6 +200,12 @@ func (p *parser) statement() ast.Stmt {
 		p.nl()
 		s.Body = p.loopBody()
 		return s
+	case "let":
+		p.read()
+		name := p.need(token.Identifier)
+		p.need("=")
+		p.nl()
+		return ast.Stmt{Kind: "let", At: t.At, Names: []token.Token{name}, Value: p.expr(1)}
 	case token.Identifier:
 		if p.peek("=") {
 			p.read()

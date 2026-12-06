@@ -37,7 +37,7 @@ func TestJSONRecoverableInputs(t *testing.T) {
 	}
 	path := source(t, root, "main.nutria", resultImports+`fun Main() {
   for p := ["utf8.json", "duplicate.json", "extra.json", "range.json", "dir", "missing/child.json"] {
-    r = json.TryLoad(p)
+    let r = json.TryLoad(p)
     Println(result.Ok(r), result.Code(r), Len(result.Error(r)) > 0)
   }
 }`)

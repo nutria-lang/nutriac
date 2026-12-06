@@ -38,9 +38,9 @@ type machine struct {
 	calls, nesting, steps, written int
 }
 type frame struct {
-	locals    map[string]any
-	iteration []map[string]any
-	fn        *function
+	locals map[string]any
+	scopes []map[string]any
+	fn     *function
 }
 
 const sourceLimit = 1 << 20
@@ -208,6 +208,7 @@ func (m *machine) load(dir string, at token.Pos) *module {
 	if len(files) == 0 {
 		m.fail(at, "no Nutria source files in %s", filepath.Base(dir))
 	}
+	var declarations []*function
 	for _, file := range files {
 		imports := map[string]*module{}
 		for _, spec := range file.Imports {
@@ -248,8 +249,13 @@ func (m *machine) load(dir string, at token.Pos) *module {
 				}
 				seen[param.Text] = true
 			}
-			pkg.funcs[decl.Name.Text] = &function{decl: decl, pkg: pkg, imports: imports}
+			fn := &function{decl: decl, pkg: pkg, imports: imports}
+			pkg.funcs[decl.Name.Text] = fn
+			declarations = append(declarations, fn)
 		}
+	}
+	for _, fn := range declarations {
+		m.validateBindings(fn)
 	}
 	m.loaded[dir] = pkg
 	return pkg
@@ -277,15 +283,15 @@ func (m *machine) call(fn *function, at token.Pos, args []any) any {
 			f.locals[p.Text] = args[i]
 		}
 	}
-	value, _ := m.block(&f, fn.decl.Body)
+	value, _ := m.block(&f, fn.decl.Body, nil)
 	return value
 }
 func (f *frame) find(name string) (any, bool) {
 	if name == "_" {
 		return nil, false
 	}
-	for i := len(f.iteration) - 1; i >= 0; i-- {
-		if v, ok := f.iteration[i][name]; ok {
+	for i := len(f.scopes) - 1; i >= 0; i-- {
+		if v, ok := f.scopes[i][name]; ok {
 			return v, true
 		}
 	}
@@ -301,17 +307,32 @@ func (f *frame) find(name string) (any, bool) {
 	v, ok := core[name]
 	return v, ok
 }
-func (f *frame) assign(name string, v any) {
+func (f *frame) declare(name string, value any) {
 	if name == "_" {
 		return
 	}
-	for i := len(f.iteration) - 1; i >= 0; i-- {
-		if _, ok := f.iteration[i][name]; ok {
-			f.iteration[i][name] = v
-			return
+	i := len(f.scopes) - 1
+	if f.scopes[i] == nil {
+		f.scopes[i] = make(map[string]any)
+	}
+	f.scopes[i][name] = value
+}
+
+func (f *frame) assign(name string, v any) bool {
+	if name == "_" {
+		return true
+	}
+	for i := len(f.scopes) - 1; i >= 0; i-- {
+		if _, ok := f.scopes[i][name]; ok {
+			f.scopes[i][name] = v
+			return true
 		}
 	}
-	f.locals[name] = v
+	if _, ok := f.locals[name]; ok {
+		f.locals[name] = v
+		return true
+	}
+	return false
 }
 
 type flow uint8
@@ -323,7 +344,13 @@ const (
 	flowContinue
 )
 
-func (m *machine) block(f *frame, stmts []ast.Stmt) (any, flow) {
+func (m *machine) block(f *frame, stmts []ast.Stmt, scope map[string]any) (any, flow) {
+	f.scopes = append(f.scopes, scope)
+	defer func() {
+		i := len(f.scopes) - 1
+		f.scopes[i] = nil
+		f.scopes = f.scopes[:i]
+	}()
 	for _, s := range stmts {
 		m.step(s.At)
 		switch s.Kind {
@@ -338,8 +365,12 @@ func (m *machine) block(f *frame, stmts []ast.Stmt) (any, flow) {
 			return nil, flowContinue
 		case "expr":
 			m.eval(f, s.Value)
+		case "let":
+			f.declare(s.Names[0].Text, m.eval(f, s.Value))
 		case "assign":
-			f.assign(s.Names[0].Text, m.eval(f, s.Value))
+			if name := s.Names[0]; !f.assign(name.Text, m.eval(f, s.Value)) {
+				m.fail(name.At, "assignment to undeclared local %q; use let to declare it", name.Text)
+			}
 		case "indexAssign":
 			container := m.eval(f, s.Target.Args[0])
 			key := m.eval(f, s.Target.Args[1])
@@ -350,7 +381,7 @@ func (m *machine) block(f *frame, stmts []ast.Stmt) (any, flow) {
 			if m.boolean(s.At, m.eval(f, s.Value)) {
 				body = s.Body
 			}
-			if value, signal := m.block(f, body); signal != flowNext {
+			if value, signal := m.block(f, body, nil); signal != flowNext {
 				return value, signal
 			}
 		case "for", "forCondition":
@@ -365,7 +396,7 @@ func (m *machine) loop(f *frame, s ast.Stmt) (result any, returned bool) {
 	if s.Kind == "forCondition" {
 		for m.boolean(s.Value.At, m.eval(f, s.Value)) {
 			m.step(s.At)
-			value, signal := m.block(f, s.Body)
+			value, signal := m.block(f, s.Body, nil)
 			switch signal {
 			case flowBreak:
 				return nil, false
@@ -374,9 +405,6 @@ func (m *machine) loop(f *frame, s ast.Stmt) (result any, returned bool) {
 			}
 		}
 		return nil, false
-	}
-	if len(s.Names) == 2 && s.Names[0].Text == s.Names[1].Text && s.Names[0].Text != "_" {
-		m.fail(s.Names[1].At, "duplicate iteration binding")
 	}
 	iterable := m.eval(f, s.Value)
 	each := func(key, value any) bool {
@@ -389,9 +417,7 @@ func (m *machine) loop(f *frame, s ast.Stmt) (result any, returned bool) {
 			scope[s.Names[0].Text] = value
 		}
 		delete(scope, "_")
-		f.iteration = append(f.iteration, scope)
-		resultValue, signal := m.block(f, s.Body)
-		f.iteration = f.iteration[:len(f.iteration)-1]
+		resultValue, signal := m.block(f, s.Body, scope)
 		if signal == flowReturn {
 			result, returned = resultValue, true
 		}

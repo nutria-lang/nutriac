@@ -5,7 +5,7 @@ Go-style packages and a small, readable syntax with Python-style dynamic
 execution. The goal is to express ideas quickly with checks that catch
 mistakes, and to make writing and sharing little programs feel good.
 
-This branch is a runnable v0.1 prototype, not a 1.0 release. It uses a
+This branch is a runnable v0.2 development prototype, not a 1.0 release. It uses a
 dependency-free Go tree-walking interpreter. Users of a built binary do not
 need a separate language environment. Start with small data utilities;
 the JSON report is the end-to-end example.
@@ -39,7 +39,8 @@ package does not pick up a Nushell .nu file sitting next to it.
 
 ## Language status
 
-[The charter](docs/language/v0.1.md) defines the feature boundary.
+[The v0.2 charter update and migration guide](docs/language/v0.2.md)
+explain the declaration rules and changes from v0.1.
 [The runtime specification](docs/language/runtime.md) records the choices
 made in this branch. The old external documentation is aspirational where
 it disagrees. Classes, static typing, assert-based typing, a REPL, code

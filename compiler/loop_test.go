@@ -9,17 +9,17 @@ import (
 func TestLoopControls(t *testing.T) {
 	path := source(t, t.TempDir(), "main.nutria", `pkg main
 fun Main() {
-  x = 99
+  let x = 99
   for outer := ["a", "b"] {
-    for x := 1..4 {
-      if x == 1 { continue }
-      if x == 3 { break }
-      Println(outer, x)
+    for row := 1..4 {
+      if row == 1 { continue }
+      if row == 3 { break }
+      Println(outer, row)
     }
     Println(outer, "done")
   }
   Println(x)
-  i = 0
+  let i = 0
   for i < 4 {
     i = i + 1
     if i % 2 == 0 { continue }
@@ -58,7 +58,7 @@ fun ConditionalReturn() {
 func TestDictionaryLoopControlRestoresIterationState(t *testing.T) {
 	path := source(t, t.TempDir(), "main.nutria", `pkg main
 fun Main() {
-  d = {"a": 0, "b": 0}
+  let d = {"a": 0, "b": 0}
   for key := d {
     for inner := d { break }
     d[key] = d[key] + 1

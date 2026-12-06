@@ -1,4 +1,4 @@
-# Nutria v0.1: behavior on the v1 prototype branch
+# Nutria v0.2: behavior on the v1 prototype branch
 
 Nutria is dynamically typed. These checks catch specific failures; they
 are not a substitute for a static type system or a sandbox for hostile code.
@@ -23,12 +23,17 @@ segments, imports escaping the program root, and cycles are rejected.
 Package-level functions whose names begin with an uppercase Unicode letter
 are exported. Lowercase functions are private. pub is reserved.
 
-Function bodies have their own locals. Ordinary = creates or updates a
-local in the current function, not in a caller or package. If blocks
-share that function scope. A for binding shadows a local temporarily
-and has a fresh binding each iteration. Assignments to other names inside
-a loop still update the function. _ discards an assignment or argument
-and cannot be read. A missing name is an error, not null.
+`let name = expression` declares an initialized, reassignable local.
+The name is visible after its initializer, up to the end of its block.
+Ordinary `=` updates a visible local, parameter, or loop binding in the
+current function. It cannot introduce a name or rebind a package symbol.
+Branches have separate scopes; each loop iteration has a fresh scope.
+Neither a `let` nor a loop binding may hide a visible local (including
+a parameter or enclosing loop variable). Sibling blocks can reuse names.
+`_` discards an assignment, initializer, parameter, or loop binding and
+cannot be read. Unknown variable reads and writes are rejected before
+execution, including in unreachable code. Dynamic operations such as
+dictionary keys and qualified member access are still checked at runtime.
 
 ## Statements and expressions
 

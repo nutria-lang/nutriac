@@ -1,7 +1,7 @@
 pkg main
 
 fun Main() {
-  age = 20
+  let age = 20
 
   if age < 2 {
     Println("You are a baby!")

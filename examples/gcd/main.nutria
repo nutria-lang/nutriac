@@ -3,7 +3,7 @@ pkg main
 // Euclid's algorithm; checked arithmetic rejects an unrepresentable GCD.
 fun gcd(a, b) {
   for b != 0 {
-    remainder = a % b
+    let remainder = a % b
     a = b
     b = remainder
   }

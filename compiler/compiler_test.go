@@ -46,14 +46,14 @@ func TestSemantics(t *testing.T) {
 	root := t.TempDir()
 	path := source(t, root, "main.nutria", "pkg main\n"+
 		"fun Main() {\n"+
-		"  x = 10\n  total = 0\n  for x := 5..1..-2 { total = total + x }\n"+
-		"  if false && missing { Println(\"unreachable\") }\n"+
+		"  let x = 10\n  let total = 0\n  for entry := 5..1..-2 { total = total + entry }\n"+
+		"  if false && (1 / 0 == 0) { Println(\"unreachable\") }\n"+
 		"  Println(x, total, Local())\n"+
 		"  for i, item := [\"α\", \"β\"] { Println(i, item) }\n"+
 		"  for k, v := {\"b\": 2, \"a\": 1} { Println(k, v) }\n"+
 		"  for v := {\"x\", \"y\", \"x\"} { Print(v) }\n"+
 		"  Println()\n  Println(\"漢字\"[1], Len(\"漢字\"), 1.5 + 2.5, -9223372036854775808)\n"+
-		"}\nfun Local() { x = 1; ret x }\n")
+		"}\nfun Local() { let x = 1; ret x }\n")
 	var out bytes.Buffer
 	if err := Run(path, &out); err != nil {
 		t.Fatal(err)
@@ -66,7 +66,7 @@ func TestSemantics(t *testing.T) {
 func TestDiagnostics(t *testing.T) {
 	cases := []struct{ name, body, want string }{
 		{"malformed", "pkg main\nfun Main( {\n", ":2:11: expected identifier"},
-		{"newline", "pkg main\nfun Main() { x = 1 x = 2 }", "expected a newline or semicolon"},
+		{"newline", "pkg main\nfun Main() { let x = 1 x = 2 }", "expected a newline or semicolon"},
 		{"name", "pkg main\nfun Main() { Print(missing) }", ":2:20: undefined name missing"},
 		{"boolean", "pkg main\nfun Main() { if 1 { Print(1) } }", "expected boolean"},
 		{"bounds", "pkg main\nfun Main() { Print([1][1]) }", "out of bounds"},
@@ -162,8 +162,8 @@ func TestDictionaryAliasUpdatesAndFallback(t *testing.T) {
 	path := source(t, t.TempDir(), "main.nutria", `pkg main
 import (collections/dict, enc/json)
 fun Main() {
-  a = {"z": null, "q": false, "x": 0}
-  b = a
+  let a = {"z": null, "q": false, "x": 0}
+  let b = a
   Edit(b)
   Println(dict.Get(a, "z", 9), dict.Get(a, "q", 9), dict.Get(a, "x", 9), dict.Get(a, "absent", 9))
   for k, v := a {
@@ -195,18 +195,18 @@ fun next() { Println("value"); ret 11 }
 
 func TestDictionaryAssignmentDiagnostics(t *testing.T) {
 	for _, tc := range []struct{ name, body, suffix, want string }{
-		{"alias insertion while iterating", `d = {"start": 0}; a = d; for k := d { Insert(a) }`, `fun Insert(d) { d["other"] = 1 }`, "cannot insert a new dictionary key during iteration"},
-		{"nested iteration retains outer guard", `d = {"start": 0}; for k := d { for i := d { d[i] = 1 }; d["other"] = 2 }`, "", "cannot insert a new dictionary key during iteration"},
-		{"list target", `a = [0]; a[0] = 1`, "", "indexed assignment requires a dictionary, got list"},
-		{"set target", `a = {"x"}; a["x"] = 1`, "", "indexed assignment requires a dictionary, got set"},
-		{"string target", `a = "x"; a[0] = "y"`, "", "indexed assignment requires a dictionary, got string"},
+		{"alias insertion while iterating", `let d = {"start": 0}; let a = d; for k := d { Insert(a) }`, `fun Insert(d) { d["other"] = 1 }`, "cannot insert a new dictionary key during iteration"},
+		{"nested iteration retains outer guard", `let d = {"start": 0}; for k := d { for i := d { d[i] = 1 }; d["other"] = 2 }`, "", "cannot insert a new dictionary key during iteration"},
+		{"list target", `let a = [0]; a[0] = 1`, "", "indexed assignment requires a dictionary, got list"},
+		{"set target", `let a = {"x"}; a["x"] = 1`, "", "indexed assignment requires a dictionary, got set"},
+		{"string target", `let a = "x"; a[0] = "y"`, "", "indexed assignment requires a dictionary, got string"},
 		{"invalid target", `Len({}) = 1`, "", "assignment target must be a name or indexed dictionary"},
-		{"invalid key", `a = {}; a[[]] = 1`, "", "dictionary keys and set elements must be strings, integers, or booleans"},
-		{"strict read", `a = {}; a["b"] = 1; Print(a["missing"])`, "", "missing dictionary key"},
+		{"invalid key", `let a = {}; a[[]] = 1`, "", "dictionary keys and set elements must be strings, integers, or booleans"},
+		{"strict read", `let a = {}; a["b"] = 1; Print(a["missing"])`, "", "missing dictionary key"},
 		{"fallback arity", `dict.Get({}, "x")`, "", "dict.Get expects a dictionary, key, and fallback"},
 		{"fallback receiver", `dict.Get({"x"}, "x", 1)`, "", "dict.Get expects a dictionary, got set"},
 		{"fallback eager", `dict.Get({"x": 1}, "x", missing)`, "", "undefined name missing"},
-		{"cyclic JSON output remains bounded", `d = {}; d["self"] = d; json.Dumps(d)`, "", "JSON nesting limit exceeded"},
+		{"cyclic JSON output remains bounded", `let d = {}; d["self"] = d; json.Dumps(d)`, "", "JSON nesting limit exceeded"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			path := source(t, t.TempDir(), "main.nutria", "pkg main\nimport (collections/dict, enc/json)\nfun Main() { "+tc.body+" }\n"+tc.suffix)

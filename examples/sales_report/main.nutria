@@ -5,6 +5,6 @@ import (
 )
 
 fun Main() {
-  orders = json.Load("orders.json")
+  let orders = json.Load("orders.json")
   Println(json.Dumps(Report(orders)))
 }

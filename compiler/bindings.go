@@ -1,0 +1,88 @@
+package compiler
+
+import (
+	"github.com/nutria-lang/nutriac/ast"
+	"github.com/nutria-lang/nutriac/token"
+)
+
+// Validate lexical names after registration of all functions and imports, but
+// before any entry code runs. This checks bindings, not runtime value types
+// or dynamically selected members.
+func (m *machine) validateBindings(fn *function) {
+	visible := make(map[string]token.Pos)
+	for _, param := range fn.decl.Params {
+		if param.Text != "_" {
+			visible[param.Text] = param.At
+		}
+	}
+	checkExpr := func(root *ast.Expr) {
+		if root == nil {
+			return
+		}
+		// The parser can build long left-associated chains. Walk expression
+		// nodes iteratively so validation doesn't recurse down those chains.
+		pending := []*ast.Expr{root}
+		for len(pending) != 0 {
+			last := len(pending) - 1
+			e := pending[last]
+			pending = pending[:last]
+			if e.Kind == "identifier" {
+				if e.Text == "_" {
+					m.fail(e.At, "undefined name _ (discard cannot be read)")
+				}
+				_, local := visible[e.Text]
+				_, imported := fn.imports[e.Text]
+				_, function := fn.pkg.funcs[e.Text]
+				_, builtin := core[e.Text]
+				if !local && !imported && !function && !builtin {
+					m.fail(e.At, "undefined name %s", e.Text)
+				}
+			}
+			for i := len(e.Args) - 1; i >= 0; i-- {
+				pending = append(pending, e.Args[i])
+			}
+		}
+	}
+	var checkBlock func([]ast.Stmt, []token.Token)
+	checkBlock = func(stmts []ast.Stmt, bindings []token.Token) {
+		var introduced []string
+		bind := func(name token.Token) {
+			if name.Text == "_" {
+				return
+			}
+			if prior, exists := visible[name.Text]; exists {
+				m.fail(name.At, "binding %q would shadow a visible local (declared at %d:%d); use a different name or assign with =", name.Text, prior.Line, prior.Column)
+			}
+			visible[name.Text] = name.At
+			introduced = append(introduced, name.Text)
+		}
+		for _, name := range bindings {
+			bind(name)
+		}
+		for _, s := range stmts {
+			if s.Kind == "assign" && s.Names[0].Text != "_" {
+				name := s.Names[0]
+				if _, ok := visible[name.Text]; !ok {
+					m.fail(name.At, "assignment to undeclared local %q; use let to declare it", name.Text)
+				}
+			}
+			checkExpr(s.Target)
+			checkExpr(s.Value)
+			switch s.Kind {
+			case "let":
+				bind(s.Names[0])
+			case "if":
+				checkBlock(s.Body, nil)
+				checkBlock(s.Else, nil)
+			case "for":
+				checkBlock(s.Body, s.Names)
+			case "forCondition":
+				checkBlock(s.Body, nil)
+			}
+		}
+		for _, name := range introduced {
+			delete(visible, name)
+		}
+	}
+	checkBlock(fn.decl.Body, nil)
+}

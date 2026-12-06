@@ -1,7 +1,7 @@
 pkg report
 
 fun Total(orders) {
-  sum = 0
+  let sum = 0
   for order := orders {
     sum = sum + order["cents"]
   }

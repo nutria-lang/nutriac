@@ -6,8 +6,8 @@ import (
 )
 
 fun Main() {
-  words = json.Load("words.json")
-  counts = {}
+  let words = json.Load("words.json")
+  let counts = {}
   for word := words {
     counts[word] = dict.Get(counts, word, 0) + 1
   }
