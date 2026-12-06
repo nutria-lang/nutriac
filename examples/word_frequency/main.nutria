@@ -1,0 +1,17 @@
+pkg main
+
+import (
+  collections/dict
+  enc/json
+)
+
+fun Main() {
+  words = json.Load("words.json")
+  counts = {}
+  for word := words {
+    counts[word] = dict.Get(counts, word, 0) + 1
+  }
+  for word, count := counts {
+    Println(word, count)
+  }
+}

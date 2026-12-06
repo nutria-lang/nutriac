@@ -197,7 +197,16 @@ func (p *parser) statement() ast.Stmt {
 			return ast.Stmt{Kind: "assign", At: t.At, Names: []token.Token{t}, Value: p.expr(1)}
 		}
 	}
-	return ast.Stmt{Kind: "expr", At: t.At, Value: p.expr(1)}
+	left := p.expr(1)
+	if p.at("=") {
+		op := p.read()
+		if left.Kind != "index" {
+			p.fail(op.At, "assignment target must be a name or indexed dictionary")
+		}
+		p.nl()
+		return ast.Stmt{Kind: "indexAssign", At: op.At, Target: left, Value: p.expr(1)}
+	}
+	return ast.Stmt{Kind: "expr", At: t.At, Value: left}
 }
 func (p *parser) conditional(at token.Pos) ast.Stmt {
 	defer p.enter()()

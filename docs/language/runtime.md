@@ -18,7 +18,7 @@ Imports come after the package line, before functions. Use import helper,
 import enc/json, import helper as H, a quoted path, or grouped imports in
 parentheses. Import aliases are file-scoped. Named local paths resolve
 below the entry file's directory, not against the caller's working directory.
-enc/json is reserved for the built-in JSON library. Absolute paths, parent
+enc/json and collections/dict are reserved built-in packages. Absolute paths, parent
 segments, imports escaping the program root, and cycles are rejected.
 Package-level functions whose names begin with an uppercase Unicode letter
 are exported. Lowercase functions are private. pub is reserved.
@@ -58,9 +58,20 @@ are errors. Strings index by Unicode code point. Dictionaries iterate in
 insertion order. A missing key or duplicate literal key is an error.
 Sets keep first-insertion order and collapse duplicate members. Dictionary
 keys and set members are integers, strings, or booleans. The empty braces
-literal is an empty dictionary. Values cannot be mutated through indexing
-in this prototype. List iteration yields a value or index/value; dictionary
-iteration yields a key or key/value; set iteration yields a member.
+literal is an empty dictionary. Indexed assignment is supported only on
+dictionaries: `d[k] = v` evaluates the receiver, key, and value once, in
+that order, then updates the dictionary. A new key is appended; replacing a
+value does not move the key. Assignments and function calls share dictionary
+objects, not copies. During a loop over a dictionary, existing values may be
+updated but inserting a new key into the same dictionary is an error, even
+through an alias. A key/value loop reads the value when it visits each key.
+List iteration yields a value or index/value; dictionary iteration yields
+a key or key/value; set iteration yields a member.
+
+`import collections/dict` supplies `dict.Get(d, k, fallback)`. It returns
+the fallback only if the key is absent, not if its value is null, false, or
+zero. Like any ordinary call, its arguments are evaluated before the call.
+A missing indexed read remains an error.
 
 Ranges are inclusive when the step lands on the endpoint. For example,
 1..3 yields 1, 2, 3; 3..1 yields 3, 2, 1; and 1..6..2 yields 1, 3, 5.

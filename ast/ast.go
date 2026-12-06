@@ -20,6 +20,7 @@ type Stmt struct {
 	Kind       string
 	At         token.Pos
 	Names      []token.Token
+	Target     *Expr
 	Value      *Expr
 	Body, Else []Stmt
 }

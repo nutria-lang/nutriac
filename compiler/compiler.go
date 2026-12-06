@@ -210,8 +210,12 @@ func (m *machine) load(dir string, at token.Pos) *module {
 			if _, ok := imports[a.Text]; ok {
 				m.fail(a.At, "duplicate import alias %s", a.Text)
 			}
-			if spec.Path == "enc/json" {
+			switch spec.Path {
+			case "enc/json":
 				imports[a.Text] = jsonModule()
+				continue
+			case "collections/dict":
+				imports[a.Text] = dictModule()
 				continue
 			}
 			imports[a.Text] = m.load(m.inside(m.root, spec.Path, a.At), a.At)
@@ -311,6 +315,11 @@ func (m *machine) block(f *frame, stmts []ast.Stmt) (any, bool) {
 			m.eval(f, s.Value)
 		case "assign":
 			f.assign(s.Names[0].Text, m.eval(f, s.Value))
+		case "indexAssign":
+			container := m.eval(f, s.Target.Args[0])
+			key := m.eval(f, s.Target.Args[1])
+			value := m.eval(f, s.Value)
+			m.assignIndex(s.At, container, key, value)
 		case "if":
 			body := s.Else
 			if m.boolean(s.At, m.eval(f, s.Value)) {
@@ -375,6 +384,8 @@ func (m *machine) loop(f *frame, s ast.Stmt) (result any, returned bool) {
 		if v.set && len(s.Names) != 1 {
 			m.fail(s.At, "set iteration takes one binding")
 		}
+		v.iterating++
+		defer func() { v.iterating-- }()
 		for _, key := range v.keys {
 			item := v.items[key]
 			if v.set || len(s.Names) == 1 {

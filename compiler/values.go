@@ -12,9 +12,10 @@ import (
 type list []any
 type interval struct{ start, end, step int64 }
 type ordered struct {
-	set   bool
-	keys  []any
-	items map[any]any
+	set       bool
+	keys      []any
+	items     map[any]any
+	iterating int
 }
 
 func newOrdered(set bool) *ordered { return &ordered{set: set, items: map[any]any{}} }

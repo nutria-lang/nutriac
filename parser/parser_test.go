@@ -12,7 +12,7 @@ func TestNewlinesAndRange(t *testing.T) {
 	}
 }
 func FuzzParse(f *testing.F) {
-	for _, seed := range []string{"", "pkg main\nfun Main() { Print(1..4) }", "pkg main\nfun Main( {", "pkg main\nfun Main() { { { } } }", "\xff", "/*\n", "pkg main\nfun Main() { xs = [ 1,\n2 ] }"} {
+	for _, seed := range []string{"pkg main\nfun Main() { d = {}; d[\"q\"] = 1 }", "", "pkg main\nfun Main() { Print(1..4) }", "pkg main\nfun Main( {", "pkg main\nfun Main() { { { } } }", "\xff", "/*\n", "pkg main\nfun Main() { xs = [ 1,\n2 ] }"} {
 		f.Add(seed)
 	}
 	f.Fuzz(func(t *testing.T, src string) {

@@ -2,6 +2,8 @@ package compiler
 
 import (
 	"bytes"
+	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -21,10 +23,11 @@ func source(t *testing.T, root, name, body string) string {
 }
 func TestExamples(t *testing.T) {
 	cases := map[string]string{
-		"hello":        "Hello, Nutria!\n",
-		"if_else":      "You are an adult!\n",
-		"loop_range":   "1 2 3 4 5 6 7 8 9 10\n",
-		"sales_report": "{\"orders\":3,\"total_cents\":1999}\n",
+		"hello":          "Hello, Nutria!\n",
+		"if_else":        "You are an adult!\n",
+		"loop_range":     "1 2 3 4 5 6 7 8 9 10\n",
+		"word_frequency": "tea 3\ncoffee 2\ncafé 2\nwater 1\n",
+		"sales_report":   "{\"orders\":3,\"total_cents\":1999}\n",
 	}
 	for name, want := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -151,5 +154,91 @@ func TestExplicitLegacyEntry(t *testing.T) {
 	var out bytes.Buffer
 	if err := Run(path, &out); err != nil || out.String() != "legacy\n" {
 		t.Fatalf("got %q, %v", out.String(), err)
+	}
+}
+
+func TestDictionaryAliasUpdatesAndFallback(t *testing.T) {
+	path := source(t, t.TempDir(), "main.nutria", `pkg main
+import (collections/dict, enc/json)
+fun Main() {
+  a = {"z": null, "q": false, "x": 0}
+  b = a
+  Edit(b)
+  Println(dict.Get(a, "z", 9), dict.Get(a, "q", 9), dict.Get(a, "x", 9), dict.Get(a, "absent", 9))
+  for k, v := a {
+    Println(k, v)
+    if k == "z" { b["q"] = 7 }
+  }
+  a["after"] = 8
+  Println(json.Dumps(a))
+  Println(dict.Get({true: 2, 1: 3, "1": 4}, true, 9))
+  (holder(a))[index()] = next()
+  Println(b["final"])
+}
+fun Edit(d) {
+  d["fresh"] = 1
+  d["fresh"] = 2
+  for k := d { d["fresh"] = 3; ret }
+}
+fun holder(x) { Println("receiver"); ret x }
+fun index() { Println("key"); ret "final" }
+fun next() { Println("value"); ret 11 }
+`)
+	var out bytes.Buffer
+	err := Run(path, &out)
+	want := "null false 0 9\nz null\nq 7\nx 0\nfresh 3\n{\"after\":8,\"fresh\":3,\"q\":7,\"x\":0,\"z\":null}\n2\nreceiver\nkey\nvalue\n11\n"
+	if err != nil || out.String() != want {
+		t.Fatalf("got %q, %v; want %q", out.String(), err, want)
+	}
+}
+
+func TestDictionaryAssignmentDiagnostics(t *testing.T) {
+	for _, tc := range []struct{ name, body, suffix, want string }{
+		{"alias insertion while iterating", `d = {"start": 0}; a = d; for k := d { Insert(a) }`, `fun Insert(d) { d["other"] = 1 }`, "cannot insert a new dictionary key during iteration"},
+		{"nested iteration retains outer guard", `d = {"start": 0}; for k := d { for i := d { d[i] = 1 }; d["other"] = 2 }`, "", "cannot insert a new dictionary key during iteration"},
+		{"list target", `a = [0]; a[0] = 1`, "", "indexed assignment requires a dictionary, got list"},
+		{"set target", `a = {"x"}; a["x"] = 1`, "", "indexed assignment requires a dictionary, got set"},
+		{"string target", `a = "x"; a[0] = "y"`, "", "indexed assignment requires a dictionary, got string"},
+		{"invalid target", `Len({}) = 1`, "", "assignment target must be a name or indexed dictionary"},
+		{"invalid key", `a = {}; a[[]] = 1`, "", "dictionary keys and set elements must be strings, integers, or booleans"},
+		{"strict read", `a = {}; a["b"] = 1; Print(a["missing"])`, "", "missing dictionary key"},
+		{"fallback arity", `dict.Get({}, "x")`, "", "dict.Get expects a dictionary, key, and fallback"},
+		{"fallback receiver", `dict.Get({"x"}, "x", 1)`, "", "dict.Get expects a dictionary, got set"},
+		{"fallback eager", `dict.Get({"x": 1}, "x", missing)`, "", "undefined name missing"},
+		{"cyclic JSON output remains bounded", `d = {}; d["self"] = d; json.Dumps(d)`, "", "JSON nesting limit exceeded"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := source(t, t.TempDir(), "main.nutria", "pkg main\nimport (collections/dict, enc/json)\nfun Main() { "+tc.body+" }\n"+tc.suffix)
+			if err := Run(path, &bytes.Buffer{}); err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("error %v, want %q", err, tc.want)
+			}
+		})
+	}
+}
+
+func TestWordFrequency1001DistinctWords(t *testing.T) {
+	root := t.TempDir()
+	program, err := os.ReadFile(filepath.Join("..", "examples", "word_frequency", "main.nutria"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := source(t, root, "main.nutria", string(program))
+	words := make([]string, 1001)
+	var want strings.Builder
+	for i := range words {
+		words[i] = fmt.Sprintf("%c%c%c", 'a'+i/(26*26), 'a'+i/26%26, 'a'+i%26)
+		fmt.Fprintln(&want, words[i], 1)
+	}
+	data, err := json.Marshal(words)
+	if err != nil || len(data) != 6007 {
+		t.Fatalf("unexpected fixture: %d bytes, %v", len(data), err)
+	}
+	source(t, root, "words.json", string(data))
+	var out bytes.Buffer
+	if err := Run(path, &out); err != nil {
+		t.Fatal(err)
+	}
+	if out.String() != want.String() {
+		t.Fatalf("word counts did not match; got %d output bytes", out.Len())
 	}
 }
