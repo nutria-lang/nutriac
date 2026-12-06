@@ -33,6 +33,7 @@ to classify an error. The JSON omits ANSI, source excerpts, and tracebacks.
 | N2001 | Undefined name |
 | N3001 | Argument contract mismatch |
 | N3002 | Index out of bounds |
+| N4001 | Program reported failure with `cli.Fail` |
 | N0000 | Other error without a dedicated code yet |
 
 A direct contract mismatch marks the argument expression. An index error

@@ -42,6 +42,7 @@ type machine struct {
 	check                          *checkState
 	root                           string
 	out                            io.Writer
+	scriptArgs                     []string
 	loaded                         map[string]*module
 	loading                        map[string]bool
 	calls, nesting, steps, written int
@@ -56,14 +57,30 @@ type frame struct {
 const sourceLimit = 1 << 20
 
 // Run executes the package in the directory of the given source file.
-func Run(filename string, out io.Writer) error { return run(filename, out, false) }
+func Run(filename string, out io.Writer) error { return RunWithOptions(filename, out, RunOptions{}) }
 
 // RunWithSource attaches the already loaded source line to a diagnostic for
 // CLI rendering. It never reopens the file after a failure.
-func RunWithSource(filename string, out io.Writer) error { return run(filename, out, true) }
+func RunWithSource(filename string, out io.Writer) error {
+	return RunWithOptions(filename, out, RunOptions{IncludeSource: true})
+}
 
-func run(filename string, out io.Writer, includeSource bool) (err error) {
+// RunOptions controls host-supplied script arguments and diagnostic excerpts.
+type RunOptions struct {
+	// Args contains only tokens after the program path.
+	Args          []string
+	IncludeSource bool
+}
+
+// RunWithOptions executes one package with an independent argument snapshot.
+func RunWithOptions(filename string, out io.Writer, options RunOptions) (err error) {
 	var m machine
+	if len(options.Args) != 0 {
+		if err := checkScriptArgs(options.Args); err != nil {
+			return err
+		}
+		m.scriptArgs = append([]string(nil), options.Args...)
+	}
 	defer func() {
 		if v := recover(); v != nil {
 			d, ok := v.(*token.Diagnostic)
@@ -80,7 +97,7 @@ func run(filename string, out io.Writer, includeSource bool) (err error) {
 			err = d
 		}
 	}()
-	entry := m.prepare(filename, out, includeSource)
+	entry := m.prepare(filename, out, options.IncludeSource)
 	if entry != nil {
 		m.call(entry, entry.decl.Name.At, nil)
 	}

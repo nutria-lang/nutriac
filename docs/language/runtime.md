@@ -18,7 +18,7 @@ Imports come after the package line, before functions. Use import helper,
 import enc/json, import helper as H, a quoted path, or grouped imports in
 parentheses. Import aliases are file-scoped. Named local paths resolve
 below the entry file's directory, not against the caller's working directory.
-enc/json, collections/dict, collections/list, core/result, and io/text are reserved
+enc/json, collections/dict, collections/list, core/result, io/text, and os/cli are reserved
 built-in packages. Absolute paths, parent
 segments, imports escaping the program root, and cycles are rejected.
 Package-level functions whose names begin with an uppercase Unicode letter
@@ -35,6 +35,22 @@ a parameter or enclosing loop variable). Sibling blocks can reuse names.
 cannot be read. Unknown variable reads and writes are rejected before
 execution, including in unreachable code. Dynamic operations such as
 dictionary keys and qualified member access are still checked at runtime.
+
+## Command-line arguments and failure
+
+When running `nutria main.nutria [arg ...]`, Nutria passes all tokens after
+the source path to the program, unchanged by the interpreter. Flags for
+Nutria itself go before the source path. `Main()` still takes no parameters.
+With `import os/cli`, `cli.Args()` returns a fresh list of argument strings,
+excluding the binary name and script path. The list is empty if there were
+no arguments, including at a REPL prompt. Script arguments must be UTF-8
+and are limited to 1,024 strings and 64 KiB combined. Passing a path as an
+argument does not give the program any additional file permissions.
+
+`cli.Fail(message)` requires a string and stops the script with diagnostic
+`N4001` on stderr and exit status 1. In a REPL it reports an input error and
+returns to the prompt. It does not undo earlier effects or stdout writes.
+Ordinary `Print` and `Println` still write to stdout.
 
 ## Statements and expressions
 

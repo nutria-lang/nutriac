@@ -121,7 +121,7 @@ func TestMatchSalesReportSettingsPolicy(t *testing.T) {
 	}{
 		{"missing settings", "", "{\"orders\":3,\"total_cents\":1999}\n", false, true, ""},
 		{"valid settings", "{\"adjustment_cents\":-100}", "{\"orders\":3,\"total_cents\":1899}\n", true, true, ""},
-		{"malformed settings", "{bad json", "settings.json invalid_json ", true, true, ""},
+		{"malformed settings", "{bad json", "", true, true, "settings.json: invalid_json"},
 		{"missing required orders", "", "", false, false, "file not found: \"orders.json\""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -144,12 +144,6 @@ func TestMatchSalesReportSettingsPolicy(t *testing.T) {
 			if tc.fatal != "" {
 				if err == nil || !strings.Contains(err.Error(), tc.fatal) || out.Len() != 0 {
 					t.Fatalf("got %q, %v; want fatal %q", out.String(), err, tc.fatal)
-				}
-				return
-			}
-			if tc.name == "malformed settings" {
-				if err != nil || !strings.HasPrefix(out.String(), tc.want) || strings.Contains(out.String(), "total_cents") {
-					t.Fatalf("got %q, %v; expected a settings diagnostic without a total", out.String(), err)
 				}
 				return
 			}

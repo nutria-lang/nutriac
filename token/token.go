@@ -32,6 +32,7 @@ const (
 	UndefinedName    = "N2001"
 	ContractMismatch = "N3001"
 	IndexBounds      = "N3002"
+	ProgramFailure   = "N4001"
 )
 
 type Diagnostic struct {

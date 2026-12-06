@@ -28,7 +28,11 @@ From this checkout, build and test with Go 1.21 or later:
 
 The sales report outputs {"orders":3,"total_cents":1999}. It reads a JSON
 file, calls a sibling file's function, imports a local package, and emits
-deterministic JSON so the output can be piped into another tool. The
+deterministic JSON so the output can be piped into another tool. Pass a
+relative filename after the script to use different data without editing
+the code: `./nutria examples/sales_report/main.nutria january.json`.
+See the [sales-report quickstart](examples/sales_report/README.md) for the
+input format and failure behavior. The
 word-frequency example counts a pre-tokenized JSON list in a single pass
 using indexed dictionary assignment and `dict.Get`. The [plain-text example](examples/text_word_frequency)
 reads a bounded UTF-8 book excerpt, tokenizes it, and prints the top ten. The
@@ -107,7 +111,7 @@ startup. See the [pinned baseline and comparison method](docs/performance/README
 explain the declaration rules and changes from v0.1.
 [The runtime specification](docs/language/runtime.md) records the choices
 made in this branch. The old external documentation is aspirational where
-it disagrees. Classes, static typing, assert-based typing, a REPL, code
+it disagrees. Classes, static typing, assert-based typing, code
 generation, third-party package management, and network access are deferred.
 
 Try the report example from outside the repository using the absolute path

@@ -28,6 +28,15 @@ jobs:
           cd "$RUNNER_TEMP"
           result=$("$RUNNER_TEMP/nutria" "$GITHUB_WORKSPACE/examples/sales_report/main.nutria")
           test "$result" = '{"orders":3,"total_cents":1999}'
+          cp -R "$GITHUB_WORKSPACE/examples/sales_report" sales-report
+          result=$("$RUNNER_TEMP/nutria" sales-report/main.nutria january.json)
+          test "$result" = '{"orders":2,"total_cents":4600}'
+          printf '{' > sales-report/settings.json
+          status=0
+          "$RUNNER_TEMP/nutria" --diagnostic-format=json sales-report/main.nutria january.json >report.json 2>report.err || status=$?
+          test "$status" -eq 1
+          test ! -s report.json
+          grep -F '"code":"N4001"' report.err
           mkdir -p bad-source
           printf 'pkg main\nfun Main( {\n' > bad-source/main.nutria
           if "$RUNNER_TEMP/nutria" bad-source/main.nutria >output.txt 2>diagnostic.txt; then

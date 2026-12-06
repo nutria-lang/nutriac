@@ -65,6 +65,8 @@ func standardModule(path string) *module {
 		return textModule()
 	case "core/result":
 		return resultModule()
+	case "os/cli":
+		return cliModule()
 	}
 	return nil
 }

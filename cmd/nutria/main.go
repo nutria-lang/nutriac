@@ -36,7 +36,7 @@ func runCLIWithInput(args []string, stdin io.Reader, stdout, stderr io.Writer) i
 	format := parser.String("diagnostic-format", "text", "text or json")
 	color := parser.String("color", "auto", "auto, always, or never")
 	usage := func(out io.Writer) {
-		fmt.Fprintln(out, "usage: nutria [--check] [--diagnostic-format=text|json] [--color=auto|always|never] <file.nutria>")
+		fmt.Fprintln(out, "usage: nutria [--check] [--diagnostic-format=text|json] [--color=auto|always|never] <file.nutria> [arg ...]")
 		fmt.Fprintln(out, "       nutria fmt [--write] <file.nutria>")
 		fmt.Fprintln(out, "       nutria --repl  # interactive session")
 		fmt.Fprintln(out, "       nutria --lsp  # diagnostics server over stdio")
@@ -50,7 +50,8 @@ func runCLIWithInput(args []string, stdin io.Reader, stdout, stderr io.Writer) i
 		usage(stderr)
 		return 2
 	}
-	if (*repl && (parser.NArg() != 0 || *check)) || (!*repl && parser.NArg() != 1) ||
+	if (*repl && (parser.NArg() != 0 || *check)) || (!*repl && parser.NArg() == 0) ||
+		(*check && parser.NArg() != 1) ||
 		(*format != "text" && *format != "json") ||
 		(*color != "auto" && *color != "always" && *color != "never") {
 		usage(stderr)
@@ -69,12 +70,9 @@ func runCLIWithInput(args []string, stdin io.Reader, stdout, stderr io.Writer) i
 		}
 		return 0
 	}
-	var err error
-	if *format == "json" {
-		err = compiler.Run(parser.Arg(0), stdout)
-	} else {
-		err = compiler.RunWithSource(parser.Arg(0), stdout)
-	}
+	err := compiler.RunWithOptions(parser.Arg(0), stdout, compiler.RunOptions{
+		Args: parser.Args()[1:], IncludeSource: *format == "text",
+	})
 	if err == nil {
 		return 0
 	}
