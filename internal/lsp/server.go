@@ -39,12 +39,13 @@ type span struct {
 	End   position `json:"end"`
 }
 type server struct {
-	out              io.Writer
-	docs             map[string]document
-	roots            []string
-	published        map[string]string
-	ready, stopped   bool
-	capacityExceeded bool
+	out                io.Writer
+	docs               map[string]document
+	roots              []string
+	published          map[string]string
+	ready, stopped     bool
+	capacityExceeded   bool
+	completionSnippets bool
 }
 
 func Serve(in io.Reader, out io.Writer) error {
@@ -119,8 +120,15 @@ func (s *server) handle(msg request) (bool, error) {
 		switch msg.Method {
 		case "initialize":
 			var args struct {
-				RootURI string                 `json:"rootUri"`
-				Folders []struct{ URI string } `json:"workspaceFolders"`
+				RootURI      string                 `json:"rootUri"`
+				Folders      []struct{ URI string } `json:"workspaceFolders"`
+				Capabilities struct {
+					TextDocument struct {
+						Completion struct {
+							CompletionItem struct{ SnippetSupport bool }
+						}
+					}
+				}
 			}
 			if err := json.Unmarshal(msg.Params, &args); err != nil {
 				return false, s.rpcError(msg.ID, -32602, "invalid initialize parameters")
@@ -132,14 +140,17 @@ func (s *server) handle(msg request) (bool, error) {
 				s.addRoot(args.RootURI)
 			}
 			s.ready = true
+			s.completionSnippets = args.Capabilities.TextDocument.Completion.CompletionItem.SnippetSupport
 			return false, write(s.out, map[string]any{"id": msg.ID, "result": map[string]any{
-				"capabilities": map[string]any{"positionEncoding": "utf-16", "definitionProvider": true, "hoverProvider": true, "documentFormattingProvider": true, "textDocumentSync": map[string]any{"openClose": true, "change": 1, "save": true}},
+				"capabilities": map[string]any{"positionEncoding": "utf-16", "definitionProvider": true, "hoverProvider": true, "completionProvider": map[string]any{"triggerCharacters": []string{"."}}, "documentFormattingProvider": true, "textDocumentSync": map[string]any{"openClose": true, "change": 1, "save": true}},
 				"serverInfo":   map[string]any{"name": "nutria"},
 			}})
 		case "textDocument/definition":
 			return false, s.definition(msg)
 		case "textDocument/hover":
 			return false, s.hover(msg)
+		case "textDocument/completion":
+			return false, s.completion(msg)
 		case "textDocument/formatting":
 			return false, s.formatting(msg)
 		case "shutdown":

@@ -17,12 +17,13 @@ type Definition struct {
 }
 
 type definitionQuery struct {
-	file     string
-	at       token.Point
-	target   token.Pos
-	name     string
-	function *ast.Function
-	useRange token.Span
+	file       string
+	at         token.Point
+	target     token.Pos
+	name       string
+	function   *ast.Function
+	useRange   token.Span
+	completion *completionQuery
 }
 
 // FindDefinition resolves a source position against the entry package and
@@ -51,7 +52,14 @@ func FindFunctionHover(entry string, overlay map[string]string, file string, at 
 	if query == nil || query.function == nil {
 		return nil
 	}
-	fn := query.function
+	signature := functionSignature(query.function)
+	if signature == "" {
+		return nil
+	}
+	return &FunctionHover{Signature: signature, Range: query.useRange}
+}
+
+func functionSignature(fn *ast.Function) string {
 	var signature strings.Builder
 	signature.WriteString("fun ")
 	signature.WriteString(fn.Name.Text)
@@ -65,7 +73,7 @@ func FindFunctionHover(entry string, overlay map[string]string, file string, at 
 		if contract < len(fn.Contracts) && fn.Contracts[contract].Index == i {
 			kind := fn.Contracts[contract].Type.Text
 			if !knownContract(kind) {
-				return nil
+				return ""
 			}
 			signature.WriteString(": ")
 			signature.WriteString(kind)
@@ -73,7 +81,7 @@ func FindFunctionHover(entry string, overlay map[string]string, file string, at 
 		}
 	}
 	signature.WriteByte(')')
-	return &FunctionHover{Signature: signature.String(), Range: query.useRange}
+	return signature.String()
 }
 
 func resolveDefinition(entry string, overlay map[string]string, file string, at token.Point) (*definitionQuery, map[string]string) {
@@ -81,14 +89,22 @@ func resolveDefinition(entry string, overlay map[string]string, file string, at 
 		return nil, nil
 	}
 	query := &definitionQuery{file: file, at: at}
-	state := newCheckState(overlay)
+	sources := runSymbolQuery(entry, newCheckState(overlay), query)
+	if sources == nil {
+		return nil, nil
+	}
+	return query, sources
+}
+
+func runSymbolQuery(entry string, state *checkState, query *definitionQuery) map[string]string {
+
 	state.definition = query
 	m := machine{check: state}
 	m.tryCheck(func() { m.prepare(entry, io.Discard, true) })
 	if state.halted {
-		return nil, nil
+		return nil
 	}
-	return query, m.sources
+	return m.sources
 }
 
 func (q *definitionQuery) link(use token.Pos, name string, declaration token.Pos, fn *ast.Function) {

@@ -43,6 +43,11 @@ func (m *machine) validateBindings(fn *function) {
 			last := len(pending) - 1
 			e := pending[last]
 			pending = pending[:last]
+			if query != nil && query.completion != nil && e.Text == completionMarker &&
+				e.At.Point() == query.at {
+				query.completion.capture(e, fn, visible, ambiguous)
+				return
+			}
 			if m.check != nil && e.Kind == "member" && len(e.Args) > 0 && e.Args[0].Kind == "identifier" {
 				alias := e.Args[0].Text
 				if imported, ok := fn.imports[alias]; ok {

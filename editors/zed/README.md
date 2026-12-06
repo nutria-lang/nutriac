@@ -63,5 +63,12 @@ for indentation. To opt in to formatting on save, change the Nutria
 
 After updating an existing dev installation, prepare and install the updated
 extension, apply the printed settings, and restart the language server.
-This prototype does not provide Format Selection, completion, or project-wide
-discovery of unrelated entry packages.
+**Autocomplete** suggests visible locals, parameters, and same-package
+functions in expressions. Typing `.` after a local import alias opens its
+public functions; typing more narrows the list. You can also use
+**editor: show completions**. Unsaved edits in both files are used. A
+function inserts parentheses unless they already exist, and a
+snippet-capable editor places the cursor inside calls that take arguments.
+There are no guesses for dynamic members, shadowed aliases, or code whose
+scope cannot be recovered. Format Selection and discovery of unrelated entry
+packages are not supported.
