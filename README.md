@@ -1,37 +1,44 @@
-# Nutria Compiler
+# Nutria
 
-This repository contains a minimal skeleton for the Nutria language compiler written in Go.
+Nutria is a modern programming language inspired by Go and Python. It pairs
+Go-style packages and a small, readable syntax with Python-style dynamic
+execution. The goal is to express ideas quickly with checks that catch
+mistakes, and to make writing and sharing little programs feel good.
 
-It currently supports tokenizing and parsing a very small subset of the language described in the [Nutria documentation](https://github.com/nutria-lang/nutria-docs/tree/main/docs).
+This branch is a runnable v0.1 prototype, not a 1.0 release. It uses a
+dependency-free Go tree-walking interpreter. Users of a built binary do not
+need a separate language environment. Start with small data utilities;
+the JSON report is the end-to-end example.
 
-## Directory Structure
+## Run it
 
-- `cmd/nutria` – CLI entry point
-- `compiler`  – high level compiler package
-- `lexer`     – lexical scanner turning source code into tokens
-- `parser`    – simple parser building an AST
-- `ast`       – basic AST node definitions
-- `token`     – token definitions
-- `examples`  – sample Nutria programs
+From this checkout, build and test with Go 1.21 or later:
 
-## Building
+    go test ./...
+    go build -o ./nutria ./cmd/nutria
+    ./nutria examples/hello/main.nutria
+    ./nutria examples/if_else/main.nutria
+    ./nutria examples/loop_range/main.nutria
+    ./nutria examples/sales_report/main.nutria
 
-```
-go build ./cmd/nutria
-```
+The last command outputs {"orders":3,"total_cents":1999}. It reads a JSON
+file, calls a sibling file's function, imports a local package, and emits
+deterministic JSON so the output can be piped into another tool.
 
-## Running
+The CLI runs the package containing the entry file. Canonical source files
+end in .nutria. Explicit .nu entry files run in legacy mode; a .nutria
+package does not pick up a Nushell .nu file sitting next to it.
 
-To parse a `.nu` source file and print the AST:
+## Language status
 
-```sh
-./nutria path/to/file.nu
-```
+[The charter](docs/language/v0.1.md) defines the feature boundary.
+[The runtime specification](docs/language/runtime.md) records the choices
+made in this branch. The old external documentation is aspirational where
+it disagrees. Classes, static typing, assert-based typing, a REPL, code
+generation, third-party package management, and network access are deferred.
 
-For example, try parsing the sample programs in `examples`:
-
-```sh
-./nutria examples/hello.nu
-```
-
-This is only a start and not a fully working compiler yet.
+Try the report example from outside the repository using the absolute path
+to both the interpreter and the entry file. It works without changing
+directories. To validate the portability claim with another person, hand
+them the interpreter for their platform and the fixture directory; compare
+time to first output and ease of troubleshooting with a Python version.

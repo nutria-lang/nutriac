@@ -1,0 +1,83 @@
+# Nutria v0.1: behavior on the v1 prototype branch
+
+Nutria is dynamically typed. These checks catch specific failures; they
+are not a substitute for a static type system or a sandbox for hostile code.
+
+## Source, packages, and names
+
+Source is UTF-8. The canonical extension is .nutria. Explicit .nu entry
+files select legacy mode, and only sibling files of that extension are
+loaded for that invocation. Files are read in lexical filename order.
+A package begins with pkg and a name matching [a-z][a-z0-9_]*.
+Each directory contains one package; an executable package is named main
+and has exactly one Main function with no parameters. Duplicate functions
+and parameters are errors. Top-level declarations are imports and functions;
+there is no global initialization or implicit execution on import.
+
+Imports come after the package line, before functions. Use import helper,
+import enc/json, import helper as H, a quoted path, or grouped imports in
+parentheses. Import aliases are file-scoped. Named local paths resolve
+below the entry file's directory, not against the caller's working directory.
+enc/json is reserved for the built-in JSON library. Absolute paths, parent
+segments, imports escaping the program root, and cycles are rejected.
+Package-level functions whose names begin with an uppercase Unicode letter
+are exported. Lowercase functions are private. pub is reserved.
+
+Function bodies have their own locals. Ordinary = creates or updates a
+local in the current function, not in a caller or package. If blocks
+share that function scope. A for binding shadows a local temporarily
+and has a fresh binding each iteration. Assignments to other names inside
+a loop still update the function. _ discards an assignment or argument
+and cannot be read. A missing name is an error, not null.
+
+## Statements and expressions
+
+A newline or semicolon separates statements. A closing brace or end of
+file can end a statement without one. Newlines may occur inside delimited
+argument/collection lists and after binary operators. The opening brace
+can be on the next line. Comments use // or /* ... */; block comments may
+contain newlines and are not nested. Strings use double quotes with Go-style
+escapes. Expression precedence, highest first: calls/selection/subscripts,
+unary ! + -, then multiplication/division/remainder, addition/subtraction,
+range, comparison, equality, &&, ||. The last two short-circuit and require
+booleans for operands they evaluate. Conditions always require booleans.
+Use if/elseif/else and ret with an optional value. A function without an
+explicit return returns null. Calling the wrong number of arguments fails.
+
+Numbers are checked signed 64-bit integers or finite binary64 floats.
+Integer division truncates toward zero. Overflow, divide by zero, and
+mixed-type arithmetic fail rather than silently wrapping or coercing.
+Numeric comparisons require operands of the same type; string ordering
+is lexical. Equality is defined for scalar values (different types
+compare unequal). Composite values do not have implicit deep equality.
+
+## Collections and iteration
+
+Lists are ordered; indices start at zero. Negative and out-of-bounds indices
+are errors. Strings index by Unicode code point. Dictionaries iterate in
+insertion order. A missing key or duplicate literal key is an error.
+Sets keep first-insertion order and collapse duplicate members. Dictionary
+keys and set members are integers, strings, or booleans. The empty braces
+literal is an empty dictionary. Values cannot be mutated through indexing
+in this prototype. List iteration yields a value or index/value; dictionary
+iteration yields a key or key/value; set iteration yields a member.
+
+Ranges are inclusive when the step lands on the endpoint. For example,
+1..3 yields 1, 2, 3; 3..1 yields 3, 2, 1; and 1..6..2 yields 1, 3, 5.
+An explicit step must be nonzero and point toward the endpoint. Ranges
+are evaluated as integer sequences without allocating a whole list.
+
+## Data and diagnostics
+
+Print concatenates arguments without adding a newline; Println separates
+arguments with spaces and ends with a newline. Len takes a string, list,
+dictionary, or set. enc/json provides Load (relative file path), Loads
+(string), and Dumps (deterministic JSON with sorted object keys). JSON
+objects use string keys, reject duplicates, and preserve input member
+order for iteration. json.Load rejects paths resolving outside the entry
+directory; there are no command execution or network built-ins.
+
+Errors carry a source file, line, and column and produce a nonzero CLI
+exit status. The prototype bounds source size, runtime expression and call
+depth, operations, input, and output. Runtime errors and write failures
+can leave already-emitted output on stdout; scripts are not transactions.

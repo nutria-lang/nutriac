@@ -1,14 +1,598 @@
 package compiler
 
 import (
-	"github.com/nutria-lang/nutriac/lexer"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"unicode"
+	"unicode/utf8"
+
+	"github.com/nutria-lang/nutriac/ast"
 	"github.com/nutria-lang/nutriac/parser"
+	"github.com/nutria-lang/nutriac/token"
 )
 
-// Parse parses a source file into an AST Program structure.
-func Parse(filename, src string) (interface{}, error) {
-	l := lexer.New(src)
-	p := parser.New(l)
-	prog := p.ParseProgram()
-	return prog, nil
+func Parse(filename, src string) (*ast.Program, error) { return parser.Parse(filename, src) }
+
+type module struct {
+	name   string
+	funcs  map[string]*function
+	native map[string]builtin
+}
+type function struct {
+	decl    ast.Function
+	pkg     *module
+	imports map[string]*module
+}
+type builtin func(*machine, token.Pos, []any) any
+
+type machine struct {
+	extension                      string
+	sourceBytes                    int
+	root                           string
+	out                            io.Writer
+	loaded                         map[string]*module
+	loading                        map[string]bool
+	calls, nesting, steps, written int
+}
+type frame struct {
+	locals    map[string]any
+	iteration []map[string]any
+	fn        *function
+}
+
+const sourceLimit = 1 << 20
+
+// Run executes the package in the directory of the given source file.
+func Run(filename string, out io.Writer) (err error) {
+	defer func() {
+		if v := recover(); v != nil {
+			d, ok := v.(*token.Diagnostic)
+			if !ok {
+				panic(v)
+			}
+			err = d
+		}
+	}()
+	filename, err = filepath.Abs(filename)
+	if err != nil {
+		return err
+	}
+	at := token.Pos{File: filename, Line: 1, Column: 1}
+	if !isSource(filename) {
+		return &token.Diagnostic{At: at, Message: "expected a .nutria source file (legacy .nu also accepted)"}
+	}
+	info, err := os.Lstat(filename)
+	if err != nil {
+		return &token.Diagnostic{At: at, Message: err.Error()}
+	}
+	if !info.Mode().IsRegular() {
+		return &token.Diagnostic{At: at, Message: "entry must be a regular source file"}
+	}
+	root, err := filepath.EvalSymlinks(filepath.Dir(filename))
+	if err != nil {
+		return &token.Diagnostic{At: at, Message: err.Error()}
+	}
+	m := machine{root: root, extension: filepath.Ext(filename), out: out, loaded: map[string]*module{}, loading: map[string]bool{}}
+	pkg := m.load(root, at)
+	if pkg.name != "main" {
+		m.fail(at, "entry package must be named main")
+	}
+	entry := pkg.funcs["Main"]
+	if entry == nil {
+		m.fail(at, "entry package needs exactly one Main function")
+	}
+	if len(entry.decl.Params) != 0 {
+		m.fail(entry.decl.Name.At, "Main must take no arguments")
+	}
+	m.call(entry, entry.decl.Name.At, nil)
+	return nil
+}
+func isSource(name string) bool { e := filepath.Ext(name); return e == ".nutria" || e == ".nu" }
+func (m *machine) fail(at token.Pos, format string, args ...any) {
+	panic(&token.Diagnostic{At: at, Message: fmt.Sprintf(format, args...)})
+}
+func (m *machine) boundedRead(path string, max int64, at token.Pos) []byte {
+	stat, err := os.Stat(path)
+	if err != nil || !stat.Mode().IsRegular() {
+		m.fail(at, "expected a regular file: %s", filepath.Base(path))
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		m.fail(at, "cannot open %s: %v", filepath.Base(path), err)
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil || !info.Mode().IsRegular() {
+		m.fail(at, "expected a regular file: %s", filepath.Base(path))
+	}
+	data, err := io.ReadAll(io.LimitReader(f, max+1))
+	if err != nil {
+		m.fail(at, "cannot read %s: %v", filepath.Base(path), err)
+	}
+	if int64(len(data)) > max {
+		m.fail(at, "file exceeds %d byte limit: %s", max, filepath.Base(path))
+	}
+	return data
+}
+func (m *machine) inside(base, path string, at token.Pos) string {
+	if path == "" || filepath.IsAbs(path) || strings.ContainsAny(path, "\\:\x00") {
+		m.fail(at, "expected a safe relative path")
+	}
+	for _, part := range strings.Split(path, "/") {
+		if part == "" || part == "." || part == ".." {
+			m.fail(at, "path must not contain empty, . or .. segments")
+		}
+	}
+	resolved, err := filepath.EvalSymlinks(filepath.Join(base, filepath.FromSlash(path)))
+	if err != nil {
+		m.fail(at, "cannot resolve %q: %v", path, err)
+	}
+	rel, err := filepath.Rel(base, resolved)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		m.fail(at, "path escapes the program directory: %q", path)
+	}
+	return resolved
+}
+func packageName(s string) bool {
+	if s == "" || s[0] < 'a' || s[0] > 'z' {
+		return false
+	}
+	for _, r := range s {
+		if !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '_') {
+			return false
+		}
+	}
+	return true
+}
+func (m *machine) load(dir string, at token.Pos) *module {
+	if m.loading[dir] {
+		m.fail(at, "import cycle involving %s", filepath.Base(dir))
+	}
+	if p := m.loaded[dir]; p != nil {
+		return p
+	}
+	if len(m.loading)+len(m.loaded) >= 64 {
+		m.fail(at, "package graph limit exceeded")
+	}
+	m.loading[dir] = true
+	defer delete(m.loading, dir)
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		m.fail(at, "cannot read package directory: %v", err)
+	}
+	var files []*ast.Program
+	pkg := &module{funcs: map[string]*function{}}
+	for _, e := range entries {
+		if filepath.Ext(e.Name()) != m.extension {
+			continue
+		}
+		path := filepath.Join(dir, e.Name())
+		where := token.Pos{File: path, Line: 1, Column: 1}
+		if !e.Type().IsRegular() {
+			m.fail(where, "package source must be a regular file")
+		}
+		if len(files) >= 128 {
+			m.fail(where, "package file limit exceeded")
+		}
+		src := m.boundedRead(path, sourceLimit, where)
+		m.sourceBytes += len(src)
+		if m.sourceBytes > 8*sourceLimit {
+			m.fail(where, "total package source exceeds size limit")
+		}
+		p, err := Parse(path, string(src))
+		if err != nil {
+			panic(err)
+		}
+		if !packageName(p.Package.Text) {
+			m.fail(p.Package.At, "package name must start with a lowercase ASCII letter and contain only lowercase ASCII letters, digits, or underscores")
+		}
+		if pkg.name == "" {
+			pkg.name = p.Package.Text
+		}
+		if pkg.name != p.Package.Text {
+			m.fail(p.Package.At, "inconsistent package names: expected %s", pkg.name)
+		}
+		files = append(files, p)
+	}
+	if len(files) == 0 {
+		m.fail(at, "no Nutria source files in %s", filepath.Base(dir))
+	}
+	for _, file := range files {
+		imports := map[string]*module{}
+		for _, spec := range file.Imports {
+			a := spec.Alias
+			if a.Text == "_" || a.Text == "" {
+				m.fail(a.At, "import needs a usable alias")
+			}
+			if _, ok := imports[a.Text]; ok {
+				m.fail(a.At, "duplicate import alias %s", a.Text)
+			}
+			if spec.Path == "enc/json" {
+				imports[a.Text] = jsonModule()
+				continue
+			}
+			imports[a.Text] = m.load(m.inside(m.root, spec.Path, a.At), a.At)
+		}
+		for _, decl := range file.Functions {
+			if decl.Name.Text == "_" {
+				m.fail(decl.Name.At, "function name cannot be _")
+			}
+			if _, ok := pkg.funcs[decl.Name.Text]; ok {
+				m.fail(decl.Name.At, "duplicate function %s", decl.Name.Text)
+			}
+			seen := map[string]bool{}
+			for _, param := range decl.Params {
+				if param.Text == "_" {
+					continue
+				}
+				if seen[param.Text] {
+					m.fail(param.At, "duplicate parameter %s", param.Text)
+				}
+				seen[param.Text] = true
+			}
+			pkg.funcs[decl.Name.Text] = &function{decl: decl, pkg: pkg, imports: imports}
+		}
+	}
+	m.loaded[dir] = pkg
+	return pkg
+}
+func exported(s string) bool { r, _ := utf8.DecodeRuneInString(s); return unicode.IsUpper(r) }
+
+func (m *machine) step(at token.Pos) {
+	m.steps++
+	if m.steps > 1000000 {
+		m.fail(at, "execution step limit exceeded")
+	}
+}
+func (m *machine) call(fn *function, at token.Pos, args []any) any {
+	if len(args) != len(fn.decl.Params) {
+		m.fail(at, "%s expects %d arguments, got %d", fn.decl.Name.Text, len(fn.decl.Params), len(args))
+	}
+	m.calls++
+	defer func() { m.calls-- }()
+	if m.calls > 128 {
+		m.fail(at, "call depth limit exceeded")
+	}
+	f := frame{fn: fn, locals: map[string]any{}}
+	for i, p := range fn.decl.Params {
+		if p.Text != "_" {
+			f.locals[p.Text] = args[i]
+		}
+	}
+	value, _ := m.block(&f, fn.decl.Body)
+	return value
+}
+func (f *frame) find(name string) (any, bool) {
+	if name == "_" {
+		return nil, false
+	}
+	for i := len(f.iteration) - 1; i >= 0; i-- {
+		if v, ok := f.iteration[i][name]; ok {
+			return v, true
+		}
+	}
+	if v, ok := f.locals[name]; ok {
+		return v, true
+	}
+	if v, ok := f.fn.imports[name]; ok {
+		return v, true
+	}
+	if v, ok := f.fn.pkg.funcs[name]; ok {
+		return v, true
+	}
+	v, ok := core[name]
+	return v, ok
+}
+func (f *frame) assign(name string, v any) {
+	if name == "_" {
+		return
+	}
+	for i := len(f.iteration) - 1; i >= 0; i-- {
+		if _, ok := f.iteration[i][name]; ok {
+			f.iteration[i][name] = v
+			return
+		}
+	}
+	f.locals[name] = v
+}
+func (m *machine) block(f *frame, stmts []ast.Stmt) (any, bool) {
+	for _, s := range stmts {
+		m.step(s.At)
+		switch s.Kind {
+		case "ret":
+			if s.Value == nil {
+				return nil, true
+			}
+			return m.eval(f, s.Value), true
+		case "expr":
+			m.eval(f, s.Value)
+		case "assign":
+			f.assign(s.Names[0].Text, m.eval(f, s.Value))
+		case "if":
+			body := s.Else
+			if m.boolean(s.At, m.eval(f, s.Value)) {
+				body = s.Body
+			}
+			if value, done := m.block(f, body); done {
+				return value, true
+			}
+		case "for":
+			if value, done := m.loop(f, s); done {
+				return value, true
+			}
+		}
+	}
+	return nil, false
+}
+func (m *machine) loop(f *frame, s ast.Stmt) (result any, returned bool) {
+	if len(s.Names) == 2 && s.Names[0].Text == s.Names[1].Text && s.Names[0].Text != "_" {
+		m.fail(s.Names[1].At, "duplicate iteration binding")
+	}
+	iterable := m.eval(f, s.Value)
+	each := func(key, value any) bool {
+		m.step(s.At)
+		scope := map[string]any{}
+		if len(s.Names) == 2 {
+			scope[s.Names[0].Text] = key
+			scope[s.Names[1].Text] = value
+		} else {
+			scope[s.Names[0].Text] = value
+		}
+		delete(scope, "_")
+		f.iteration = append(f.iteration, scope)
+		result, returned = m.block(f, s.Body)
+		f.iteration = f.iteration[:len(f.iteration)-1]
+		return returned
+	}
+	switch v := iterable.(type) {
+	case interval:
+		if len(s.Names) != 1 {
+			m.fail(s.At, "range iteration takes one binding")
+		}
+		for i := v.start; ; {
+			if each(nil, i) {
+				break
+			}
+			if i == v.end {
+				break
+			}
+			next, ok := addInt(i, v.step)
+			if !ok || (v.step > 0 && next > v.end) || (v.step < 0 && next < v.end) {
+				break
+			}
+			i = next
+		}
+	case list:
+		for i, item := range v {
+			if each(int64(i), item) {
+				break
+			}
+		}
+	case *ordered:
+		if v.set && len(s.Names) != 1 {
+			m.fail(s.At, "set iteration takes one binding")
+		}
+		for _, key := range v.keys {
+			item := v.items[key]
+			if v.set || len(s.Names) == 1 {
+				item = key
+			}
+			if each(key, item) {
+				break
+			}
+		}
+	default:
+		m.fail(s.At, "for expected a range, list, dictionary, or set; got %s", typeName(iterable))
+	}
+	return result, returned
+}
+func (m *machine) eval(f *frame, e *ast.Expr) any {
+	m.step(e.At)
+	m.nesting++
+	defer func() { m.nesting-- }()
+	if m.nesting > 512 {
+		m.fail(e.At, "expression evaluation limit exceeded")
+	}
+	switch e.Kind {
+	case "integer":
+		return m.intLiteral(e)
+	case "float":
+		return m.floatLiteral(e)
+	case "string":
+		return e.Text
+	case "true":
+		return true
+	case "false":
+		return false
+	case "null":
+		return nil
+	case "identifier":
+		if v, ok := f.find(e.Text); ok {
+			return v
+		}
+		m.fail(e.At, "undefined name %s", e.Text)
+	case "unary":
+		return m.unary(f, e)
+	case "binary":
+		a := m.eval(f, e.Args[0])
+		if e.Text == "&&" {
+			return m.boolean(e.At, a) && m.boolean(e.At, m.eval(f, e.Args[1]))
+		}
+		if e.Text == "||" {
+			return m.boolean(e.At, a) || m.boolean(e.At, m.eval(f, e.Args[1]))
+		}
+		return m.binary(e.At, e.Text, a, m.eval(f, e.Args[1]))
+	case "member":
+		mod, ok := m.eval(f, e.Args[0]).(*module)
+		if !ok {
+			m.fail(e.At, "qualified access requires an imported package")
+		}
+		if !exported(e.Text) {
+			m.fail(e.At, "%s.%s is not exported", mod.name, e.Text)
+		}
+		if v, ok := mod.funcs[e.Text]; ok {
+			return v
+		}
+		if v, ok := mod.native[e.Text]; ok {
+			return v
+		}
+		m.fail(e.At, "package %s does not export %s", mod.name, e.Text)
+	case "call":
+		target := m.eval(f, e.Args[0])
+		args := make([]any, 0, len(e.Args)-1)
+		for _, x := range e.Args[1:] {
+			args = append(args, m.eval(f, x))
+		}
+		switch v := target.(type) {
+		case *function:
+			return m.call(v, e.At, args)
+		case builtin:
+			return v(m, e.At, args)
+		}
+		m.fail(e.At, "cannot call %s", typeName(target))
+	case "list":
+		out := make(list, 0, len(e.Args))
+		for _, item := range e.Args {
+			out = append(out, m.eval(f, item))
+		}
+		return out
+	case "set", "dict":
+		v := newOrdered(e.Kind == "set")
+		for i := 0; i < len(e.Args); i++ {
+			key := m.key(e.Args[i].At, m.eval(f, e.Args[i]))
+			if v.set {
+				v.put(key, nil)
+				continue
+			}
+			if _, ok := v.items[key]; ok {
+				m.fail(e.Args[i].At, "duplicate dictionary key")
+			}
+			i++
+			v.put(key, m.eval(f, e.Args[i]))
+		}
+		return v
+	case "index":
+		return m.index(e.At, m.eval(f, e.Args[0]), m.eval(f, e.Args[1]))
+	case "range":
+		var values []int64
+		for _, x := range e.Args {
+			v, ok := m.eval(f, x).(int64)
+			if !ok {
+				m.fail(x.At, "range values must be integers")
+			}
+			values = append(values, v)
+		}
+		start, end := values[0], values[1]
+		step := int64(1)
+		if start > end {
+			step = -1
+		}
+		if len(values) == 3 {
+			step = values[2]
+		}
+		if step == 0 || start < end && step < 0 || start > end && step > 0 {
+			m.fail(e.At, "range step must move toward the endpoint and must not be zero")
+		}
+		return interval{start, end, step}
+	}
+	return nil
+}
+
+var core = map[string]builtin{
+	"Print": func(m *machine, at token.Pos, args []any) any {
+		for _, v := range args {
+			m.write(at, v)
+		}
+		return nil
+	},
+	"Println": func(m *machine, at token.Pos, args []any) any {
+		for i, v := range args {
+			if i > 0 {
+				m.write(at, " ")
+			}
+			m.write(at, v)
+		}
+		m.write(at, "\n")
+		return nil
+	},
+	"Len": func(m *machine, at token.Pos, args []any) any {
+		if len(args) != 1 {
+			m.fail(at, "Len expects one argument")
+		}
+		switch v := args[0].(type) {
+		case string:
+			return int64(utf8.RuneCountInString(v))
+		case list:
+			return int64(len(v))
+		case *ordered:
+			return int64(len(v.keys))
+		}
+		m.fail(at, "Len expects a string, list, dictionary, or set")
+		return nil
+	},
+}
+
+func (m *machine) write(at token.Pos, v any) {
+	var b strings.Builder
+	var render func(any, int)
+	appendText := func(s string) {
+		if b.Len()+len(s) > sourceLimit || m.written+b.Len()+len(s) > 16*sourceLimit {
+			m.fail(at, "output size limit exceeded")
+		}
+		b.WriteString(s)
+	}
+	render = func(v any, depth int) {
+		m.step(at)
+		if depth > 128 {
+			m.fail(at, "display nesting limit exceeded")
+		}
+		switch x := v.(type) {
+		case nil:
+			appendText("null")
+		case list:
+			appendText("[")
+			for i, y := range x {
+				if i > 0 {
+					appendText(", ")
+				}
+				render(y, depth+1)
+			}
+			appendText("]")
+		case *ordered:
+			appendText("{")
+			for i, key := range x.keys {
+				if i > 0 {
+					appendText(", ")
+				}
+				render(key, depth+1)
+				if !x.set {
+					appendText(": ")
+					render(x.items[key], depth+1)
+				}
+			}
+			appendText("}")
+		case *module:
+			appendText("<package " + x.name + ">")
+		case *function:
+			appendText("<function " + x.decl.Name.Text + ">")
+		case builtin:
+			appendText("<builtin>")
+		case interval:
+			appendText(fmt.Sprintf("%d..%d..%d", x.start, x.end, x.step))
+		default:
+			appendText(fmt.Sprint(v))
+		}
+	}
+	render(v, 0)
+	n, err := io.WriteString(m.out, b.String())
+	m.written += n
+	if err != nil {
+		m.fail(at, "cannot write output: %v", err)
+	}
+	if n != b.Len() {
+		m.fail(at, "could not write complete output")
+	}
 }

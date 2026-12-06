@@ -1,0 +1,10 @@
+pkg main
+
+import (
+  enc/json
+)
+
+fun Main() {
+  orders = json.Load("orders.json")
+  Println(json.Dumps(Report(orders)))
+}

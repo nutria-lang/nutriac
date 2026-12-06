@@ -1,0 +1,27 @@
+package parser
+
+import "testing"
+
+func TestNewlinesAndRange(t *testing.T) {
+	p, err := Parse("example.nutria", "pkg main\n/* two\nlines */\nfun Main() {\n for i := 1..9..2 {\n  Println(\n    i,\n  )\n }\n}\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.Functions[0].Body[0].Value.Kind != "range" || len(p.Functions[0].Body[0].Value.Args) != 3 {
+		t.Fatal("expected an inclusive stepped range")
+	}
+}
+func FuzzParse(f *testing.F) {
+	for _, seed := range []string{"", "pkg main\nfun Main() { Print(1..4) }", "pkg main\nfun Main( {", "pkg main\nfun Main() { { { } } }", "\xff", "/*\n", "pkg main\nfun Main() { xs = [ 1,\n2 ] }"} {
+		f.Add(seed)
+	}
+	f.Fuzz(func(t *testing.T, src string) {
+		if len(src) > 65536 {
+			t.Skip()
+		}
+		p, err := Parse("fuzz.nutria", src)
+		if (p == nil) == (err == nil) {
+			t.Fatalf("expected exactly one of syntax tree or error; got %v, %v", p, err)
+		}
+	})
+}

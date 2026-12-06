@@ -1,30 +1,22 @@
 package main
 
 import (
-	"flag"
 	"fmt"
-	"log"
-	"os"
-
 	"github.com/nutria-lang/nutriac/compiler"
+	"os"
 )
 
 func main() {
-	flag.Parse()
-	if flag.NArg() == 0 {
-		log.Fatalf("usage: nutria <file.nu>")
+	if len(os.Args) == 2 && (os.Args[1] == "--help" || os.Args[1] == "-h") {
+		fmt.Fprintln(os.Stdout, "usage: nutria <file.nutria>")
+		return
 	}
-
-	srcFile := flag.Arg(0)
-	data, err := os.ReadFile(srcFile)
-	if err != nil {
-		log.Fatalf("read %s: %v", srcFile, err)
+	if len(os.Args) != 2 {
+		fmt.Fprintln(os.Stderr, "usage: nutria <file.nutria>")
+		os.Exit(2)
 	}
-
-	prog, err := compiler.Parse(srcFile, string(data))
-	if err != nil {
-		log.Fatalf("parse error: %v", err)
+	if err := compiler.Run(os.Args[1], os.Stdout); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
 	}
-
-	fmt.Printf("Parsed program: %+v\n", prog)
 }
