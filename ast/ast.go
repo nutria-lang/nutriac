@@ -23,6 +23,14 @@ type Stmt struct {
 	Target     *Expr
 	Value      *Expr
 	Body, Else []Stmt
+	Match      *ResultMatch
+}
+type ResultMatch struct {
+	Success, Failure MatchArm
+}
+type MatchArm struct {
+	Names []token.Token
+	Body  []Stmt
 }
 type Expr struct {
 	Kind string

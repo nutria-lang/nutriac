@@ -28,9 +28,11 @@ The sales report outputs {"orders":3,"total_cents":1999}. It reads a JSON
 file, calls a sibling file's function, imports a local package, and emits
 deterministic JSON so the output can be piped into another tool. The
 word-frequency example counts a pre-tokenized JSON list in a single pass
-using indexed dictionary assignment and `dict.Get`. The JSON batch shows
-how to report bad or missing inputs with `json.TryLoad` and skip them with
-`continue`. The GCD example uses `for condition` to compute the result
+using indexed dictionary assignment and `dict.Get`. Two examples test
+result-only `match`: the JSON batch skips each recoverable error; the
+sales report falls back only when its optional `settings.json` is missing.
+A settings file such as `{"adjustment_cents": -100}` in the sales report
+directory changes the example total to 1899 cents. The GCD example uses `for condition` to compute the result
 iteratively.
 
 The CLI runs the package containing the entry file. Canonical source files

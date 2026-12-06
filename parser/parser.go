@@ -177,6 +177,9 @@ func (p *parser) statement() ast.Stmt {
 	case "if":
 		p.read()
 		return p.conditional(t.At)
+	case "match":
+		p.read()
+		return p.resultMatch(t.At)
 	case "break", "continue":
 		p.read()
 		if p.loopDepth == 0 {
@@ -225,6 +228,48 @@ func (p *parser) statement() ast.Stmt {
 	}
 	return ast.Stmt{Kind: "expr", At: t.At, Value: left}
 }
+func (p *parser) resultMatch(at token.Pos) ast.Stmt {
+	defer p.enter()()
+	p.nl()
+	s := ast.Stmt{Kind: "match", At: at, Value: p.expr(1), Match: &ast.ResultMatch{}}
+	p.nl()
+	p.need("{")
+	p.sep()
+	for !p.eat("}") {
+		label := p.need(token.Identifier)
+		var arm *ast.MatchArm
+		switch label.Text {
+		case "ok":
+			arm = &s.Match.Success
+		case "err":
+			arm = &s.Match.Failure
+		default:
+			p.fail(label.At, "result match arms must be ok(value) or err(code, message)")
+		}
+		if len(arm.Names) != 0 {
+			p.fail(label.At, "duplicate "+label.Text+" arm in result match")
+		}
+		p.need("(")
+		p.nl()
+		arm.Names = []token.Token{p.need(token.Identifier)}
+		p.nl()
+		if label.Text == "err" {
+			p.need(",")
+			p.nl()
+			arm.Names = append(arm.Names, p.need(token.Identifier))
+			p.nl()
+		}
+		p.need(")")
+		p.nl()
+		arm.Body = p.block()
+		p.sep()
+	}
+	if len(s.Match.Success.Names) == 0 || len(s.Match.Failure.Names) == 0 {
+		p.fail(at, "result match requires both ok(value) and err(code, message) arms")
+	}
+	return s
+}
+
 func (p *parser) loopBody() []ast.Stmt {
 	p.loopDepth++
 	defer func() { p.loopDepth-- }()

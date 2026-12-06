@@ -74,6 +74,9 @@ func (m *machine) validateBindings(fn *function) {
 			case "if":
 				checkBlock(s.Body, nil)
 				checkBlock(s.Else, nil)
+			case "match":
+				checkBlock(s.Match.Success.Body, s.Match.Success.Names)
+				checkBlock(s.Match.Failure.Body, s.Match.Failure.Names)
 			case "for":
 				checkBlock(s.Body, s.Names)
 			case "forCondition":

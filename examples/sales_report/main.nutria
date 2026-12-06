@@ -5,6 +5,16 @@ import (
 )
 
 fun Main() {
+  let adjustment = 0
+  match json.TryLoad("settings.json") {
+    ok(settings) { adjustment = settings["adjustment_cents"] }
+    err(code, message) {
+      if code != "not_found" {
+        Println("settings.json", code, message)
+        ret
+      }
+    }
+  }
   let orders = json.Load("orders.json")
-  Println(json.Dumps(Report(orders)))
+  Println(json.Dumps(Report(orders, adjustment)))
 }

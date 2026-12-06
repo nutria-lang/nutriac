@@ -116,6 +116,26 @@ Wrong arguments, unsafe paths (including unverifiable symbolic links),
 and file-size, JSON depth, or execution limits still stop the run.
 This is opt-in file input recovery, not general exception handling.
 
+The experimental result-only `match` statement evaluates its operand once
+and runs exactly one arm:
+
+```nutria
+match json.TryLoad(path) {
+  ok(value) { Println(value) }
+  err(code, message) { Println(path, code, message) }
+}
+```
+
+Exactly one `ok(value)` and one `err(code, message)` are required, in
+either order. An arm may be empty, and `_` discards a binding. Arm bindings
+are reassignable, scoped to that arm, and may not shadow visible locals.
+An `ok` arm also handles a successful null value. A non-result operand
+is a runtime error; fatal diagnostics from evaluating the operand propagate
+without entering either arm. Control flow inside an arm works as in an
+`if` block. `match` is a reserved keyword; `ok` and `err` are arm
+labels only in that context. There is no match expression or general
+pattern matching. The `result.*` helpers remain supported.
+
 Errors carry a source file, line, and column and produce a nonzero CLI
 exit status. The prototype bounds source size, runtime expression and call
 depth, operations, input, and output. Runtime errors and write failures

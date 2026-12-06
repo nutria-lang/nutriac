@@ -3,6 +3,7 @@ package compiler
 import (
 	"fmt"
 
+	"github.com/nutria-lang/nutriac/ast"
 	"github.com/nutria-lang/nutriac/token"
 )
 
@@ -75,4 +76,32 @@ func inspectResult(name string, inspect func(*machine, token.Pos, inputResult) a
 		}
 		return inspect(m, at, r)
 	}
+}
+
+func (m *machine) matchResult(f *frame, s ast.Stmt) (any, flow) {
+	value := m.eval(f, s.Value)
+	r, ok := value.(inputResult)
+	if !ok {
+		m.fail(s.Value.At, "match expects a result, got %s", typeName(value))
+	}
+	if r.failure == nil {
+		arm := s.Match.Success
+		return m.block(f, arm.Body, armScope(arm.Names, []any{r.value}))
+	}
+	arm := s.Match.Failure
+	return m.block(f, arm.Body, armScope(arm.Names, []any{r.failure.code, r.failure.message}))
+}
+
+func armScope(names []token.Token, values []any) map[string]any {
+	var scope map[string]any
+	for i, name := range names {
+		if name.Text == "_" {
+			continue
+		}
+		if scope == nil {
+			scope = make(map[string]any, len(names))
+		}
+		scope[name.Text] = values[i]
+	}
+	return scope
 }

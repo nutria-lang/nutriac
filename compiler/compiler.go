@@ -384,6 +384,10 @@ func (m *machine) block(f *frame, stmts []ast.Stmt, scope map[string]any) (any, 
 			if value, signal := m.block(f, body, nil); signal != flowNext {
 				return value, signal
 			}
+		case "match":
+			if value, signal := m.matchResult(f, s); signal != flowNext {
+				return value, signal
+			}
 		case "for", "forCondition":
 			if value, returned := m.loop(f, s); returned {
 				return value, flowReturn

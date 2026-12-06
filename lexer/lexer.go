@@ -17,7 +17,7 @@ type scanner struct {
 }
 
 var keywords = map[string]bool{
-	"pkg": true, "fun": true, "import": true, "as": true, "ret": true, "if": true, "elseif": true, "break": true, "continue": true, "let": true,
+	"pkg": true, "fun": true, "import": true, "as": true, "ret": true, "if": true, "elseif": true, "break": true, "continue": true, "let": true, "match": true,
 	"else": true, "for": true, "true": true, "false": true, "null": true, "pub": true,
 	"class": true, "assert": true,
 }
