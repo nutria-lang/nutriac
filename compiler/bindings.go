@@ -11,32 +11,53 @@ import (
 // before any entry code runs. This checks bindings, not runtime value types
 // or dynamically selected members.
 func (m *machine) validateBindings(fn *function) {
+	var query *definitionQuery
+	if m.check != nil {
+		query = m.check.definition
+	}
+	if query != nil && (fn.decl.Name.At.File != query.file || int32(fn.decl.Name.At.Line) > query.at.Line) {
+		return
+	}
 	visible := make(map[string]token.Pos)
+	var ambiguous map[string]int
+	if query != nil {
+		ambiguous = make(map[string]int)
+	}
 	for _, param := range fn.decl.Params {
 		if param.Text != "_" {
+			if _, duplicate := visible[param.Text]; query != nil && duplicate {
+				ambiguous[param.Text]++
+			}
 			visible[param.Text] = param.At
 		}
 	}
+	stop := func() bool { return query == nil && m.diagnosticLimitReached() }
 	checkExpr := func(root *ast.Expr) {
-		if root == nil || m.diagnosticLimitReached() {
+		if root == nil || stop() {
 			return
 		}
 		// The parser can build long left-associated chains. Walk expression
 		// nodes iteratively so validation doesn't recurse down those chains.
 		pending := []*ast.Expr{root}
-		for len(pending) != 0 && !m.diagnosticLimitReached() {
+		for len(pending) != 0 && !stop() {
 			last := len(pending) - 1
 			e := pending[last]
 			pending = pending[:last]
 			if m.check != nil && e.Kind == "member" && len(e.Args) > 0 && e.Args[0].Kind == "identifier" {
 				alias := e.Args[0].Text
 				if imported, ok := fn.imports[alias]; ok {
-					if _, shadowed := visible[alias]; !shadowed && !imported.partial {
-						_, function := imported.funcs[e.Text]
-						_, native := imported.native[e.Text]
-						if !exported(e.Text) || (!function && !native) {
-							m.report(&token.Diagnostic{At: e.At, Range: token.WordSpan(e.At, e.Text), Code: token.UndefinedName,
-								Message: fmt.Sprintf("%s does not export %s", alias, e.Text)})
+					if _, shadowed := visible[alias]; !shadowed {
+						target := imported.funcs[e.Text]
+						if query != nil {
+							if target != nil && exported(e.Text) && !fn.ambiguousImports[alias] && !imported.ambiguous[e.Text] {
+								query.link(e.At, e.Text, target.decl.Name.At)
+							}
+						} else if !imported.partial {
+							_, native := imported.native[e.Text]
+							if !exported(e.Text) || (target == nil && !native) {
+								m.report(&token.Diagnostic{At: e.At, Range: token.WordSpan(e.At, e.Text), Code: token.UndefinedName,
+									Message: fmt.Sprintf("%s does not export %s", alias, e.Text)})
+							}
 						}
 					}
 				}
@@ -46,11 +67,17 @@ func (m *machine) validateBindings(fn *function) {
 					m.bindingError(e.At, "undefined name _ (discard cannot be read)")
 					continue
 				}
-				_, local := visible[e.Text]
+				declaration, local := visible[e.Text]
 				_, imported := fn.imports[e.Text]
-				_, function := fn.pkg.funcs[e.Text]
+				function := fn.pkg.funcs[e.Text]
 				_, builtin := core[e.Text]
-				if !local && !imported && !function && !builtin {
+				if query != nil {
+					if local && ambiguous[e.Text] == 0 {
+						query.link(e.At, e.Text, declaration)
+					} else if !local && !imported && function != nil && !fn.pkg.ambiguous[e.Text] {
+						query.link(e.At, e.Text, function.decl.Name.At)
+					}
+				} else if !local && !imported && function == nil && !builtin {
 					m.report(&token.Diagnostic{At: e.At, Range: token.WordSpan(e.At, e.Text), Code: token.UndefinedName,
 						Message: fmt.Sprintf("undefined name %s", e.Text), Hint: nameHint(e.Text, visible, fn)})
 				}
@@ -62,12 +89,16 @@ func (m *machine) validateBindings(fn *function) {
 	}
 	var checkBlock func([]ast.Stmt, []token.Token)
 	checkBlock = func(stmts []ast.Stmt, bindings []token.Token) {
-		var introduced []string
+		var introduced, invalidated []string
 		bind := func(name token.Token) {
 			if name.Text == "_" {
 				return
 			}
 			if prior, exists := visible[name.Text]; exists {
+				if query != nil {
+					ambiguous[name.Text]++
+					invalidated = append(invalidated, name.Text)
+				}
 				m.bindingError(name.At, "binding %q would shadow a visible local (declared at %d:%d); use a different name or assign with =", name.Text, prior.Line, prior.Column)
 				return
 			}
@@ -78,13 +109,15 @@ func (m *machine) validateBindings(fn *function) {
 			bind(name)
 		}
 		for _, s := range stmts {
-			if m.diagnosticLimitReached() {
+			if stop() {
 				break
 			}
 			if s.Kind == "assign" && s.Names[0].Text != "_" {
 				name := s.Names[0]
-				if _, ok := visible[name.Text]; !ok {
+				if declaration, ok := visible[name.Text]; !ok {
 					m.bindingError(name.At, "assignment to undeclared local %q; use let to declare it", name.Text)
+				} else if query != nil && ambiguous[name.Text] == 0 {
+					query.link(name.At, name.Text, declaration)
 				}
 			}
 			checkExpr(s.Target)
@@ -106,6 +139,9 @@ func (m *machine) validateBindings(fn *function) {
 		}
 		for _, name := range introduced {
 			delete(visible, name)
+		}
+		for _, name := range invalidated {
+			ambiguous[name]--
 		}
 	}
 	checkBlock(fn.decl.Body, nil)

@@ -38,11 +38,12 @@ type span struct {
 	End   position `json:"end"`
 }
 type server struct {
-	out            io.Writer
-	docs           map[string]document
-	roots          []string
-	published      map[string]string
-	ready, stopped bool
+	out              io.Writer
+	docs             map[string]document
+	roots            []string
+	published        map[string]string
+	ready, stopped   bool
+	capacityExceeded bool
 }
 
 func Serve(in io.Reader, out io.Writer) error {
@@ -131,9 +132,11 @@ func (s *server) handle(msg request) (bool, error) {
 			}
 			s.ready = true
 			return false, write(s.out, map[string]any{"id": msg.ID, "result": map[string]any{
-				"capabilities": map[string]any{"positionEncoding": "utf-16", "textDocumentSync": map[string]any{"openClose": true, "change": 1, "save": true}},
+				"capabilities": map[string]any{"positionEncoding": "utf-16", "definitionProvider": true, "textDocumentSync": map[string]any{"openClose": true, "change": 1, "save": true}},
 				"serverInfo":   map[string]any{"name": "nutria"},
 			}})
+		case "textDocument/definition":
+			return false, s.definition(msg)
 		case "shutdown":
 			s.stopped = true
 			return false, write(s.out, map[string]any{"id": msg.ID, "result": nil})
@@ -167,10 +170,15 @@ func (s *server) handle(msg request) (bool, error) {
 	switch msg.Method {
 	case "textDocument/didOpen":
 		if !wasOpen && len(s.docs) >= maxDocuments {
+			// We cannot track this buffer's contents. Do not return definition
+			// locations based on a saved version of a now untracked buffer.
+			s.capacityExceeded = true
 			return false, nil
 		}
 		if !s.fits(path, args.TextDocument.Text) {
-			return false, s.tooLarge(args.TextDocument)
+			args.TextDocument.Text = "" // Invalid overlay, never fall back to saved text.
+			s.docs[path] = args.TextDocument
+			return true, s.tooLarge(args.TextDocument)
 		}
 		s.docs[path] = args.TextDocument
 	case "textDocument/didChange":
@@ -179,8 +187,9 @@ func (s *server) handle(msg request) (bool, error) {
 		}
 		args.TextDocument.Text = args.Changes[0].Text
 		if !s.fits(path, args.TextDocument.Text) {
-			delete(s.docs, path)
-			return false, s.tooLarge(args.TextDocument)
+			args.TextDocument.Text = "" // Leave an invalid overlay until the next edit or close.
+			s.docs[path] = args.TextDocument
+			return true, s.tooLarge(args.TextDocument)
 		}
 		s.docs[path] = args.TextDocument
 	case "textDocument/didClose":
@@ -269,11 +278,18 @@ type diagnostic struct {
 	Message  string `json:"message"`
 }
 
-func (s *server) publish() error {
+func (s *server) sourceOverlay() map[string]string {
 	overlay := make(map[string]string, len(s.docs))
+	for path, doc := range s.docs {
+		overlay[path] = doc.Text
+	}
+	return overlay
+}
+
+func (s *server) publish() error {
+	overlay := s.sourceOverlay()
 	entrySet := make(map[string]bool)
-	for path, d := range s.docs {
-		overlay[path] = d.Text
+	for path := range s.docs {
 		if entry := s.entry(path); entry != "" {
 			entrySet[entry] = true
 		}

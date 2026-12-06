@@ -92,4 +92,5 @@ Use `nutria --check main.nutria` to parse the entry package and its local
 imports, validate names, and report independent errors without executing
 the script. Add `--diagnostic-format=json` for one JSON object per
 diagnostic on stderr. The [Zed development extension](editors/zed) adds
-syntax colors and live diagnostics from the same checker.
+syntax colors, live diagnostics, and Go to Definition from the same
+checker, including unsaved edits and project-local imports.

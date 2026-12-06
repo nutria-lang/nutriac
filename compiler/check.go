@@ -16,6 +16,7 @@ type checkState struct {
 	visited     map[string]bool
 	halted      bool
 	diagnostics []*token.Diagnostic
+	definition  *definitionQuery
 }
 
 // CheckResult includes the exact source snapshot for converting diagnostic
@@ -25,9 +26,7 @@ type CheckResult struct {
 	Sources     map[string]string
 }
 
-// Check validates an entry package and its reachable local imports. Overlay
-// entries replace source files for this invocation only; nothing is written.
-func Check(filename string, overlay map[string]string) CheckResult {
+func newCheckState(overlay map[string]string) *checkState {
 	state := &checkState{overlay: make(map[string]string), visited: make(map[string]bool)}
 	for path, code := range overlay {
 		if !filepath.IsAbs(path) || !isSource(path) {
@@ -37,6 +36,13 @@ func Check(filename string, overlay map[string]string) CheckResult {
 			state.overlay[filepath.Join(dir, filepath.Base(path))] = code
 		}
 	}
+	return state
+}
+
+// Check validates an entry package and its reachable local imports. Overlay
+// entries replace source files for this invocation only; nothing is written.
+func Check(filename string, overlay map[string]string) CheckResult {
+	state := newCheckState(overlay)
 	m := machine{check: state}
 	m.tryCheck(func() { m.prepare(filename, io.Discard, true) })
 	diags := state.diagnostics

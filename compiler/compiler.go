@@ -18,17 +18,19 @@ import (
 func Parse(filename, src string) (*ast.Program, error) { return parser.Parse(filename, src) }
 
 type module struct {
-	name    string
-	funcs   map[string]*function
-	native  map[string]builtin
-	partial bool
+	name      string
+	funcs     map[string]*function
+	native    map[string]builtin
+	partial   bool
+	ambiguous map[string]bool // populated only for navigation in invalid programs
 }
 type function struct {
-	decl       ast.Function
-	pkg        *module
-	imports    map[string]*module
-	paramSlots map[string]int
-	contracts  []parameterContract
+	decl             ast.Function
+	pkg              *module
+	imports          map[string]*module
+	ambiguousImports map[string]bool
+	paramSlots       map[string]int
+	contracts        []parameterContract
 }
 type builtin func(*machine, token.Pos, []any) any
 
@@ -305,6 +307,7 @@ func (m *machine) load(dir string, at token.Pos) *module {
 	var declarations []*function
 	for _, file := range files {
 		imports := map[string]*module{}
+		var ambiguousImports map[string]bool
 		for _, spec := range file.Imports {
 			a := spec.Alias
 			if a.Text == "_" || a.Text == "" {
@@ -312,6 +315,12 @@ func (m *machine) load(dir string, at token.Pos) *module {
 				continue
 			}
 			if _, ok := imports[a.Text]; ok {
+				if m.check != nil && m.check.definition != nil {
+					if ambiguousImports == nil {
+						ambiguousImports = make(map[string]bool)
+					}
+					ambiguousImports[a.Text] = true
+				}
 				m.bindingError(a.At, "duplicate import alias %s", a.Text)
 				continue
 			}
@@ -342,6 +351,12 @@ func (m *machine) load(dir string, at token.Pos) *module {
 				continue
 			}
 			if _, ok := pkg.funcs[decl.Name.Text]; ok {
+				if m.check != nil && m.check.definition != nil {
+					if pkg.ambiguous == nil {
+						pkg.ambiguous = make(map[string]bool)
+					}
+					pkg.ambiguous[decl.Name.Text] = true
+				}
 				m.bindingError(decl.Name.At, "duplicate function %s", decl.Name.Text)
 				continue
 			}
@@ -370,7 +385,7 @@ func (m *machine) load(dir string, at token.Pos) *module {
 				}
 				paramSlots[name.Text] = i
 			}
-			fn := &function{decl: decl, pkg: pkg, imports: imports, paramSlots: paramSlots, contracts: contracts}
+			fn := &function{decl: decl, pkg: pkg, imports: imports, ambiguousImports: ambiguousImports, paramSlots: paramSlots, contracts: contracts}
 			pkg.funcs[decl.Name.Text] = fn
 			declarations = append(declarations, fn)
 		}

@@ -1,4 +1,4 @@
-// Package lsp provides Nutria's diagnostics-only stdio language server.
+// Package lsp provides Nutria's diagnostics and navigation stdio language server.
 package lsp
 
 import (

@@ -9,6 +9,7 @@ git -C "$repo" cat-file -e "$rev:editors/tree-sitter-nutria/src/parser.c" || {
   exit 1
 }
 out=$(mktemp -d "${TMPDIR:-/tmp}/nutria-zed.XXXXXX")
+out=$(CDPATH= cd -- "$out" && pwd -P)
 cp -R "$here/Cargo.toml" "$here/src" "$here/languages" "$out/"
 if [ -f "$here/Cargo.lock" ]; then cp "$here/Cargo.lock" "$out/"; fi
 python3 - "$repo" "$rev" "$here/extension.toml.in" "$out/extension.toml" <<'PY'
@@ -21,3 +22,11 @@ Path(target).write_text(manifest.replace("@GRAMMAR_REV@", json.dumps(rev)))
 PY
 go build -C "$repo" -o "$out/nutria" ./cmd/nutria
 printf '%s\n' "$out"
+python3 - "$out/nutria" >&2 <<'PYTHON'
+import json
+import sys
+print("Zed settings (development binary):")
+print(json.dumps({"lsp": {"nutria": {"binary": {
+    "path": sys.argv[1], "arguments": ["--lsp"],
+}}}}, indent=2))
+PYTHON

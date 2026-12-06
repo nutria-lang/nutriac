@@ -15,8 +15,8 @@ See [Zed's dev-extension guide](https://zed.dev/docs/extensions/developing-exten
 for toolchain setup. The generated parser is committed; Node and the
 Tree-sitter CLI are only needed to change it.
 
-Put the built `nutria` on the PATH Zed sees or set an explicit local
-binary in Zed's settings (substitute the printed directory):
+Put the built `nutria` on the PATH Zed sees or paste the JSON settings printed
+to stderr. The binary path must end in /nutria, not just the directory:
 
 ```json
 {
@@ -36,6 +36,10 @@ file. The editor looks for the nearest ancestor `main.nutria` within
 the open workspace. The CLI can check programs with a different entry
 filename directly. Syntax highlighting uses the Tree-sitter grammar;
 live diagnostics use the same checker as `nutria --check` and can see
-unsaved changes in open local imports. Neither executes the script.
+unsaved changes in open local imports. **Go to Definition** jumps to
+functions (including local imported functions) and local declarations,
+using unsaved edits in both files. If the current source does not
+resolve a name, there is no jump. Built-ins and dynamic members are not
+navigation targets. These features never execute the script.
 This prototype does not provide completion, formatting, or project-wide
 discovery of unrelated entry packages.
