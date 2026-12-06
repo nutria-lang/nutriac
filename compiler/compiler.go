@@ -22,9 +22,10 @@ type module struct {
 	native map[string]builtin
 }
 type function struct {
-	decl    ast.Function
-	pkg     *module
-	imports map[string]*module
+	decl       ast.Function
+	pkg        *module
+	imports    map[string]*module
+	paramSlots map[string]int
 }
 type builtin func(*machine, token.Pos, []any) any
 
@@ -38,9 +39,10 @@ type machine struct {
 	calls, nesting, steps, written int
 }
 type frame struct {
-	locals map[string]any
-	scopes []map[string]any
-	fn     *function
+	fn          *function
+	params      [4]any
+	extraParams []any
+	scopes      []map[string]any
 }
 
 const sourceLimit = 1 << 20
@@ -242,17 +244,20 @@ func (m *machine) load(dir string, at token.Pos) *module {
 			if _, ok := pkg.funcs[decl.Name.Text]; ok {
 				m.fail(decl.Name.At, "duplicate function %s", decl.Name.Text)
 			}
-			seen := map[string]bool{}
-			for _, param := range decl.Params {
+			var paramSlots map[string]int
+			for i, param := range decl.Params {
 				if param.Text == "_" {
 					continue
 				}
-				if seen[param.Text] {
+				if _, exists := paramSlots[param.Text]; exists {
 					m.fail(param.At, "duplicate parameter %s", param.Text)
 				}
-				seen[param.Text] = true
+				if paramSlots == nil {
+					paramSlots = make(map[string]int, len(decl.Params))
+				}
+				paramSlots[param.Text] = i
 			}
-			fn := &function{decl: decl, pkg: pkg, imports: imports}
+			fn := &function{decl: decl, pkg: pkg, imports: imports, paramSlots: paramSlots}
 			pkg.funcs[decl.Name.Text] = fn
 			declarations = append(declarations, fn)
 		}
@@ -281,11 +286,12 @@ func (m *machine) call(fn *function, at token.Pos, args []any) any {
 	if m.calls > 128 {
 		m.fail(at, "call depth limit exceeded")
 	}
-	f := frame{fn: fn, locals: map[string]any{}}
-	for i, p := range fn.decl.Params {
-		if p.Text != "_" {
-			f.locals[p.Text] = args[i]
-		}
+	// A call owns its parameter bindings, even when the caller reuses
+	// its arguments slice. Values themselves are still shallowly shared.
+	f := frame{fn: fn}
+	copy(f.params[:], args)
+	if len(args) > len(f.params) {
+		f.extraParams = append([]any(nil), args[len(f.params):]...)
 	}
 	value, _ := m.block(&f, fn.decl.Body, nil)
 	return value
@@ -299,8 +305,11 @@ func (f *frame) find(name string) (any, bool) {
 			return v, true
 		}
 	}
-	if v, ok := f.locals[name]; ok {
-		return v, true
+	if slot, ok := f.fn.paramSlots[name]; ok {
+		if slot < len(f.params) {
+			return f.params[slot], true
+		}
+		return f.extraParams[slot-len(f.params)], true
 	}
 	if v, ok := f.fn.imports[name]; ok {
 		return v, true
@@ -332,8 +341,12 @@ func (f *frame) assign(name string, v any) bool {
 			return true
 		}
 	}
-	if _, ok := f.locals[name]; ok {
-		f.locals[name] = v
+	if slot, ok := f.fn.paramSlots[name]; ok {
+		if slot < len(f.params) {
+			f.params[slot] = v
+		} else {
+			f.extraParams[slot-len(f.params)] = v
+		}
 		return true
 	}
 	return false
