@@ -48,6 +48,32 @@ The CLI runs the package containing the entry file. Canonical source files
 end in .nutria. Explicit .nu entry files run in legacy mode; a .nutria
 package does not pick up a Nushell .nu file sitting next to it.
 
+## Interactive prompt
+
+Run `nutria --repl` to try expressions without creating a program:
+
+```text
+nutria> let price = 12
+nutria> price * 3
+36
+nutria> price = 7
+nutria> import collections/list
+nutria> list.Slice([10, 20, 30], 0, 2)
+[10, 20]
+nutria> :quit
+```
+
+Enter one expression, assignment, declaration, or standard-library import
+per line. Names live in the current session; earlier inputs never rerun.
+Bare expressions display their values, while assignments and imports are
+quiet. An ordinary error returns to the prompt with the input highlighted;
+effects that already happened before a runtime error are not undone. Use
+`:quit` or EOF to exit. No history is saved. Standard-library file reads
+are confined to the directory where the REPL starts. Each input is bounded;
+if retained values exceed the session budget, start a new session.
+Piped input omits prompts, and `--diagnostic-format=json` gives the same
+structured errors as script mode.
+
 ## Formatting
 
     nutria fmt main.nutria          # preview to stdout; leaves the file alone

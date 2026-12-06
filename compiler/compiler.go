@@ -324,21 +324,8 @@ func (m *machine) load(dir string, at token.Pos) *module {
 				m.bindingError(a.At, "duplicate import alias %s", a.Text)
 				continue
 			}
-			switch spec.Path {
-			case "enc/json":
-				imports[a.Text] = jsonModule()
-				continue
-			case "collections/dict":
-				imports[a.Text] = dictModule()
-				continue
-			case "collections/list":
-				imports[a.Text] = listModule()
-				continue
-			case "io/text":
-				imports[a.Text] = textModule()
-				continue
-			case "core/result":
-				imports[a.Text] = resultModule()
+			if standard := standardModule(spec.Path); standard != nil {
+				imports[a.Text] = standard
 				continue
 			}
 			if !m.tryCheck(func() { imports[a.Text] = m.load(m.inside(m.root, spec.Path, a.At), a.At) }) {

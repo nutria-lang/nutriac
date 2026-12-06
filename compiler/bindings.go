@@ -11,6 +11,10 @@ import (
 // before any entry code runs. This checks bindings, not runtime value types
 // or dynamically selected members.
 func (m *machine) validateBindings(fn *function) {
+	m.validateBindingsIn(fn, nil)
+}
+
+func (m *machine) validateBindingsIn(fn *function, visible map[string]token.Pos) {
 	var query *definitionQuery
 	if m.check != nil {
 		query = m.check.definition
@@ -18,7 +22,9 @@ func (m *machine) validateBindings(fn *function) {
 	if query != nil && (fn.decl.Name.At.File != query.file || int32(fn.decl.Name.At.Line) > query.at.Line) {
 		return
 	}
-	visible := make(map[string]token.Pos)
+	if visible == nil {
+		visible = make(map[string]token.Pos)
+	}
 	var ambiguous map[string]int
 	if query != nil {
 		ambiguous = make(map[string]int)
