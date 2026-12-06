@@ -23,7 +23,7 @@ func source(t *testing.T, root, name, body string) string {
 }
 func TestExamples(t *testing.T) {
 	cases := map[string]string{
-		"list_preview":   "{\"preview\":[{\"count\":3,\"word\":\"tea\"},{\"count\":2,\"word\":\"coffee\"},{\"omitted\":2}],\"rows\":4}\n",
+		"list_preview":   "{\"preview\":[{\"count\":3,\"word\":\"tea\"},{\"count\":2,\"word\":\"café\"},{\"count\":2,\"word\":\"coffee\"},{\"omitted\":1}],\"rows\":4}\n",
 		"gcd":            "6\n21\n1\n24\n6\n0\n",
 		"hello":          "Hello, Nutria!\n",
 		"if_else":        "You are an adult!\n",

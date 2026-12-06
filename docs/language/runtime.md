@@ -77,6 +77,17 @@ independent, shallow copy using integer bounds
 `0 <= start <= end <= Len(xs)`. The end is excluded; equal bounds
 yield an empty list. Nested objects stay shared. Copying entries counts
 against the execution budget. Indexed writes still apply only to dictionaries.
+
+`list.Sorted(xs, ComesBefore)` returns a stable shallow copy. The named
+Nutria callback takes two values and must return a boolean: true only
+when the first value should precede the second. Equal items (neither
+comes before the other) keep their input order. The runtime checks the
+callback's arity and each returned value, but assumes a consistent ordering.
+Do not change the values being compared or depend on callback order or count.
+Appending to the input list during the sort, including through aliases, is
+an error. Other callback effects are not rolled back. Copying entries,
+comparisons, and callback execution count against the execution budget.
+
 Strings index by Unicode code point. Dictionaries iterate in
 insertion order. A missing key or duplicate literal key is an error.
 Sets keep first-insertion order and collapse duplicate members. Dictionary

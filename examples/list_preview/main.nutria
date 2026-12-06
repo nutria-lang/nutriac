@@ -18,9 +18,17 @@ fun Main() {
     list.Append(rows, {"word": term, "count": count})
   }
 
-  let stop = Len(rows)
-  if stop > 2 { stop = 2 }
-  let preview = list.Slice(rows, 0, stop)
-  list.Append(preview, {"omitted": Len(rows) - stop})
+  let ranked = list.Sorted(rows, ComesBefore)
+  let stop = Len(ranked)
+  if stop > 3 { stop = 3 }
+  let preview = list.Slice(ranked, 0, stop)
+  list.Append(preview, {"omitted": Len(ranked) - stop})
   Println(json.Dumps({"rows": Len(rows), "preview": preview}))
+}
+
+fun ComesBefore(a, b) {
+  if a["count"] != b["count"] {
+    ret a["count"] > b["count"]
+  }
+  ret a["word"] < b["word"]
 }

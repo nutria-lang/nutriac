@@ -30,8 +30,9 @@ file, calls a sibling file's function, imports a local package, and emits
 deterministic JSON so the output can be piped into another tool. The
 word-frequency example counts a pre-tokenized JSON list in a single pass
 using indexed dictionary assignment and `dict.Get`. The list preview builds
-rows with `list.Append` and copies a prefix with strict `list.Slice`.
-The preview follows first-seen order, not ranking. Two examples test
+rows with `list.Append`, ranks them with a named comparator passed to
+`list.Sorted`, and copies a prefix with strict `list.Slice`. The ranking is
+count descending, then word ascending for ties. Two examples test
 result-only `match`: the JSON batch skips each recoverable error; the
 sales report falls back only when its optional `settings.json` is missing.
 A settings file such as `{"adjustment_cents": -100}` in the sales report

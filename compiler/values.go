@@ -12,6 +12,7 @@ import (
 type list struct {
 	items     []any
 	iterating int
+	sorting   int
 }
 type interval struct{ start, end, step int64 }
 type ordered struct {
