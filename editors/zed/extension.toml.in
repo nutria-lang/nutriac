@@ -1,0 +1,17 @@
+id = "nutria-dev"
+name = "Nutria (Development)"
+description = "Nutria highlighting and inline diagnostics"
+version = "0.1.0"
+schema_version = 1
+authors = ["Nutria contributors"]
+repository = "https://github.com/nutria-lang/nutriac"
+
+[grammars.nutria]
+repository = @GRAMMAR_REPOSITORY@
+rev = @GRAMMAR_REV@
+path = "editors/tree-sitter-nutria"
+
+[language_servers.nutria]
+name = "Nutria"
+languages = ["Nutria"]
+language_ids = { Nutria = "nutria" }

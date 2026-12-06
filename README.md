@@ -73,3 +73,11 @@ to both the interpreter and the entry file. It works without changing
 directories. To validate the portability claim with another person, hand
 them the interpreter for their platform and the fixture directory; compare
 time to first output and ease of troubleshooting with a Python version.
+
+### Checking code without running it
+
+Use `nutria --check main.nutria` to parse the entry package and its local
+imports, validate names, and report independent errors without executing
+the script. Add `--diagnostic-format=json` for one JSON object per
+diagnostic on stderr. The [Zed development extension](editors/zed) adds
+syntax colors and live diagnostics from the same checker.

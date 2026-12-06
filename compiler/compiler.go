@@ -5,6 +5,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -17,9 +18,10 @@ import (
 func Parse(filename, src string) (*ast.Program, error) { return parser.Parse(filename, src) }
 
 type module struct {
-	name   string
-	funcs  map[string]*function
-	native map[string]builtin
+	name    string
+	funcs   map[string]*function
+	native  map[string]builtin
+	partial bool
 }
 type function struct {
 	decl       ast.Function
@@ -34,6 +36,7 @@ type machine struct {
 	extension                      string
 	sourceBytes                    int
 	sources                        map[string]string
+	check                          *checkState
 	root                           string
 	out                            io.Writer
 	loaded                         map[string]*module
@@ -74,30 +77,45 @@ func run(filename string, out io.Writer, includeSource bool) (err error) {
 			err = d
 		}
 	}()
-	filename, err = filepath.Abs(filename)
+	entry := m.prepare(filename, out, includeSource)
+	if entry != nil {
+		m.call(entry, entry.decl.Name.At, nil)
+	}
+	return nil
+}
+
+func (m *machine) prepare(filename string, out io.Writer, includeSource bool) *function {
+	filename, err := filepath.Abs(filename)
 	if err != nil {
-		return err
+		m.fail(token.Pos{File: filename, Line: 1, Column: 1}, "%v", err)
 	}
 	at := token.Pos{File: filename, Line: 1, Column: 1}
 	if !isSource(filename) {
-		return &token.Diagnostic{At: at, Message: "expected a .nutria source file (legacy .nu also accepted)"}
-	}
-	info, err := os.Lstat(filename)
-	if err != nil {
-		return &token.Diagnostic{At: at, Message: err.Error()}
-	}
-	if !info.Mode().IsRegular() {
-		return &token.Diagnostic{At: at, Message: "entry must be a regular source file"}
+		m.fail(at, "expected a .nutria source file (legacy .nu also accepted)")
 	}
 	root, err := filepath.EvalSymlinks(filepath.Dir(filename))
 	if err != nil {
-		return &token.Diagnostic{At: at, Message: err.Error()}
+		m.fail(at, "%v", err)
 	}
-	m = machine{root: root, extension: filepath.Ext(filename), out: out, loaded: map[string]*module{}, loading: map[string]bool{}}
+	filename = filepath.Join(root, filepath.Base(filename))
+	at.File = filename
+	info, err := os.Lstat(filename)
+	_, inOverlay := m.overlay(filename)
+	if err != nil && !(os.IsNotExist(err) && inOverlay) {
+		m.fail(at, "%v", err)
+	}
+	if err == nil && !info.Mode().IsRegular() {
+		m.fail(at, "entry must be a regular source file")
+	}
+	m.root, m.extension, m.out = root, filepath.Ext(filename), out
+	m.loaded, m.loading = make(map[string]*module), make(map[string]bool)
 	if includeSource {
 		m.sources = make(map[string]string)
 	}
 	pkg := m.load(root, at)
+	if pkg.partial {
+		return nil // An incomplete entry package already has a diagnostic.
+	}
 	if pkg.name != "main" {
 		m.fail(at, "entry package must be named main")
 	}
@@ -108,9 +126,9 @@ func run(filename string, out io.Writer, includeSource bool) (err error) {
 	if len(entry.decl.Params) != 0 {
 		m.fail(entry.decl.Name.At, "Main must take no arguments")
 	}
-	m.call(entry, entry.decl.Name.At, nil)
-	return nil
+	return entry
 }
+
 func isSource(name string) bool { e := filepath.Ext(name); return e == ".nutria" || e == ".nu" }
 func (m *machine) fail(at token.Pos, format string, args ...any) {
 	panic(&token.Diagnostic{At: at, Message: fmt.Sprintf(format, args...)})
@@ -183,6 +201,19 @@ func (m *machine) load(dir string, at token.Pos) *module {
 	if p := m.loaded[dir]; p != nil {
 		return p
 	}
+	if m.check != nil {
+		if m.check.halted {
+			return &module{partial: true}
+		}
+		if m.check.visited[dir] {
+			return &module{partial: true} // A previous attempt already reported a failure.
+		}
+		if len(m.check.visited) >= 64 {
+			m.check.halted = true
+			m.fail(at, "package graph limit exceeded")
+		}
+		m.check.visited[dir] = true
+	}
 	if len(m.loading)+len(m.loaded) >= 64 {
 		m.fail(at, "package graph limit exceeded")
 	}
@@ -194,43 +225,81 @@ func (m *machine) load(dir string, at token.Pos) *module {
 	}
 	var files []*ast.Program
 	pkg := &module{funcs: map[string]*function{}}
+	type sourceFile struct {
+		name    string
+		regular bool
+	}
+	inputs := make([]sourceFile, 0, len(entries))
 	for _, e := range entries {
-		if filepath.Ext(e.Name()) != m.extension {
-			continue
+		if filepath.Ext(e.Name()) == m.extension {
+			inputs = append(inputs, sourceFile{e.Name(), e.Type().IsRegular()})
 		}
-		path := filepath.Join(dir, e.Name())
+	}
+	if m.check != nil {
+		exists := make(map[string]bool, len(inputs))
+		for _, input := range inputs {
+			exists[input.name] = true
+		}
+		for path := range m.check.overlay {
+			name := filepath.Base(path)
+			if filepath.Dir(path) == dir && filepath.Ext(name) == m.extension && !exists[name] {
+				inputs = append(inputs, sourceFile{name, true})
+			}
+		}
+		sort.Slice(inputs, func(i, j int) bool { return inputs[i].name < inputs[j].name })
+	}
+	for i, input := range inputs {
+		name := input.name
+		path := filepath.Join(dir, name)
 		where := token.Pos{File: path, Line: 1, Column: 1}
-		if !e.Type().IsRegular() {
-			m.fail(where, "package source must be a regular file")
-		}
-		if len(files) >= 128 {
+		if i >= 128 {
 			m.fail(where, "package file limit exceeded")
 		}
-		src := m.boundedRead(path, sourceLimit, where)
-		m.sourceBytes += len(src)
+		code, inOverlay := m.overlay(path)
+		if !m.tryCheck(func() {
+			if !input.regular {
+				m.fail(where, "package source must be a regular file")
+			}
+			if !inOverlay {
+				code = string(m.boundedRead(path, sourceLimit, where))
+			}
+			if len(code) > sourceLimit {
+				m.fail(where, "file exceeds %d byte limit: %s", sourceLimit, name)
+			}
+		}) {
+			pkg.partial = true
+			continue
+		}
+		m.sourceBytes += len(code)
 		if m.sourceBytes > 8*sourceLimit {
+			if m.check != nil {
+				m.check.halted = true
+			}
 			m.fail(where, "total package source exceeds size limit")
 		}
-		code := string(src)
 		if m.sources != nil {
 			m.sources[path] = code
 		}
-		p, err := Parse(path, code)
-		if err != nil {
-			panic(err)
+		if !m.tryCheck(func() {
+			p, err := Parse(path, code)
+			if err != nil {
+				panic(err)
+			}
+			if !packageName(p.Package.Text) {
+				m.fail(p.Package.At, "package name must start with a lowercase ASCII letter and contain only lowercase ASCII letters, digits, or underscores")
+			}
+			if pkg.name == "" {
+				pkg.name = p.Package.Text
+			}
+			if pkg.name != p.Package.Text {
+				m.fail(p.Package.At, "inconsistent package names: expected %s", pkg.name)
+			}
+			files = append(files, p)
+		}) {
+			pkg.partial = true
 		}
-		if !packageName(p.Package.Text) {
-			m.fail(p.Package.At, "package name must start with a lowercase ASCII letter and contain only lowercase ASCII letters, digits, or underscores")
-		}
-		if pkg.name == "" {
-			pkg.name = p.Package.Text
-		}
-		if pkg.name != p.Package.Text {
-			m.fail(p.Package.At, "inconsistent package names: expected %s", pkg.name)
-		}
-		files = append(files, p)
 	}
-	if len(files) == 0 {
+	if len(files) == 0 && !pkg.partial {
 		m.fail(at, "no Nutria source files in %s", filepath.Base(dir))
 	}
 	var declarations []*function
@@ -239,10 +308,12 @@ func (m *machine) load(dir string, at token.Pos) *module {
 		for _, spec := range file.Imports {
 			a := spec.Alias
 			if a.Text == "_" || a.Text == "" {
-				m.fail(a.At, "import needs a usable alias")
+				m.bindingError(a.At, "import needs a usable alias")
+				continue
 			}
 			if _, ok := imports[a.Text]; ok {
-				m.fail(a.At, "duplicate import alias %s", a.Text)
+				m.bindingError(a.At, "duplicate import alias %s", a.Text)
+				continue
 			}
 			switch spec.Path {
 			case "enc/json":
@@ -261,21 +332,26 @@ func (m *machine) load(dir string, at token.Pos) *module {
 				imports[a.Text] = resultModule()
 				continue
 			}
-			imports[a.Text] = m.load(m.inside(m.root, spec.Path, a.At), a.At)
+			if !m.tryCheck(func() { imports[a.Text] = m.load(m.inside(m.root, spec.Path, a.At), a.At) }) {
+				imports[a.Text] = &module{partial: true}
+			}
 		}
 		for _, decl := range file.Functions {
 			if decl.Name.Text == "_" {
-				m.fail(decl.Name.At, "function name cannot be _")
+				m.bindingError(decl.Name.At, "function name cannot be _")
+				continue
 			}
 			if _, ok := pkg.funcs[decl.Name.Text]; ok {
-				m.fail(decl.Name.At, "duplicate function %s", decl.Name.Text)
+				m.bindingError(decl.Name.At, "duplicate function %s", decl.Name.Text)
+				continue
 			}
 			var contracts []parameterContract
 			if len(decl.Contracts) != 0 {
 				contracts = make([]parameterContract, 0, len(decl.Contracts))
 				for _, c := range decl.Contracts {
 					if !knownContract(c.Type.Text) {
-						m.fail(c.Type.At, "unknown parameter contract %s; expected Int, Float, Bool, String, List, Dict, or Set", c.Type.Text)
+						m.bindingError(c.Type.At, "unknown parameter contract %s; expected Int, Float, Bool, String, List, Dict, or Set", c.Type.Text)
+						continue
 					}
 					contracts = append(contracts, parameterContract{slot: c.Index, kind: c.Type.Text})
 				}
@@ -286,7 +362,8 @@ func (m *machine) load(dir string, at token.Pos) *module {
 					continue
 				}
 				if _, exists := paramSlots[name.Text]; exists {
-					m.fail(name.At, "duplicate parameter %s", name.Text)
+					m.bindingError(name.At, "duplicate parameter %s", name.Text)
+					continue
 				}
 				if paramSlots == nil {
 					paramSlots = make(map[string]int, len(decl.Params))

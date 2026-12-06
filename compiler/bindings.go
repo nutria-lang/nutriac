@@ -18,26 +18,40 @@ func (m *machine) validateBindings(fn *function) {
 		}
 	}
 	checkExpr := func(root *ast.Expr) {
-		if root == nil {
+		if root == nil || m.diagnosticLimitReached() {
 			return
 		}
 		// The parser can build long left-associated chains. Walk expression
 		// nodes iteratively so validation doesn't recurse down those chains.
 		pending := []*ast.Expr{root}
-		for len(pending) != 0 {
+		for len(pending) != 0 && !m.diagnosticLimitReached() {
 			last := len(pending) - 1
 			e := pending[last]
 			pending = pending[:last]
+			if m.check != nil && e.Kind == "member" && len(e.Args) > 0 && e.Args[0].Kind == "identifier" {
+				alias := e.Args[0].Text
+				if imported, ok := fn.imports[alias]; ok {
+					if _, shadowed := visible[alias]; !shadowed && !imported.partial {
+						_, function := imported.funcs[e.Text]
+						_, native := imported.native[e.Text]
+						if !exported(e.Text) || (!function && !native) {
+							m.report(&token.Diagnostic{At: e.At, Range: token.WordSpan(e.At, e.Text), Code: token.UndefinedName,
+								Message: fmt.Sprintf("%s does not export %s", alias, e.Text)})
+						}
+					}
+				}
+			}
 			if e.Kind == "identifier" {
 				if e.Text == "_" {
-					m.fail(e.At, "undefined name _ (discard cannot be read)")
+					m.bindingError(e.At, "undefined name _ (discard cannot be read)")
+					continue
 				}
 				_, local := visible[e.Text]
 				_, imported := fn.imports[e.Text]
 				_, function := fn.pkg.funcs[e.Text]
 				_, builtin := core[e.Text]
 				if !local && !imported && !function && !builtin {
-					panic(&token.Diagnostic{At: e.At, Range: token.WordSpan(e.At, e.Text), Code: token.UndefinedName,
+					m.report(&token.Diagnostic{At: e.At, Range: token.WordSpan(e.At, e.Text), Code: token.UndefinedName,
 						Message: fmt.Sprintf("undefined name %s", e.Text), Hint: nameHint(e.Text, visible, fn)})
 				}
 			}
@@ -54,7 +68,8 @@ func (m *machine) validateBindings(fn *function) {
 				return
 			}
 			if prior, exists := visible[name.Text]; exists {
-				m.fail(name.At, "binding %q would shadow a visible local (declared at %d:%d); use a different name or assign with =", name.Text, prior.Line, prior.Column)
+				m.bindingError(name.At, "binding %q would shadow a visible local (declared at %d:%d); use a different name or assign with =", name.Text, prior.Line, prior.Column)
+				return
 			}
 			visible[name.Text] = name.At
 			introduced = append(introduced, name.Text)
@@ -63,10 +78,13 @@ func (m *machine) validateBindings(fn *function) {
 			bind(name)
 		}
 		for _, s := range stmts {
+			if m.diagnosticLimitReached() {
+				break
+			}
 			if s.Kind == "assign" && s.Names[0].Text != "_" {
 				name := s.Names[0]
 				if _, ok := visible[name.Text]; !ok {
-					m.fail(name.At, "assignment to undeclared local %q; use let to declare it", name.Text)
+					m.bindingError(name.At, "assignment to undeclared local %q; use let to declare it", name.Text)
 				}
 			}
 			checkExpr(s.Target)

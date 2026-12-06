@@ -7,19 +7,29 @@ import (
 	"os"
 
 	"github.com/nutria-lang/nutriac/compiler"
+	"github.com/nutria-lang/nutriac/internal/lsp"
 )
 
 func main() {
+	if len(os.Args) == 2 && os.Args[1] == "--lsp" {
+		if err := lsp.Serve(os.Stdin, os.Stdout); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
 	os.Exit(runCLI(os.Args[1:], os.Stdout, os.Stderr))
 }
 
 func runCLI(args []string, stdout, stderr io.Writer) int {
 	parser := flag.NewFlagSet("nutria", flag.ContinueOnError)
 	parser.SetOutput(io.Discard)
+	check := parser.Bool("check", false, "check source without running it")
 	format := parser.String("diagnostic-format", "text", "text or json")
 	color := parser.String("color", "auto", "auto, always, or never")
 	usage := func(out io.Writer) {
-		fmt.Fprintln(out, "usage: nutria [--diagnostic-format=text|json] [--color=auto|always|never] <file.nutria>")
+		fmt.Fprintln(out, "       nutria --lsp  # diagnostics server over stdio")
+		fmt.Fprintln(out, "usage: nutria [--check] [--diagnostic-format=text|json] [--color=auto|always|never] <file.nutria>")
 	}
 	if err := parser.Parse(args); err != nil {
 		if err == flag.ErrHelp {
@@ -35,6 +45,16 @@ func runCLI(args []string, stdout, stderr io.Writer) int {
 		(*color != "auto" && *color != "always" && *color != "never") {
 		usage(stderr)
 		return 2
+	}
+	if *check {
+		diagnostics := compiler.Check(parser.Arg(0), nil).Diagnostics
+		for _, diagnostic := range diagnostics {
+			writeDiagnostic(stderr, diagnostic, *format, useColor(stderr, *color))
+		}
+		if len(diagnostics) != 0 {
+			return 1
+		}
+		return 0
 	}
 	var err error
 	if *format == "json" {
