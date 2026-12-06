@@ -10,6 +10,17 @@ import (
 
 func textModule() *module {
 	return &module{name: "text", native: map[string]builtin{
+		"Lines": func(m *machine, at token.Pos, args []any) any {
+			if len(args) != 1 {
+				m.fail(at, "text.Lines expects one relative path")
+			}
+			path, ok := args[0].(string)
+			if !ok {
+				m.fail(at, "text.Lines expects a string path")
+			}
+			m.relativeParts(path, at)
+			return textLines{path: path}
+		},
 		"Load": func(m *machine, at token.Pos, args []any) any {
 			if len(args) != 1 {
 				m.fail(at, "text.Load expects one relative path")

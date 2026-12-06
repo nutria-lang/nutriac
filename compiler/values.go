@@ -51,6 +51,8 @@ func typeName(v any) string {
 		return "dictionary"
 	case interval:
 		return "range"
+	case textLines:
+		return "text line stream"
 	case inputResult:
 		return "result"
 	case *module:

@@ -10,7 +10,9 @@ import (
 	"github.com/nutria-lang/nutriac/token"
 )
 
-func (m *machine) readInputFile(at token.Pos, path string) []byte {
+// openInputFile transfers ownership to the caller on success. A zero size
+// limit leaves byte accounting to a streaming reader.
+func (m *machine) openInputFile(at token.Pos, path string, sizeLimit int64) *os.File {
 	resolved := m.root
 	for _, part := range m.relativeParts(path, at) {
 		resolved = filepath.Join(resolved, part)
@@ -29,7 +31,37 @@ func (m *machine) readInputFile(at token.Pos, path string) []byte {
 			resolved = next
 		}
 	}
-	return m.readBoundedInput(at, resolved, path)
+
+	// Check before opening as well, so ordinary special files are not opened.
+	info, err := os.Stat(resolved)
+	if err != nil {
+		failFile("cannot access", path, err)
+	}
+	if !info.Mode().IsRegular() {
+		failInput("io_error", "expected a regular file: %q", path)
+	}
+	if sizeLimit > 0 && info.Size() > sizeLimit {
+		m.fail(at, "file exceeds %d byte limit: %s", sizeLimit, filepath.Base(path))
+	}
+	f, err := os.Open(resolved)
+	if err != nil {
+		failFile("cannot open", path, err)
+	}
+	owned := true
+	defer func() {
+		if owned {
+			f.Close()
+		}
+	}()
+	info, err = f.Stat()
+	if err != nil {
+		failFile("cannot inspect", path, err)
+	}
+	if !info.Mode().IsRegular() {
+		failInput("io_error", "expected a regular file: %q", path)
+	}
+	owned = false
+	return f
 }
 
 func failFile(operation, path string, err error) {
@@ -42,30 +74,9 @@ func failFile(operation, path string, err error) {
 	failInput("io_error", "%s file %q", operation, path)
 }
 
-func (m *machine) readBoundedInput(at token.Pos, resolved, path string) []byte {
-	// Check before opening as well, so ordinary special files are not opened.
-	info, err := os.Stat(resolved)
-	if err != nil {
-		failFile("cannot access", path, err)
-	}
-	if !info.Mode().IsRegular() {
-		failInput("io_error", "expected a regular file: %q", path)
-	}
-	if info.Size() > sourceLimit {
-		m.fail(at, "file exceeds %d byte limit: %s", sourceLimit, filepath.Base(path))
-	}
-	f, err := os.Open(resolved)
-	if err != nil {
-		failFile("cannot open", path, err)
-	}
+func (m *machine) readInputFile(at token.Pos, path string) []byte {
+	f := m.openInputFile(at, path, sourceLimit)
 	defer f.Close()
-	info, err = f.Stat()
-	if err != nil {
-		failFile("cannot inspect", path, err)
-	}
-	if !info.Mode().IsRegular() {
-		failInput("io_error", "expected a regular file: %q", path)
-	}
 	data, err := io.ReadAll(io.LimitReader(f, sourceLimit+1))
 	if err != nil {
 		failFile("cannot read", path, err)

@@ -185,7 +185,33 @@ letter runs: combining marks can extend a run but cannot start one.
 Digits and punctuation split runs. `text.Lower(s)` applies simple
 Unicode lowercasing; it does not normalize or perform full case folding.
 Tokenization and lowercasing charge the existing execution budget.
-The text API does not stream or implement locale-specific word segmentation.
+The text API does not implement locale-specific word segmentation.
+
+Use `text.Lines(path)` to read one line at a time without loading the
+whole file:
+
+```nutria
+let lineCount = 0
+for line := text.Lines("notes.txt") {
+  lineCount = lineCount + 1
+}
+Println(lineCount)
+```
+
+`text.Lines` creates a description, not an open file. Each `for` takes
+one binding and opens the file from the beginning, using the same path
+and regular-file rules as `text.Load`. The loop closes the file at EOF
+or on `break`, `ret`, or error. Blank lines and a final unterminated
+line are yielded; LF and CRLF endings are removed. Other bytes, including
+a lone CR, are preserved if the line is valid UTF-8.
+
+Each line may contain up to 64 KiB excluding its ending. Each traversal
+may consume up to 8 MiB including line endings. The limits apply to
+what the loop consumes, so an early `break` need not inspect the rest
+of the file. A read failure, invalid UTF-8, or exceeded limit stops the
+program; it never acts like EOF. Each iteration and its body use the
+existing execution budget. Streaming a file does not make every operation
+on that file fit within the budget.
 
 Errors carry a source file, line, and column and produce a nonzero CLI
 exit status. The prototype bounds source size, runtime expression and call
