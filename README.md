@@ -68,7 +68,9 @@ per line. Names live in the current session; earlier inputs never rerun.
 Bare expressions display their values, while assignments and imports are
 quiet. An ordinary error returns to the prompt with the input highlighted;
 effects that already happened before a runtime error are not undone. Use
-`:quit` or EOF to exit. No history is saved. Standard-library file reads
+`:quit` or EOF to exit. In a macOS or Linux terminal, Ctrl-C cancels the
+current input without clearing session variables. A one-line paste can use
+the full 64 KiB input limit. No history is saved. Standard-library file reads
 are confined to the directory where the REPL starts. Each input is bounded;
 if retained values exceed the session budget, start a new session.
 Piped input omits prompts, and `--diagnostic-format=json` gives the same

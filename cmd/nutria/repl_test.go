@@ -103,3 +103,28 @@ func TestREPLRejectsFilesAndCheck(t *testing.T) {
 		}
 	}
 }
+
+func TestREPLDisplayDistinguishesValuesWithoutChangingPrint(t *testing.T) {
+	var out, stderr bytes.Buffer
+	input := `["a, b"]
+["a", "b"]
+{"x": null, "y": "null", "z": ["\t"]}
+Println(["a", "b"])
+Print("raw")
+1.0
+`
+	want := "[\"a, b\"]\n[\"a\", \"b\"]\n{\"x\": null, \"y\": \"null\", \"z\": [\"\\t\"]}\n[a, b]\nraw1.0\n"
+	if code := runREPLFrom(t.TempDir(), strings.NewReader(input), &out, &stderr, "text", false, false); code != 0 ||
+		out.String() != want || stderr.Len() != 0 {
+		t.Fatalf("code %d, stdout %q, stderr %q; want %q", code, out.String(), stderr.String(), want)
+	}
+}
+
+func TestREPLPromptDoesNotRunIntoPrint(t *testing.T) {
+	var out, stderr bytes.Buffer
+	in := strings.NewReader("Print(\"hello\")\n12\n:quit\n")
+	code := runREPLFrom(t.TempDir(), in, &out, &stderr, "text", false, true)
+	if code != 0 || out.String() != "nutria> hello\nnutria> 12\nnutria> " || stderr.Len() != 0 {
+		t.Fatalf("code %d: stdout %q, stderr %q", code, out.String(), stderr.String())
+	}
+}

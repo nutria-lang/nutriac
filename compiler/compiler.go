@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -760,6 +761,10 @@ var core = map[string]builtin{
 }
 
 func (m *machine) write(at token.Pos, v any) {
+	m.writeValue(at, v, false)
+}
+
+func (m *machine) writeValue(at token.Pos, v any, repr bool) {
 	var b strings.Builder
 	var render func(any, int)
 	appendText := func(s string) {
@@ -776,6 +781,18 @@ func (m *machine) write(at token.Pos, v any) {
 		switch x := v.(type) {
 		case nil:
 			appendText("null")
+		case string:
+			if repr {
+				appendText(strconv.Quote(x))
+			} else {
+				appendText(x)
+			}
+		case float64:
+			if repr {
+				appendText(floatText(x))
+			} else {
+				appendText(fmt.Sprint(x))
+			}
 		case *list:
 			appendText("[")
 			for i, y := range x.items {

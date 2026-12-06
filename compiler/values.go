@@ -15,6 +15,16 @@ type list struct {
 	iterating int
 	sorting   int
 }
+
+// floatText preserves the Float marker even when shortest form is integral.
+func floatText(v float64) string {
+	s := strconv.FormatFloat(v, 'g', -1, 64)
+	if !math.IsNaN(v) && !math.IsInf(v, 0) && !strings.ContainsAny(s, ".eE") {
+		s += ".0"
+	}
+	return s
+}
+
 type interval struct{ start, end, step int64 }
 type ordered struct {
 	set       bool

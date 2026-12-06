@@ -36,3 +36,5 @@ jobs:
           fi
           test ! -s output.txt
           grep -F ':2:11: error[N1001]: expected identifier' diagnostic.txt
+      - name: Verify REPL behavior in a pseudo-terminal
+        run: python3 scripts/test-repl-terminal.py "$RUNNER_TEMP/nutria"

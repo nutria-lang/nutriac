@@ -5,7 +5,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 
 	"github.com/nutria-lang/nutriac/ast"
@@ -173,10 +172,7 @@ func (r *REPL) Eval(src string) (err error) {
 	if value == nil && m.written > 0 {
 		return nil
 	}
-	if text, ok := value.(string); ok {
-		value = strconv.Quote(text)
-	}
-	m.write(stmt.At, value)
+	m.writeValue(stmt.At, value, true)
 	m.write(stmt.At, "\n")
 	return nil
 }

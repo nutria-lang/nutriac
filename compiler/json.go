@@ -138,8 +138,13 @@ func (m *machine) jsonValue(at token.Pos, v any, depth int, budget *int, active 
 		defer delete(active, v)
 	}
 	switch x := v.(type) {
-	case nil, bool, int64, float64, string:
+	case nil, bool, int64, string:
 		return x
+	case float64:
+		if math.IsNaN(x) || math.IsInf(x, 0) {
+			return x // let json.Marshal reject non-finite values
+		}
+		return json.Number(floatText(x))
 	case *list:
 		if len(x.items) > *budget/8 {
 			m.fail(at, "JSON value exceeds size limit")
