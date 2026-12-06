@@ -12,9 +12,14 @@ type Import struct {
 	Alias token.Token
 }
 type Function struct {
-	Name   token.Token
-	Params []token.Token
-	Body   []Stmt
+	Name      token.Token
+	Params    []token.Token
+	Contracts []ParameterContract
+	Body      []Stmt
+}
+type ParameterContract struct {
+	Index int
+	Type  token.Token
 }
 type Stmt struct {
 	Kind       string

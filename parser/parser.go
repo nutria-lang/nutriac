@@ -111,6 +111,13 @@ func (p *parser) program() *ast.Program {
 		if !p.eat(")") {
 			for {
 				f.Params = append(f.Params, p.need(token.Identifier))
+				if p.eat(":") {
+					p.nl()
+					f.Contracts = append(f.Contracts, ast.ParameterContract{
+						Index: len(f.Params) - 1,
+						Type:  p.need(token.Identifier),
+					})
+				}
 				p.nl()
 				if p.eat(")") {
 					break

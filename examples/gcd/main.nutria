@@ -1,7 +1,7 @@
 pkg main
 
 // Euclid's algorithm; checked arithmetic rejects an unrepresentable GCD.
-fun gcd(a, b) {
+fun gcd(a: Int, b: Int) {
   for b != 0 {
     let remainder = a % b
     a = b

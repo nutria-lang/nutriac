@@ -59,6 +59,25 @@ There are no labels, bare `for {}`, or three-part loops.
 A function without an
 explicit return returns null. Calling the wrong number of arguments fails.
 
+### Optional parameter contracts
+
+`fun gcd(a: Int, b: Int)` requires integer arguments at entry. Supported
+contract names are case-sensitive: `Int`, `Float`, `Bool`, `String`,
+`List`, `Dict`, and `Set`. Unannotated parameters remain dynamic. There is
+no implicit conversion: a `Float` or `String` does not satisfy `Int`.
+Collection contracts check only the container kind. Null satisfies none
+of these contracts. A discarded parameter may still carry a contract.
+
+Contracts are always enforced at runtime, including on indirect calls and
+callbacks. After the arguments are evaluated, a mismatch produces a fatal
+diagnostic at the call site before the body executes. An unknown contract
+name is diagnosed during package loading, even for an uncalled function.
+Assignments to a parameter inside the function remain dynamic; the contract
+does not constrain the local binding after entry. There are no return
+contracts, element types, unions, or static type inference.
+
+### Numbers and operators
+
 Numbers are checked signed 64-bit integers or finite binary64 floats.
 Integer division truncates toward zero. Overflow, divide by zero, and
 mixed-type arithmetic fail rather than silently wrapping or coercing.

@@ -37,7 +37,8 @@ result-only `match`: the JSON batch skips each recoverable error; the
 sales report falls back only when its optional `settings.json` is missing.
 A settings file such as `{"adjustment_cents": -100}` in the sales report
 directory changes the example total to 1899 cents. The GCD example uses `for condition` to compute the result
-iteratively.
+iteratively. Its `a: Int` and `b: Int` parameter contracts check callers
+at runtime without restricting reassignment inside the function.
 
 The CLI runs the package containing the entry file. Canonical source files
 end in .nutria. Explicit .nu entry files run in legacy mode; a .nutria

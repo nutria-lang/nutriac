@@ -26,6 +26,7 @@ type function struct {
 	pkg        *module
 	imports    map[string]*module
 	paramSlots map[string]int
+	contracts  []parameterContract
 }
 type builtin func(*machine, token.Pos, []any) any
 
@@ -244,20 +245,30 @@ func (m *machine) load(dir string, at token.Pos) *module {
 			if _, ok := pkg.funcs[decl.Name.Text]; ok {
 				m.fail(decl.Name.At, "duplicate function %s", decl.Name.Text)
 			}
+			var contracts []parameterContract
+			if len(decl.Contracts) != 0 {
+				contracts = make([]parameterContract, 0, len(decl.Contracts))
+				for _, c := range decl.Contracts {
+					if !knownContract(c.Type.Text) {
+						m.fail(c.Type.At, "unknown parameter contract %s; expected Int, Float, Bool, String, List, Dict, or Set", c.Type.Text)
+					}
+					contracts = append(contracts, parameterContract{slot: c.Index, kind: c.Type.Text})
+				}
+			}
 			var paramSlots map[string]int
-			for i, param := range decl.Params {
-				if param.Text == "_" {
+			for i, name := range decl.Params {
+				if name.Text == "_" {
 					continue
 				}
-				if _, exists := paramSlots[param.Text]; exists {
-					m.fail(param.At, "duplicate parameter %s", param.Text)
+				if _, exists := paramSlots[name.Text]; exists {
+					m.fail(name.At, "duplicate parameter %s", name.Text)
 				}
 				if paramSlots == nil {
 					paramSlots = make(map[string]int, len(decl.Params))
 				}
-				paramSlots[param.Text] = i
+				paramSlots[name.Text] = i
 			}
-			fn := &function{decl: decl, pkg: pkg, imports: imports, paramSlots: paramSlots}
+			fn := &function{decl: decl, pkg: pkg, imports: imports, paramSlots: paramSlots, contracts: contracts}
 			pkg.funcs[decl.Name.Text] = fn
 			declarations = append(declarations, fn)
 		}
@@ -285,6 +296,9 @@ func (m *machine) call(fn *function, at token.Pos, args []any) any {
 	defer func() { m.calls-- }()
 	if m.calls > 128 {
 		m.fail(at, "call depth limit exceeded")
+	}
+	if len(fn.contracts) != 0 {
+		m.checkContracts(fn, at, args)
 	}
 	// A call owns its parameter bindings, even when the caller reuses
 	// its arguments slice. Values themselves are still shallowly shared.
