@@ -3,13 +3,13 @@ pkg main
 import enc/json
 
 fun Main() {
-  for path := ["first.json", "malformed.json", "missing.json", "last.json"] {
-    match json.TryLoad(path) {
-      ok(value) { Println(path, "ok", json.Dumps(value)) }
-      err(code, message) {
-        Println(path, code, message)
-        continue
-      }
+    for path := ["first.json", "malformed.json", "missing.json", "last.json"] {
+        match json.TryLoad(path) {
+            ok(value) { Println(path, "ok", json.Dumps(value)) }
+            err(code, message) {
+                Println(path, code, message)
+                continue
+            }
+        }
     }
-  }
 }

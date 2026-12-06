@@ -1,5 +1,5 @@
 pkg main
 
 fun Main() {
-  Println("Hello, Nutria!")
+    Println("Hello, Nutria!")
 }

@@ -1,13 +1,13 @@
 pkg main
 
 fun Main() {
-  let age = 20
+    let age = 20
 
-  if age < 2 {
-    Println("You are a baby!")
-  } elseif age >= 2 && age < 18 {
-    Println("You are a kid!")
-  } else {
-    Println("You are an adult!")
-  }
+    if age < 2 {
+        Println("You are a baby!")
+    } elseif age >= 2 && age < 18 {
+        Println("You are a kid!")
+    } else {
+        Println("You are an adult!")
+    }
 }
