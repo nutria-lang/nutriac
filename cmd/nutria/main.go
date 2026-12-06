@@ -22,14 +22,18 @@ func main() {
 }
 
 func runCLI(args []string, stdout, stderr io.Writer) int {
+	if len(args) > 0 && args[0] == "fmt" {
+		return runFormat(args[1:], stdout, stderr)
+	}
 	parser := flag.NewFlagSet("nutria", flag.ContinueOnError)
 	parser.SetOutput(io.Discard)
 	check := parser.Bool("check", false, "check source without running it")
 	format := parser.String("diagnostic-format", "text", "text or json")
 	color := parser.String("color", "auto", "auto, always, or never")
 	usage := func(out io.Writer) {
-		fmt.Fprintln(out, "       nutria --lsp  # diagnostics server over stdio")
 		fmt.Fprintln(out, "usage: nutria [--check] [--diagnostic-format=text|json] [--color=auto|always|never] <file.nutria>")
+		fmt.Fprintln(out, "       nutria fmt [--write] <file.nutria>")
+		fmt.Fprintln(out, "       nutria --lsp  # diagnostics server over stdio")
 	}
 	if err := parser.Parse(args); err != nil {
 		if err == flag.ErrHelp {

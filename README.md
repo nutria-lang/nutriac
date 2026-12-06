@@ -48,6 +48,18 @@ The CLI runs the package containing the entry file. Canonical source files
 end in .nutria. Explicit .nu entry files run in legacy mode; a .nutria
 package does not pick up a Nushell .nu file sitting next to it.
 
+## Formatting
+
+    nutria fmt main.nutria          # preview to stdout; leaves the file alone
+    nutria fmt --write main.nutria  # replace the file only if it changes
+
+The formatter uses one style with four-space indentation and no configuration.
+It normalizes spacing without wrapping or reordering imports. Existing line
+breaks, literal spellings, and comment contents stay intact. It formats one
+regular file at a time; it does not load imports, check names, or execute code.
+A syntax error leaves the file unchanged. Add `--diagnostic-format=json` to
+get the same structured diagnostic format as `nutria --check`.
+
 ## Diagnostics
 
 By default, errors show a source range and caret where available. For

@@ -12,14 +12,37 @@ import (
 type parser struct {
 	ts                  []token.Token
 	i, depth, loopDepth int
+	layout              map[token.Point]LayoutRole
 }
 
-func Parse(file, src string) (program *ast.Program, err error) {
+func Parse(file, src string) (*ast.Program, error) {
 	ts, err := lexer.Scan(file, src)
 	if err != nil {
 		return nil, err
 	}
-	p := parser{ts: ts}
+	return parseTokens(ts, nil)
+}
+
+type LayoutRole uint8
+
+const (
+	BlockBrace LayoutRole = iota + 1
+	ImportSlash
+	UnaryOperator
+)
+
+// Layout validates syntax and describes the tokens whose spacing depends on
+// their grammatical role. Its input is the token stream from lexer.ScanLayout.
+func Layout(ts []token.Token) (map[token.Point]LayoutRole, error) {
+	roles := make(map[token.Point]LayoutRole)
+	if _, err := parseTokens(ts, roles); err != nil {
+		return nil, err
+	}
+	return roles, nil
+}
+
+func parseTokens(ts []token.Token, roles map[token.Point]LayoutRole) (program *ast.Program, err error) {
+	p := parser{ts: ts, layout: roles}
 	defer func() {
 		if v := recover(); v != nil {
 			d, ok := v.(*token.Diagnostic)
@@ -152,6 +175,7 @@ func (p *parser) importSpec() ast.Import {
 	a := p.need(token.Identifier)
 	path := a.Text
 	for p.eat("/") {
+		p.markLast(ImportSlash)
 		a = p.need(token.Identifier)
 		path += "/" + a.Text
 	}
@@ -160,9 +184,16 @@ func (p *parser) importSpec() ast.Import {
 	}
 	return ast.Import{Path: path, Alias: a}
 }
+func (p *parser) markLast(role LayoutRole) {
+	if p.layout != nil {
+		p.layout[p.ts[p.i-1].At.Point()] = role
+	}
+}
+
 func (p *parser) block() []ast.Stmt {
 	defer p.enter()()
 	p.need("{")
+	p.markLast(BlockBrace)
 	p.sep()
 	var out []ast.Stmt
 	for !p.eat("}") {
@@ -172,6 +203,7 @@ func (p *parser) block() []ast.Stmt {
 		out = append(out, p.statement())
 		p.end()
 	}
+	p.markLast(BlockBrace)
 	return out
 }
 func (p *parser) statement() ast.Stmt {
@@ -247,6 +279,7 @@ func (p *parser) resultMatch(at token.Pos) ast.Stmt {
 	s := ast.Stmt{Kind: "match", At: at, Value: p.expr(1), Match: &ast.ResultMatch{}}
 	p.nl()
 	p.need("{")
+	p.markLast(BlockBrace)
 	p.sep()
 	for !p.eat("}") {
 		label := p.need(token.Identifier)
@@ -277,6 +310,7 @@ func (p *parser) resultMatch(at token.Pos) ast.Stmt {
 		arm.Body = p.block()
 		p.sep()
 	}
+	p.markLast(BlockBrace)
 	if len(s.Match.Success.Names) == 0 || len(s.Match.Failure.Names) == 0 {
 		p.fail(at, "result match requires both ok(value) and err(code, message) arms")
 	}
@@ -337,6 +371,7 @@ func (p *parser) expr(min int) *ast.Expr {
 		p.nl()
 		p.need(")")
 	case "!", "-", "+":
+		p.markLast(UnaryOperator)
 		p.nl()
 		x.Kind = "unary"
 		x.Args = []*ast.Expr{p.expr(8)}

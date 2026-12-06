@@ -22,13 +22,20 @@ var keywords = map[string]bool{
 	"class": true, "assert": true,
 }
 
-func Scan(file, src string) ([]token.Token, error) {
+func newScanner(file, src string) (scanner, error) {
 	at := token.Pos{File: file, Line: 1, Column: 1}
 	if !utf8.ValidString(src) {
-		return nil, &token.Diagnostic{At: at, Message: "source must be valid UTF-8"}
+		return scanner{}, &token.Diagnostic{At: at, Message: "source must be valid UTF-8"}
 	}
 	src = strings.ReplaceAll(strings.ReplaceAll(src, "\r\n", "\n"), "\r", "\n")
-	s := scanner{runes: []rune(strings.TrimPrefix(src, "\ufeff")), pos: at}
+	return scanner{runes: []rune(strings.TrimPrefix(src, "\ufeff")), pos: at}, nil
+}
+
+func Scan(file, src string) ([]token.Token, error) {
+	s, err := newScanner(file, src)
+	if err != nil {
+		return nil, err
+	}
 	for s.i < len(s.runes) {
 		if err := s.next(); err != nil {
 			return nil, err
@@ -37,6 +44,47 @@ func Scan(file, src string) ([]token.Token, error) {
 	s.emit(token.EOF, "", s.pos)
 	return s.out, nil
 }
+
+// Comment is trivia for tooling only; the parser never receives it.
+const Comment token.Kind = "comment"
+
+// Lexeme is the source spelling of one token or comment, with normalized
+// line endings. Unlike Token.Text, Raw does not decode string escapes.
+type Lexeme struct {
+	Kind token.Kind
+	Raw  string
+	At   token.Point
+}
+
+// ScanLayout retains comments and original token spelling for the formatter.
+// It uses the same scanner as execution, but does not change its token stream.
+func ScanLayout(file, src string) ([]token.Token, []Lexeme, error) {
+	s, err := newScanner(file, src)
+	if err != nil {
+		return nil, nil, err
+	}
+	var pieces []Lexeme
+	for s.i < len(s.runes) {
+		i, at, before := s.i, s.pos.Point(), len(s.out)
+		comment := s.peek(0) == '/' && (s.peek(1) == '/' || s.peek(1) == '*')
+		if err := s.next(); err != nil {
+			return nil, nil, err
+		}
+		var kind token.Kind
+		switch {
+		case comment:
+			kind = Comment
+		case len(s.out) > before:
+			kind = s.out[before].Kind
+		default:
+			continue // horizontal whitespace
+		}
+		pieces = append(pieces, Lexeme{kind, string(s.runes[i:s.i]), at})
+	}
+	s.emit(token.EOF, "", s.pos)
+	return s.out, pieces, nil
+}
+
 func (s *scanner) peek(offset int) rune {
 	if s.i+offset >= len(s.runes) {
 		return 0
