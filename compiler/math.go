@@ -12,6 +12,10 @@ const intLimit = 0x1p63
 
 func mathModule() *module {
 	return &module{name: "math", native: map[string]builtin{
+		"Abs":           absBuiltin("Abs", false),
+		"TryAbs":        absBuiltin("TryAbs", true),
+		"Min":           extremumBuiltin("Min", math.Min, func(a, b int64) bool { return a < b }),
+		"Max":           extremumBuiltin("Max", math.Max, func(a, b int64) bool { return a > b }),
 		"ToFloat":       toFloat,
 		"ToInt":         toInt,
 		"FloorToInt":    roundingBuiltin("FloorToInt", math.Floor, false),
@@ -76,10 +80,7 @@ func roundingBuiltin(name string, round func(float64) float64, recoverRange bool
 			rounded := round(v)
 			if rounded < -intLimit || rounded >= intLimit {
 				message := fmt.Sprintf("%s: rounding %g produces a value outside the Int range", operation, v)
-				if recoverRange {
-					return inputResult{failure: &inputFailure{code: "out_of_range", message: message}}
-				}
-				failNumericConversion(at, "%s", message)
+				return numericRangeFailure(at, message, recoverRange)
 			}
 			n = int64(rounded)
 		default:
@@ -90,6 +91,67 @@ func roundingBuiltin(name string, round func(float64) float64, recoverRange bool
 		}
 		return n
 	}
+}
+
+func absBuiltin(name string, recoverRange bool) builtin {
+	operation := "math." + name
+	return func(_ *machine, at token.Pos, args []any) any {
+		if len(args) != 1 {
+			failNumericConversion(at, "%s expects one Int or Float argument", operation)
+		}
+		var value any
+		switch v := args[0].(type) {
+		case int64:
+			if v == math.MinInt64 {
+				return numericRangeFailure(at, fmt.Sprintf("%s: absolute value of %d is outside the Int range", operation, v), recoverRange)
+			}
+			if v < 0 {
+				v = -v
+			}
+			value = v
+		case float64:
+			value = math.Abs(v)
+		default:
+			failNumericConversion(at, "%s expects Int or Float, got %s", operation, typeName(args[0]))
+		}
+		if recoverRange {
+			return inputResult{value: value}
+		}
+		return value
+	}
+}
+
+func extremumBuiltin(name string, compareFloat func(float64, float64) float64, preferFirst func(int64, int64) bool) builtin {
+	operation := "math." + name
+	return func(_ *machine, at token.Pos, args []any) any {
+		if len(args) != 2 {
+			failNumericConversion(at, "%s expects exactly two numeric arguments", operation)
+		}
+		switch a := args[0].(type) {
+		case int64:
+			if b, ok := args[1].(int64); ok {
+				if preferFirst(a, b) {
+					return a
+				}
+				return b
+			}
+		case float64:
+			if b, ok := args[1].(float64); ok {
+				// math.Min and math.Max choose the correct sign for mixed signed zeros.
+				return compareFloat(a, b)
+			}
+		}
+		failNumericConversion(at, "%s expects two Ints or two Floats, got %s and %s", operation, typeName(args[0]), typeName(args[1]))
+		return nil // failNumericConversion does not return
+	}
+}
+
+func numericRangeFailure(at token.Pos, message string, recoverRange bool) any {
+	if recoverRange {
+		return inputResult{failure: &inputFailure{code: "out_of_range", message: message}}
+	}
+	failNumericConversion(at, "%s", message)
+	return nil // failNumericConversion does not return
 }
 
 func failNumericConversion(at token.Pos, format string, args ...any) {

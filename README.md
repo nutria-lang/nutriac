@@ -27,6 +27,7 @@ From this checkout, build and test with Go 1.21 or later:
     ./nutria examples/gcd/main.nutria
     ./nutria examples/numeric_conversions/main.nutria
     ./nutria examples/rounding/main.nutria
+    ./nutria examples/numeric_bounds/main.nutria
 
 The sales report outputs {"orders":3,"total_cents":1999}. It reads a JSON
 file, calls a sibling file's function, imports a local package, and emits

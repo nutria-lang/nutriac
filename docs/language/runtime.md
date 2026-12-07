@@ -124,6 +124,17 @@ return a `Result` instead. Only out-of-range numbers return an
 `out_of_range` failure; a wrong type or argument count still stops
 the run with `N3003`. Use `match` to handle a failure and continue.
 
+`math.Abs(x)` returns the absolute value as the same numeric type.
+For `Float`, the absolute value of `-0.0` is `0.0`. The smallest `Int`
+has no representable absolute value, so `math.Abs` stops at the call site
+with `N3003`. `math.TryAbs` returns a `Result` with `out_of_range` for
+that value, and still stops on a wrong type or argument count.
+
+`math.Min(a, b)` and `math.Max(a, b)` each take exactly two `Int` or two
+`Float` arguments and return the same type. Mixed types are diagnosed,
+not converted. For a pair of zeros with different signs, `Min` returns
+`-0.0` and `Max` returns `0.0`, in either argument order.
+
 ## Collections and iteration
 
 Lists are ordered; indices start at zero. Negative and out-of-bounds indices

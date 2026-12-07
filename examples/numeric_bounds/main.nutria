@@ -1,0 +1,15 @@
+pkg main
+
+import math
+
+fun Main() {
+    let remaining = math.Max(0, 5 - 8)
+    let toShip = math.Min(remaining, 2)
+    Println("To ship:", toShip)
+    for change := [-3, -9223372036854775807 - 1, 4] {
+        match math.TryAbs(change) {
+            ok(n) { Println("Change magnitude:", n) }
+            err(code, _) { Println("Skipped:", code) }
+        }
+    }
+}
