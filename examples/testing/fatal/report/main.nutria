@@ -1,0 +1,15 @@
+pkg main
+
+import (
+    enc/json
+    os/cli
+)
+
+fun Main() {
+    match json.TryLoad("settings.json") {
+        ok(settings) { Println(json.Dumps(settings)) }
+        err(code, message) {
+            cli.Fail(code + ": " + message) // want-error N4001
+        }
+    }
+}

@@ -1,0 +1,10 @@
+{
+  "fixtures": {
+    "the bundled default report has three orders and totals 1999 cents": [
+      "orders.json"
+    ],
+    "January uses its own input and applies the adjustment once": [
+      "january.json"
+    ]
+  }
+}

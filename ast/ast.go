@@ -6,6 +6,11 @@ type Program struct {
 	Package   token.Token
 	Imports   []Import
 	Functions []Function
+	Tests     []Test
+}
+type Test struct {
+	Name token.Token
+	Body []Stmt
 }
 type Import struct {
 	Path  string

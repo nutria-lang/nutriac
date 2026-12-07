@@ -1,0 +1,99 @@
+package compiler
+
+import (
+	"fmt"
+	"io"
+	"path/filepath"
+	"sort"
+
+	"github.com/nutria-lang/nutriac/token"
+)
+
+// TestPlan describes declared tests and the loaded source graph. Inputs
+// other than those source files are supplied separately by the test runner.
+type TestPlan struct {
+	Cases   []string
+	Sources []string // paths relative to the entry package directory
+}
+
+func DiscoverTests(filename string) (plan TestPlan, err error) {
+	m := machine{testing: true}
+	defer m.captureDiagnostic(&err)
+	pkg, _ := m.preparePackage(filename, io.Discard, true)
+	for _, t := range pkg.tests {
+		plan.Cases = append(plan.Cases, t.decl.Name.Text)
+	}
+	for source := range m.sources {
+		rel, err := filepath.Rel(m.root, source)
+		if err != nil {
+			return TestPlan{}, err
+		}
+		plan.Sources = append(plan.Sources, rel)
+	}
+	sort.Strings(plan.Sources)
+	return plan, nil
+}
+
+// RunTest runs one declaration in a new machine. It does not call Main.
+func RunTest(filename, name string, out io.Writer) (err error) {
+	m := machine{testing: true}
+	defer m.captureDiagnostic(&err)
+	pkg, at := m.preparePackage(filename, out, true)
+	for _, t := range pkg.tests {
+		if t.decl.Name.Text == name {
+			m.validateBindings(t)
+			m.call(t, t.decl.Name.At, nil)
+			return nil
+		}
+	}
+	m.fail(at, "unknown test %q", name)
+	return nil
+}
+
+func testModule() *module {
+	return &module{name: "test", native: map[string]builtin{
+		"Equal": func(m *machine, at token.Pos, args []any) any {
+			requireTest(m, at, "Equal", args)
+			if !testScalar(args[0]) || !testScalar(args[1]) {
+				testFailure(at, "test.Equal expects two scalar values")
+			}
+			if args[0] != args[1] {
+				testFailure(at, "expected %v (%s), got %v (%s)", args[1], typeName(args[1]), args[0], typeName(args[0]))
+			}
+			return nil
+		},
+		"ExpectError": func(m *machine, at token.Pos, args []any) any {
+			requireTest(m, at, "ExpectError", args)
+			r, ok := args[0].(inputResult)
+			code, valid := args[1].(string)
+			if !ok || !valid || code == "" {
+				testFailure(at, "test.ExpectError expects a Result and a nonempty error code")
+			}
+			if r.failure == nil {
+				testFailure(at, "expected error %q, got success", code)
+			}
+			if r.failure.code != code {
+				testFailure(at, "expected error %q, got %q", code, r.failure.code)
+			}
+			return nil
+		},
+	}}
+}
+func requireTest(m *machine, at token.Pos, name string, args []any) {
+	if !m.testing {
+		m.fail(at, "test.%s is only available in a test run", name)
+	}
+	if len(args) != 2 {
+		testFailure(at, "test.%s expects two arguments", name)
+	}
+}
+func testScalar(v any) bool {
+	switch v.(type) {
+	case nil, bool, int64, float64, string:
+		return true
+	}
+	return false
+}
+func testFailure(at token.Pos, format string, args ...any) {
+	panic(&token.Diagnostic{At: at, Code: token.TestAssertion, Message: fmt.Sprintf(format, args...)})
+}

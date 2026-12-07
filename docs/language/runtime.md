@@ -18,7 +18,7 @@ Imports come after the package line, before functions. Use import helper,
 import enc/json, import helper as H, a quoted path, or grouped imports in
 parentheses. Import aliases are file-scoped. Named local paths resolve
 below the entry file's directory, not against the caller's working directory.
-enc/json, collections/dict, collections/list, core/result, io/text, and os/cli are reserved
+enc/json, collections/dict, collections/list, core/result, io/text, os/cli, core/test, and math are reserved
 built-in packages. Absolute paths, parent
 segments, imports escaping the program root, and cycles are rejected.
 Package-level functions whose names begin with an uppercase Unicode letter
@@ -35,6 +35,11 @@ a parameter or enclosing loop variable). Sibling blocks can reuse names.
 cannot be read. Unknown variable reads and writes are rejected before
 execution, including in unreachable code. Dynamic operations such as
 dictionary keys and qualified member access are still checked at runtime.
+
+A file can also declare package-local `test "description" { ... }` blocks.
+Ordinary runs parse these blocks but do not check their bindings or execute
+them. `nutria test` discovers blocks in the entry package, not its imports.
+See [Testing](testing.md) for fixtures, assertions, and command options.
 
 ## Command-line arguments and failure
 
@@ -100,6 +105,40 @@ mixed-type arithmetic fail rather than silently wrapping or coercing.
 Numeric comparisons require operands of the same type; string ordering
 is lexical. Equality is defined for scalar values (different types
 compare unequal). Composite values do not have implicit deep equality.
+
+With `import math`, `math.ToFloat(n)` accepts only an `Int` and returns
+a `Float` if the number is exactly representable. `math.ToInt(x)` accepts
+only a whole `Float` within the signed 64-bit integer range and returns an
+`Int`. Invalid argument types, fractional values, out-of-range values, and
+inexact conversions stop the run with diagnostic `N3003` at the call site.
+There is no implicit promotion or rounding.
+
+Exactness applies to the stored value. For example, a decimal JSON token
+can round when parsed as `Float`, before a conversion runs. Both signs of
+floating-point zero convert to integer `0`, which has no sign.
+
+Use `math.FloorToInt(x)` to round toward negative infinity,
+`math.CeilToInt(x)` to round toward positive infinity, and
+`math.TruncToInt(x)` to round toward zero. All three return an `Int`.
+An `Int` argument passes through unchanged, including values too large
+to represent exactly as a `Float`. A rounded result outside the signed
+64-bit integer range stops the run with `N3003` at the call site.
+
+`math.TryFloorToInt`, `math.TryCeilToInt`, and `math.TryTruncToInt`
+return a `Result` instead. Only out-of-range numbers return an
+`out_of_range` failure; a wrong type or argument count still stops
+the run with `N3003`. Use `match` to handle a failure and continue.
+
+`math.Abs(x)` returns the absolute value as the same numeric type.
+For `Float`, the absolute value of `-0.0` is `0.0`. The smallest `Int`
+has no representable absolute value, so `math.Abs` stops at the call site
+with `N3003`. `math.TryAbs` returns a `Result` with `out_of_range` for
+that value, and still stops on a wrong type or argument count.
+
+`math.Min(a, b)` and `math.Max(a, b)` each take exactly two `Int` or two
+`Float` arguments and return the same type. Mixed types are diagnosed,
+not converted. For a pair of zeros with different signs, `Min` returns
+`-0.0` and `Max` returns `0.0`, in either argument order.
 
 ## Collections and iteration
 

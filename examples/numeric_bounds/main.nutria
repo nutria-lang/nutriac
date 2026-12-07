@@ -1,0 +1,34 @@
+pkg main
+
+import (
+    math
+    core/result
+    core/test
+)
+
+fun Main() {
+    let toShip = shippable(5, 8, 2)
+    Println("To ship:", toShip)
+    for change := [-3, -9223372036854775807 - 1, 4] {
+        match math.TryAbs(change) {
+            ok(n) { Println("Change magnitude:", n) }
+            err(code, _) { Println("Skipped:", code) }
+        }
+    }
+}
+
+fun shippable(stock: Int, ordered: Int, limit: Int) {
+    let remaining = math.Max(0, stock - ordered)
+    ret math.Min(remaining, limit)
+}
+
+test "shipping count cannot be negative or exceed its limit" {
+    test.Equal(shippable(5, 8, 2), 0)
+    test.Equal(shippable(8, 5, 2), 2)
+    test.Equal(shippable(6, 5, 2), 1)
+}
+
+test "abs overflow is recoverable without rounding large integers" {
+    test.ExpectError(math.TryAbs(-9223372036854775808), "out_of_range")
+    test.Equal(result.Value(math.TryAbs(-9007199254740993)), 9007199254740993)
+}

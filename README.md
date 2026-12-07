@@ -25,6 +25,9 @@ From this checkout, build and test with Go 1.21 or later:
     ./nutria examples/list_preview/main.nutria
     ./nutria examples/json_batch/main.nutria
     ./nutria examples/gcd/main.nutria
+    ./nutria examples/numeric_conversions/main.nutria
+    ./nutria examples/rounding/main.nutria
+    ./nutria examples/numeric_bounds/main.nutria
 
 The sales report outputs {"orders":3,"total_cents":1999}. It reads a JSON
 file, calls a sibling file's function, imports a local package, and emits
@@ -51,6 +54,12 @@ at runtime without restricting reassignment inside the function.
 The CLI runs the package containing the entry file. Canonical source files
 end in .nutria. Explicit .nu entry files run in legacy mode; a .nutria
 package does not pick up a Nushell .nu file sitting next to it.
+
+### Test a package
+
+Run `./nutria test examples/testing/main.nutria` to try co-located assertions,
+isolated fixture files, and fatal diagnostics. See the [testing guide](docs/language/testing.md)
+for replaying one test and declaring fixtures.
 
 ## Interactive prompt
 

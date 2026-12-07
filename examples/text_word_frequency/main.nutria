@@ -4,11 +4,11 @@ import (
     collections/dict
     collections/list
     io/text
+    core/test
 )
 
 fun Main() {
-    let words = text.Words(text.Load("excerpt.txt"))
-    let ranked = Rank(Count(words))
+    let ranked = rankFile("excerpt.txt")
     let stop = Len(ranked)
     if stop > 10 { stop = 10 }
     for row := list.Slice(ranked, 0, stop) {
@@ -36,4 +36,24 @@ fun Rank(counts: Dict) {
 fun ComesBefore(a: Dict, b: Dict) {
     if a["count"] != b["count"] { ret a["count"] > b["count"] }
     ret a["word"] < b["word"]
+}
+
+fun rankFile(path: String) {
+    ret Rank(Count(text.Words(text.Load(path))))
+}
+
+test "plain text is tokenized and ranked by frequency" {
+    let ranked = rankFile("excerpt.txt")
+    test.Equal(ranked[0]["word"], "of")
+    test.Equal(ranked[0]["count"], 3)
+    test.Equal(ranked[1]["word"], "was")
+    test.Equal(ranked[1]["count"], 2)
+}
+
+test "punctuation splits words and ties are alphabetical" {
+    let ranked = Rank(Count(text.Words("Tea, tea! ZEBRA-café.")))
+    test.Equal(ranked[0]["word"], "tea")
+    test.Equal(ranked[0]["count"], 2)
+    test.Equal(ranked[1]["word"], "café")
+    test.Equal(ranked[2]["word"], "zebra")
 }

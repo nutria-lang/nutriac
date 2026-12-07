@@ -1,8 +1,23 @@
 pkg main
 
-import (enc/json, io/text)
+import (
+    enc/json
+    io/text
+    core/test
+)
 
 fun Main() {
-    let counts = text.WordCounts(text.Lines("sample.txt"), "lower")
+    let counts = countWords("sample.txt")
     Println(json.Dumps(counts))
+}
+
+fun countWords(path: String) {
+    ret text.WordCounts(text.Lines(path), "lower")
+}
+
+test "streaming counts accented words and folds case across lines" {
+    let counts = countWords("sample.txt")
+    test.Equal(Len(counts), 2)
+    test.Equal(counts["tea"], 3)
+    test.Equal(counts["café"], 2)
 }

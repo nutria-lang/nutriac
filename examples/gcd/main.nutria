@@ -1,5 +1,7 @@
 pkg main
 
+import core/test
+
 // Euclid's algorithm; checked arithmetic rejects an unrepresentable GCD.
 fun gcd(a: Int, b: Int) {
     for b != 0 {
@@ -15,4 +17,16 @@ fun Main() {
     for pair := [[48, 18], [1071, 462], [17, 13], [0, 24], [-24, 18], [0, 0]] {
         Println(gcd(pair[0], pair[1]))
     }
+}
+
+test "GCD is positive and independent of argument order" {
+    test.Equal(gcd(1071, 462), 21)
+    test.Equal(gcd(462, 1071), 21)
+    test.Equal(gcd(-24, 18), 6)
+}
+
+test "GCD handles zero and coprime inputs" {
+    test.Equal(gcd(0, 24), 24)
+    test.Equal(gcd(0, 0), 0)
+    test.Equal(gcd(17, 13), 1)
 }

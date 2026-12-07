@@ -1,9 +1,13 @@
 pkg main
 
-import enc/json
+import (
+    enc/json
+    collections/list
+    core/test
+)
 
 fun Main() {
-    for path := ["first.json", "malformed.json", "missing.json", "last.json"] {
+    for path := batchPaths() {
         match json.TryLoad(path) {
             ok(value) { Println(path, "ok", json.Dumps(value)) }
             err(code, message) {
@@ -12,4 +16,25 @@ fun Main() {
             }
         }
     }
+}
+
+fun batchPaths() {
+    ret ["first.json", "malformed.json", "missing.json", "last.json"]
+}
+
+test "batch reads valid files before and after bad input" {
+    let values = []
+    let errors = []
+    for path := batchPaths() {
+        match json.TryLoad(path) {
+            ok(value) { list.Append(values, value) }
+            err(code, _) { list.Append(errors, code) }
+        }
+    }
+    test.Equal(Len(values), 2)
+    test.Equal(values[0]["count"], 1)
+    test.Equal(values[1], null)
+    test.Equal(Len(errors), 2)
+    test.Equal(errors[0], "invalid_json")
+    test.Equal(errors[1], "not_found")
 }

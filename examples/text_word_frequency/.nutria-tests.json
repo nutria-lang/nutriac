@@ -1,0 +1,7 @@
+{
+  "fixtures": {
+    "plain text is tokenized and ranked by frequency": [
+      "excerpt.txt"
+    ]
+  }
+}
