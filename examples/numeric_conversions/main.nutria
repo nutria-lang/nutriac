@@ -1,0 +1,19 @@
+pkg main
+
+import (
+    math
+    os/cli
+)
+
+fun Main() {
+    if Len(cli.Args()) > 0 {
+        let seats = math.ToInt(3.7)
+        Println(seats)
+        ret
+    }
+
+    let total = 5
+    let count = 2
+    let average = math.ToFloat(total) / math.ToFloat(count)
+    Println(average)
+}

@@ -18,7 +18,7 @@ Imports come after the package line, before functions. Use import helper,
 import enc/json, import helper as H, a quoted path, or grouped imports in
 parentheses. Import aliases are file-scoped. Named local paths resolve
 below the entry file's directory, not against the caller's working directory.
-enc/json, collections/dict, collections/list, core/result, io/text, and os/cli are reserved
+enc/json, collections/dict, collections/list, core/result, io/text, os/cli, and math are reserved
 built-in packages. Absolute paths, parent
 segments, imports escaping the program root, and cycles are rejected.
 Package-level functions whose names begin with an uppercase Unicode letter
@@ -100,6 +100,17 @@ mixed-type arithmetic fail rather than silently wrapping or coercing.
 Numeric comparisons require operands of the same type; string ordering
 is lexical. Equality is defined for scalar values (different types
 compare unequal). Composite values do not have implicit deep equality.
+
+With `import math`, `math.ToFloat(n)` accepts only an `Int` and returns
+a `Float` if the number is exactly representable. `math.ToInt(x)` accepts
+only a whole `Float` within the signed 64-bit integer range and returns an
+`Int`. Invalid argument types, fractional values, out-of-range values, and
+inexact conversions stop the run with diagnostic `N3003` at the call site.
+There is no implicit promotion or rounding.
+
+Exactness applies to the stored value. For example, a decimal JSON token
+can round when parsed as `Float`, before a conversion runs. Both signs of
+floating-point zero convert to integer `0`, which has no sign.
 
 ## Collections and iteration
 
