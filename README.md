@@ -5,7 +5,7 @@ Go-style packages and a small, readable syntax with Python-style dynamic
 execution. The goal is to express ideas quickly with checks that catch
 mistakes, and to make writing and sharing little programs feel good.
 
-This branch is a runnable v0.2 development prototype, not a 1.0 release. It uses a
+This branch is a runnable v0.3 development prototype, not a 1.0 release. It uses a
 dependency-free Go tree-walking interpreter. Users of a built binary do not
 need a separate language environment. Start with small data utilities;
 the JSON report is the end-to-end example.
@@ -19,6 +19,7 @@ From this checkout, build and test with Go 1.21 or later:
     ./nutria examples/hello/main.nutria
     ./nutria examples/if_else/main.nutria
     ./nutria examples/loop_range/main.nutria
+    ./nutria examples/compound_assignment/main.nutria
     ./nutria examples/sales_report/main.nutria
     ./nutria examples/word_frequency/main.nutria
     ./nutria examples/text_word_frequency/main.nutria

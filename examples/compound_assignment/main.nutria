@@ -1,0 +1,34 @@
+pkg main
+
+import core/test
+
+fun Main() {
+    Println("Total:", total([3, 4, 5]))
+    let counts = {"tea": 1}
+    countAnotherTea(counts)
+    Println("Tea:", counts["tea"])
+}
+
+fun total(values: List) {
+    let sum = 0
+    for value := values {
+        sum += value
+    }
+    ret sum
+}
+
+fun countAnotherTea(counts: Dict) {
+    counts["tea"] += 1
+}
+
+test "compound assignment accumulates a sum" {
+    test.Equal(total([3, 4, 5]), 12)
+    test.Equal(total([]), 0)
+}
+
+test "compound assignment updates the existing dictionary entry" {
+    let counts = {"tea": 1, "coffee": 4}
+    countAnotherTea(counts)
+    test.Equal(counts["tea"], 2)
+    test.Equal(counts["coffee"], 4)
+}

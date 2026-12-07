@@ -101,3 +101,12 @@ func FuzzFormat(f *testing.F) {
 		}
 	})
 }
+
+func TestCompoundAssignmentFormatting(t *testing.T) {
+	src := "pkg main\nfun Main(){\nlet x=1\nx+=-2\nx-=1\nx*=3\nx/=2\nlet counts={\"a\":4}\ncounts[\"a\"]%=2\n}\n"
+	want := "pkg main\nfun Main() {\n    let x = 1\n    x += -2\n    x -= 1\n    x *= 3\n    x /= 2\n    let counts = {\"a\": 4}\n    counts[\"a\"] %= 2\n}\n"
+	got, err := Format("main.nutria", src)
+	if err != nil || got != want {
+		t.Fatalf("got %q, err=%v, want %q", got, err, want)
+	}
+}

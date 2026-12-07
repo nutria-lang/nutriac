@@ -18,7 +18,7 @@ module.exports = grammar({
     boolean: _ => token(choice('true', 'false')),
     null: _ => token('null'),
     identifier: _ => /[_\p{L}][_\p{L}\p{Nd}]*/,
-    operator: _ => token(choice(':=', '..', '==', '!=', '<=', '>=', '&&', '||', '=', '+', '-', '!', '/', '%', '*', '<', '>')),
+    operator: _ => token(choice(':=', '..', '==', '!=', '<=', '>=', '&&', '||', '+=', '-=', '*=', '/=', '%=', '=', '+', '-', '!', '/', '%', '*', '<', '>')),
     bracket: _ => choice('{', '}', '[', ']', '(', ')'),
     delimiter: _ => choice(',', ';', ':', '.'),
   },

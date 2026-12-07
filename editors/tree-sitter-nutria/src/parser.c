@@ -331,10 +331,14 @@ static bool ts_lex(TSLexer *lexer, TSStateId state) {
       ADVANCE_MAP(
         '!', 69,
         '"', 13,
+        '%', 69,
         '&', 1,
         '(', 74,
         ')', 75,
+        '*', 69,
+        '+', 69,
         ',', 76,
+        '-', 69,
         '.', 79,
         '/', 68,
         ':', 78,
@@ -359,10 +363,6 @@ static bool ts_lex(TSLexer *lexer, TSStateId state) {
         '{', 70,
         '|', 4,
         '}', 71,
-        '%', 67,
-        '*', 67,
-        '+', 67,
-        '-', 67,
       );
       if (('\t' <= lookahead && lookahead <= '\r') ||
           lookahead == ' ' ||
@@ -699,6 +699,7 @@ static bool ts_lex(TSLexer *lexer, TSStateId state) {
       ACCEPT_TOKEN(sym_operator);
       if (lookahead == '*') ADVANCE(3);
       if (lookahead == '/') ADVANCE(11);
+      if (lookahead == '=') ADVANCE(67);
       END_STATE();
     case 69:
       ACCEPT_TOKEN(sym_operator);

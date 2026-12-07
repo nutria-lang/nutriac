@@ -215,6 +215,14 @@ func (p *parser) block() []ast.Stmt {
 	p.markLast(BlockBrace)
 	return out
 }
+func compoundOperator(k token.Kind) string {
+	switch k {
+	case "+=", "-=", "*=", "/=", "%=":
+		return string(k)[:1]
+	}
+	return ""
+}
+
 func (p *parser) statement() ast.Stmt {
 	t := p.cur()
 	switch t.Kind {
@@ -270,15 +278,28 @@ func (p *parser) statement() ast.Stmt {
 			p.nl()
 			return ast.Stmt{Kind: "assign", At: t.At, Names: []token.Token{t}, Value: p.expr(1)}
 		}
+		if arithmetic := compoundOperator(p.ts[p.i+1].Kind); arithmetic != "" {
+			if t.Text == "_" {
+				p.unexpected(t, "discard _ cannot be read by a compound assignment")
+			}
+			p.read()
+			op := p.read()
+			p.nl()
+			return ast.Stmt{Kind: "assign", At: op.At, Names: []token.Token{t}, Op: arithmetic, Value: p.expr(1)}
+		}
 	}
 	left := p.expr(1)
-	if p.at("=") {
+	arithmetic := compoundOperator(p.cur().Kind)
+	if p.at("=") || arithmetic != "" {
 		op := p.read()
 		if left.Kind != "index" {
+			if arithmetic != "" {
+				p.unexpected(op, "compound assignment target must be a name or indexed dictionary")
+			}
 			p.fail(op.At, "assignment target must be a name or indexed dictionary")
 		}
 		p.nl()
-		return ast.Stmt{Kind: "indexAssign", At: op.At, Target: left, Value: p.expr(1)}
+		return ast.Stmt{Kind: "indexAssign", At: op.At, Target: left, Op: arithmetic, Value: p.expr(1)}
 	}
 	return ast.Stmt{Kind: "expr", At: t.At, Value: left}
 }
