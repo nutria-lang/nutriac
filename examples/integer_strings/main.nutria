@@ -1,0 +1,30 @@
+pkg main
+
+import (
+    strconv
+    core/test
+    core/result
+)
+
+fun Main() {
+    let original = 4815162342
+    let decimal = strconv.FormatInt(original)
+    let parsed = strconv.ParseInt(decimal)
+    Println(decimal)
+    Println(parsed == original)
+}
+
+test "decimal round trips preserve all 64 bits" {
+    test.Equal(strconv.FormatInt(4815162342), "4815162342")
+    test.Equal(strconv.ParseInt(strconv.FormatInt(9007199254740993)), 9007199254740993)
+    test.Equal(strconv.ParseInt("-9223372036854775808"), -9223372036854775808)
+    test.Equal(strconv.FormatInt(9223372036854775807), "9223372036854775807")
+}
+
+test "decimal parsing accepts signs and padding, but not whitespace" {
+    test.Equal(strconv.ParseInt("+0042"), 42)
+    test.Equal(result.Value(strconv.TryParseInt("-0042")), -42)
+    test.Equal(strconv.FormatInt(strconv.ParseInt("-0")), "0")
+    test.ExpectError(strconv.TryParseInt(" 42 "), "invalid_integer")
+    test.ExpectError(strconv.TryParseInt("9223372036854775808"), "out_of_range")
+}

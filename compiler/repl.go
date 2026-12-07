@@ -69,6 +69,8 @@ func standardModule(path string) *module {
 		return resultModule()
 	case "math":
 		return mathModule()
+	case "strconv":
+		return strconvModule()
 	case "os/cli":
 		return cliModule()
 	}
