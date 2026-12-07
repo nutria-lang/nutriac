@@ -112,6 +112,18 @@ Exactness applies to the stored value. For example, a decimal JSON token
 can round when parsed as `Float`, before a conversion runs. Both signs of
 floating-point zero convert to integer `0`, which has no sign.
 
+Use `math.FloorToInt(x)` to round toward negative infinity,
+`math.CeilToInt(x)` to round toward positive infinity, and
+`math.TruncToInt(x)` to round toward zero. All three return an `Int`.
+An `Int` argument passes through unchanged, including values too large
+to represent exactly as a `Float`. A rounded result outside the signed
+64-bit integer range stops the run with `N3003` at the call site.
+
+`math.TryFloorToInt`, `math.TryCeilToInt`, and `math.TryTruncToInt`
+return a `Result` instead. Only out-of-range numbers return an
+`out_of_range` failure; a wrong type or argument count still stops
+the run with `N3003`. Use `match` to handle a failure and continue.
+
 ## Collections and iteration
 
 Lists are ordered; indices start at zero. Negative and out-of-bounds indices
