@@ -552,14 +552,37 @@ func (m *machine) block(f *frame, stmts []ast.Stmt, scope map[string]any) (any, 
 		case "let":
 			f.declare(s.Names[0].Text, m.eval(f, s.Value))
 		case "assign":
-			if name := s.Names[0]; !f.assign(name.Text, m.eval(f, s.Value)) {
+			name := s.Names[0]
+			var value any
+			if s.Op == "" {
+				value = m.eval(f, s.Value)
+			} else {
+				// Lexical validation restricts this to existing locals.
+				current, _ := f.find(name.Text)
+				m.step(s.At)
+				value = m.binary(s.At, s.Op, current, m.eval(f, s.Value))
+			}
+			if !f.assign(name.Text, value) {
 				m.fail(name.At, "assignment to undeclared local %q; use let to declare it", name.Text)
 			}
 		case "indexAssign":
 			container := m.eval(f, s.Target.Args[0])
 			key := m.eval(f, s.Target.Args[1])
-			value := m.eval(f, s.Value)
-			m.assignIndex(s.At, container, key, value)
+			if s.Op == "" {
+				m.assignIndex(s.At, container, key, m.eval(f, s.Value))
+			} else {
+				d := m.assignmentDict(s.At, container)
+				key = m.key(s.At, key)
+				current, exists := d.items[key]
+				if !exists {
+					m.fail(s.At, "missing dictionary key in compound assignment")
+				}
+				m.step(s.At)
+				value := m.binary(s.At, s.Op, current, m.eval(f, s.Value))
+				// The captured dictionary and key may have aliases. Updating
+				// an existing entry cannot change its iteration order.
+				d.items[key] = value
+			}
 		case "if":
 			body := s.Else
 			if m.boolean(s.At, m.eval(f, s.Value)) {

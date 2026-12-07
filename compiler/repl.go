@@ -149,7 +149,7 @@ func (r *REPL) Eval(src string) (err error) {
 				if len(locals) >= replBindingLimit {
 					m.fail(name.At, "REPL variable limit reached; start a new session")
 				}
-			} else if !declared {
+			} else if !declared && stmt.Op == "" {
 				m.fail(name.At, "assignment to undeclared local %q; use let to declare it", name.Text)
 			}
 		}

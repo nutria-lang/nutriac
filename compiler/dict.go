@@ -2,11 +2,16 @@ package compiler
 
 import "github.com/nutria-lang/nutriac/token"
 
-func (m *machine) assignIndex(at token.Pos, container, rawKey, value any) {
+func (m *machine) assignmentDict(at token.Pos, container any) *ordered {
 	d, ok := container.(*ordered)
 	if !ok || d.set {
 		m.fail(at, "indexed assignment requires a dictionary, got %s", typeName(container))
 	}
+	return d
+}
+
+func (m *machine) assignIndex(at token.Pos, container, rawKey, value any) {
+	d := m.assignmentDict(at, container)
 	key := m.key(at, rawKey)
 	if _, exists := d.items[key]; !exists && d.iterating != 0 {
 		m.fail(at, "cannot insert a new dictionary key during iteration")

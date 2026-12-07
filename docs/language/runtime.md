@@ -41,6 +41,22 @@ Ordinary runs parse these blocks but do not check their bindings or execute
 them. `nutria test` discovers blocks in the entry package, not its imports.
 See [Testing](testing.md) for fixtures, assertions, and command options.
 
+### Compound assignment
+
+`+=`, `-=`, `*=`, `/=`, and `%=` update an existing local or dictionary
+entry using the rules of the corresponding binary operator. They are
+statements, not expressions, and never declare names or insert keys.
+For example, `total += 1` increments a local, and `counts[word] += 1` updates
+a count that already exists. Use an ordinary indexed assignment with
+`dict.Get(counts, word, 0)` when the key might be new.
+
+For an indexed target, the dictionary and key are evaluated once, in that
+order. The current value is read before the right-hand side runs. A missing
+key stops the assignment before the right-hand side runs; if evaluating the
+right-hand side or applying the operator fails, no new value is written by
+the assignment. Other effects that already happened are not rolled back.
+Updating existing dictionary entries remains allowed during iteration.
+
 ## Command-line arguments and failure
 
 When running `nutria main.nutria [arg ...]`, Nutria passes all tokens after

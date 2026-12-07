@@ -126,7 +126,12 @@ func (m *machine) validateBindingsIn(fn *function, visible map[string]token.Pos)
 			if s.Kind == "assign" && s.Names[0].Text != "_" {
 				name := s.Names[0]
 				if declaration, ok := visible[name.Text]; !ok {
-					m.bindingError(name.At, "assignment to undeclared local %q; use let to declare it", name.Text)
+					if s.Op != "" {
+						m.report(&token.Diagnostic{At: name.At, Range: name.Span(), Code: token.UndefinedName,
+							Message: fmt.Sprintf("compound assignment to undeclared local %q; use let to declare it", name.Text)})
+					} else {
+						m.bindingError(name.At, "assignment to undeclared local %q; use let to declare it", name.Text)
+					}
 				} else if query != nil && ambiguous[name.Text] == 0 {
 					query.link(name.At, name.Text, declaration, nil)
 				}
