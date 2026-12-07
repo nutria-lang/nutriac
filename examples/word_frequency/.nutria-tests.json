@@ -1,0 +1,7 @@
+{
+  "fixtures": {
+    "JSON word counts retain accents and ignore missing keys safely": [
+      "words.json"
+    ]
+  }
+}

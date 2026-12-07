@@ -4,10 +4,15 @@ import (
     collections/dict
     collections/list
     enc/json
+    core/test
 )
 
 fun Main() {
     let words = ["tea", "coffee", "tea", "café", "coffee", "tea", "café", "water"]
+    Println(json.Dumps(previewWords(words)))
+}
+
+fun previewWords(words: List) {
     let counts = {}
     for word := words {
         counts[word] = dict.Get(counts, word, 0) + 1
@@ -23,7 +28,7 @@ fun Main() {
     if stop > 3 { stop = 3 }
     let preview = list.Slice(ranked, 0, stop)
     list.Append(preview, {"omitted": Len(ranked) - stop})
-    Println(json.Dumps({"rows": Len(rows), "preview": preview}))
+    ret {"rows": Len(rows), "preview": preview}
 }
 
 fun ComesBefore(a, b) {
@@ -31,4 +36,23 @@ fun ComesBefore(a, b) {
         ret a["count"] > b["count"]
     }
     ret a["word"] < b["word"]
+}
+
+test "preview ranks by count, breaks ties by word, and counts omitted rows" {
+    let report = previewWords(["tea", "coffee", "tea", "café", "coffee", "tea", "café", "water"])
+    let rows = report["preview"]
+    test.Equal(report["rows"], 4)
+    test.Equal(rows[0]["word"], "tea")
+    test.Equal(rows[0]["count"], 3)
+    test.Equal(rows[1]["word"], "café")
+    test.Equal(rows[2]["word"], "coffee")
+    test.Equal(rows[3]["omitted"], 1)
+}
+
+test "short and empty previews report zero omissions" {
+    let short = previewWords(["tea"])
+    let empty = previewWords([])
+    test.Equal(short["preview"][1]["omitted"], 0)
+    test.Equal(empty["rows"], 0)
+    test.Equal(empty["preview"][0]["omitted"], 0)
 }

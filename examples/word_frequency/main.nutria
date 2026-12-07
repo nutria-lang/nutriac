@@ -3,15 +3,31 @@ pkg main
 import (
     collections/dict
     enc/json
+    core/test
 )
 
 fun Main() {
-    let words = json.Load("words.json")
+    let counts = countWords(json.Load("words.json"))
+    for word, count := counts {
+        Println(word, count)
+    }
+}
+
+fun countWords(words: List) {
     let counts = {}
     for word := words {
         counts[word] = dict.Get(counts, word, 0) + 1
     }
-    for word, count := counts {
-        Println(word, count)
-    }
+    ret counts
+}
+
+test "JSON word counts retain accents and ignore missing keys safely" {
+    let counts = countWords(json.Load("words.json"))
+    test.Equal(Len(counts), 4)
+    test.Equal(counts["tea"], 3)
+    test.Equal(counts["coffee"], 2)
+    test.Equal(counts["café"], 2)
+    test.Equal(counts["water"], 1)
+    test.Equal(dict.Get(counts, "absent", 0), 0)
+    test.Equal(Len(countWords([])), 0)
 }

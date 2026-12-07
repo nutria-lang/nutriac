@@ -1,11 +1,26 @@
 pkg main
 
+import core/test
+
 fun Main() {
-    for i := 1..10 {
+    for i := exampleRange() {
         if i < 10 {
             Print(i, " ")
         } else {
             Println(i)
         }
     }
+}
+
+fun exampleRange() {
+    ret 1..10
+}
+
+test "range visits one through ten in order" {
+    let expected = 1
+    for i := exampleRange() {
+        test.Equal(i, expected)
+        expected = expected + 1
+    }
+    test.Equal(expected, 11)
 }

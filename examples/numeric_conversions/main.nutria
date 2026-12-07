@@ -3,6 +3,7 @@ pkg main
 import (
     math
     os/cli
+    core/test
 )
 
 fun Main() {
@@ -14,6 +15,19 @@ fun Main() {
 
     let total = 5
     let count = 2
-    let average = math.ToFloat(total) / math.ToFloat(count)
-    Println(average)
+    Println(average(total, count))
+}
+
+fun average(total: Int, count: Int) {
+    ret math.ToFloat(total) / math.ToFloat(count)
+}
+
+test "integer inputs give a fractional average when converted explicitly" {
+    test.Equal(average(5, 2), 2.5)
+    test.Equal(average(4, 2), 2.0)
+}
+
+test "whole floats and exactly representable large ints round-trip" {
+    test.Equal(math.ToInt(3.0), 3)
+    test.Equal(math.ToInt(math.ToFloat(9007199254740994)), 9007199254740994)
 }

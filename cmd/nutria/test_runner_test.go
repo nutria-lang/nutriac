@@ -54,6 +54,20 @@ func TestNutriaTestCLI(t *testing.T) {
 			t.Fatalf("source fixture changed: %v", err)
 		}
 	})
+	t.Run("every example package runs its Nutria tests", func(t *testing.T) {
+		entries, err := filepath.Glob(filepath.Join(filepath.Dir(root), "*", "main.nutria"))
+		if err != nil || len(entries) == 0 {
+			t.Fatalf("no example packages: %v", err)
+		}
+		for _, entry := range entries {
+			t.Run(filepath.Base(filepath.Dir(entry)), func(t *testing.T) {
+				out, diag, code := run("test", entry)
+				if code != 0 || diag != "" {
+					t.Fatalf("status=%d out=%q diag=%q", code, out, diag)
+				}
+			})
+		}
+	})
 	t.Run("isolated test can replay by name in JSON mode", func(t *testing.T) {
 		out, diag, code := run("test", "--diagnostic-format=json", "--match", "uses only declared fixtures", filepath.Join(root, "main.nutria"))
 		var row map[string]any

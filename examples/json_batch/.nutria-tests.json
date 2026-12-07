@@ -1,0 +1,9 @@
+{
+  "fixtures": {
+    "batch reads valid files before and after bad input": [
+      "first.json",
+      "malformed.json",
+      "last.json"
+    ]
+  }
+}

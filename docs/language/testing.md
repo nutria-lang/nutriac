@@ -61,6 +61,8 @@ different line is a test failure. If a seeded `report` is declared, stdout
 is staged and replaces it only on success; the negative test also checks that
 the previous report's bytes remain unchanged.
 
-The [example suite](../../examples/testing) exercises all three paths.
+All top-level [examples](../../examples) have co-located tests. CI runs
+`nutria test` on each package. The [runner example](../../examples/testing)
+exercises all three paths.
 Seeded generators, shrinking, and simulated I/O are not part of this first
 version.

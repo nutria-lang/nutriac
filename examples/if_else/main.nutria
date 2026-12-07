@@ -1,13 +1,24 @@
 pkg main
 
-fun Main() {
-    let age = 20
+import core/test
 
+fun Main() {
+    Println(describeAge(20))
+}
+
+fun describeAge(age: Int) {
     if age < 2 {
-        Println("You are a baby!")
+        ret "You are a baby!"
     } elseif age >= 2 && age < 18 {
-        Println("You are a kid!")
+        ret "You are a kid!"
     } else {
-        Println("You are an adult!")
+        ret "You are an adult!"
     }
+}
+
+test "age categories change at two and eighteen" {
+    test.Equal(describeAge(1), "You are a baby!")
+    test.Equal(describeAge(2), "You are a kid!")
+    test.Equal(describeAge(17), "You are a kid!")
+    test.Equal(describeAge(18), "You are an adult!")
 }

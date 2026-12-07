@@ -1,6 +1,10 @@
 pkg main
 
-import math
+import (
+    math
+    core/result
+    core/test
+)
 
 fun Main() {
     Println(math.FloorToInt(-3.7), math.CeilToInt(-3.7), math.TruncToInt(-3.7))
@@ -10,4 +14,16 @@ fun Main() {
             err(code, _) { Println("Skipped:", code) }
         }
     }
+}
+
+test "rounding modes differ below zero" {
+    test.Equal(math.FloorToInt(-3.7), -4)
+    test.Equal(math.CeilToInt(-3.7), -3)
+    test.Equal(math.TruncToInt(-3.7), -3)
+}
+
+test "try rounding recovers from range errors and preserves large ints" {
+    test.Equal(result.Value(math.TryFloorToInt(3.7)), 3)
+    test.ExpectError(math.TryFloorToInt(9223372036854775808.0), "out_of_range")
+    test.Equal(result.Value(math.TryFloorToInt(9007199254740993)), 9007199254740993)
 }

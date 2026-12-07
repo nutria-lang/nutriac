@@ -1,0 +1,7 @@
+{
+  "fixtures": {
+    "streaming counts accented words and folds case across lines": [
+      "sample.txt"
+    ]
+  }
+}
