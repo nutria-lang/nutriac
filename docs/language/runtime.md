@@ -18,7 +18,7 @@ Imports come after the package line, before functions. Use import helper,
 import enc/json, import helper as H, a quoted path, or grouped imports in
 parentheses. Import aliases are file-scoped. Named local paths resolve
 below the entry file's directory, not against the caller's working directory.
-enc/json, collections/dict, collections/list, core/result, io/text, os/cli, and math are reserved
+enc/json, collections/dict, collections/list, core/result, io/text, os/cli, core/test, and math are reserved
 built-in packages. Absolute paths, parent
 segments, imports escaping the program root, and cycles are rejected.
 Package-level functions whose names begin with an uppercase Unicode letter
@@ -35,6 +35,11 @@ a parameter or enclosing loop variable). Sibling blocks can reuse names.
 cannot be read. Unknown variable reads and writes are rejected before
 execution, including in unreachable code. Dynamic operations such as
 dictionary keys and qualified member access are still checked at runtime.
+
+A file can also declare package-local `test "description" { ... }` blocks.
+Ordinary runs parse these blocks but do not check their bindings or execute
+them. `nutria test` discovers blocks in the entry package, not its imports.
+See [Testing](testing.md) for fixtures, assertions, and command options.
 
 ## Command-line arguments and failure
 

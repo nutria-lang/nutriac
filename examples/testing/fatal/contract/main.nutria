@@ -1,0 +1,9 @@
+pkg main
+
+fun Add(n: Int) {
+    ret n + 1
+}
+
+fun Main() {
+    Println(Add("3")) // want-error N3001
+}

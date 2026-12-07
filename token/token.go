@@ -34,6 +34,7 @@ const (
 	IndexBounds       = "N3002"
 	NumericConversion = "N3003"
 	ProgramFailure    = "N4001"
+	TestAssertion     = "N5001"
 )
 
 type Diagnostic struct {

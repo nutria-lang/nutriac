@@ -1,0 +1,14 @@
+{
+  "fixtures": {
+    "uses only declared fixtures": ["declared.json"]
+  },
+  "fatal": [
+    {"name": "contract fails at the marked call", "entry": "fatal/contract/main.nutria"},
+    {
+      "name": "bad settings preserve the previous report",
+      "entry": "fatal/report/main.nutria",
+      "files": ["settings.json"],
+      "report": "report.json"
+    }
+  ]
+}

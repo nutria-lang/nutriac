@@ -130,6 +130,15 @@ func (p *parser) program() *ast.Program {
 		p.end()
 	}
 	for !p.at(token.EOF) {
+		// Contextual so import core/test and test.ExpectError remain legal.
+		if p.at(token.Identifier) && p.cur().Text == "test" {
+			p.read()
+			name := p.need(token.String)
+			p.nl()
+			out.Tests = append(out.Tests, ast.Test{Name: name, Body: p.block()})
+			p.end()
+			continue
+		}
 		p.need("fun")
 		f := ast.Function{Name: p.need(token.Identifier)}
 		p.need("(")

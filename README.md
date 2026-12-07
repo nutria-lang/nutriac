@@ -55,6 +55,12 @@ The CLI runs the package containing the entry file. Canonical source files
 end in .nutria. Explicit .nu entry files run in legacy mode; a .nutria
 package does not pick up a Nushell .nu file sitting next to it.
 
+### Test a package
+
+Run `./nutria test examples/testing/main.nutria` to try co-located assertions,
+isolated fixture files, and fatal diagnostics. See the [testing guide](docs/language/testing.md)
+for replaying one test and declaring fixtures.
+
 ## Interactive prompt
 
 Run `nutria --repl` to try expressions without creating a program:

@@ -1,0 +1,25 @@
+pkg main
+
+import (
+    core/test
+    enc/json
+    math
+)
+
+fun Main() {
+    Println("Run nutria test to execute the examples.")
+}
+
+test "absolute value overflow is recoverable" {
+    test.ExpectError(math.TryAbs(-9223372036854775808), "out_of_range")
+    test.Equal(math.Abs(-4), 4)
+}
+
+test "uses only declared fixtures" {
+    test.Equal(json.Load("declared.json")["count"], 3)
+    test.ExpectError(json.TryLoad("undeclared.json"), "not_found")
+}
+
+test "another test does not inherit fixtures" {
+    test.ExpectError(json.TryLoad("declared.json"), "not_found")
+}

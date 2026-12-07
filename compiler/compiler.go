@@ -22,6 +22,7 @@ type module struct {
 	name      string
 	funcs     map[string]*function
 	native    map[string]builtin
+	tests     []*function
 	partial   bool
 	ambiguous map[string]bool // populated only for navigation in invalid programs
 }
@@ -37,6 +38,7 @@ type builtin func(*machine, token.Pos, []any) any
 
 type machine struct {
 	extension                      string
+	testing                        bool
 	sourceBytes                    int
 	sources                        map[string]string
 	check                          *checkState
@@ -81,22 +83,7 @@ func RunWithOptions(filename string, out io.Writer, options RunOptions) (err err
 		}
 		m.scriptArgs = append([]string(nil), options.Args...)
 	}
-	defer func() {
-		if v := recover(); v != nil {
-			d, ok := v.(*token.Diagnostic)
-			if !ok {
-				panic(v)
-			}
-			if src, found := m.sources[d.At.File]; found {
-				line := d.At.Line
-				if d.Range.Valid() {
-					line = int(d.Range[0])
-				}
-				d.SourceLine = diagnosticLine(src, line)
-			}
-			err = d
-		}
-	}()
+	defer m.captureDiagnostic(&err)
 	entry := m.prepare(filename, out, options.IncludeSource)
 	if entry != nil {
 		m.call(entry, entry.decl.Name.At, nil)
@@ -104,7 +91,42 @@ func RunWithOptions(filename string, out io.Writer, options RunOptions) (err err
 	return nil
 }
 
+func (m *machine) captureDiagnostic(err *error) {
+	if v := recover(); v != nil {
+		d, ok := v.(*token.Diagnostic)
+		if !ok {
+			panic(v)
+		}
+		if src, found := m.sources[d.At.File]; found {
+			line := d.At.Line
+			if d.Range.Valid() {
+				line = int(d.Range[0])
+			}
+			d.SourceLine = diagnosticLine(src, line)
+		}
+		*err = d
+	}
+}
+
 func (m *machine) prepare(filename string, out io.Writer, includeSource bool) *function {
+	pkg, at := m.preparePackage(filename, out, includeSource)
+	if pkg.partial {
+		return nil // An incomplete entry package already has a diagnostic.
+	}
+	if pkg.name != "main" {
+		m.fail(at, "entry package must be named main")
+	}
+	entry := pkg.funcs["Main"]
+	if entry == nil {
+		m.fail(at, "entry package needs exactly one Main function")
+	}
+	if len(entry.decl.Params) != 0 {
+		m.fail(entry.decl.Name.At, "Main must take no arguments")
+	}
+	return entry
+}
+
+func (m *machine) preparePackage(filename string, out io.Writer, includeSource bool) (*module, token.Pos) {
 	filename, err := filepath.Abs(filename)
 	if err != nil {
 		m.fail(token.Pos{File: filename, Line: 1, Column: 1}, "%v", err)
@@ -132,21 +154,7 @@ func (m *machine) prepare(filename string, out io.Writer, includeSource bool) *f
 	if includeSource {
 		m.sources = make(map[string]string)
 	}
-	pkg := m.load(root, at)
-	if pkg.partial {
-		return nil // An incomplete entry package already has a diagnostic.
-	}
-	if pkg.name != "main" {
-		m.fail(at, "entry package must be named main")
-	}
-	entry := pkg.funcs["Main"]
-	if entry == nil {
-		m.fail(at, "entry package needs exactly one Main function")
-	}
-	if len(entry.decl.Params) != 0 {
-		m.fail(entry.decl.Name.At, "Main must take no arguments")
-	}
-	return entry
+	return m.load(root, at), at
 }
 
 func isSource(name string) bool { e := filepath.Ext(name); return e == ".nutria" || e == ".nu" }
@@ -323,6 +331,10 @@ func (m *machine) load(dir string, at token.Pos) *module {
 		m.fail(at, "no Nutria source files in %s", filepath.Base(dir))
 	}
 	var declarations []*function
+	var testNames map[string]bool
+	if m.testing && dir == m.root {
+		testNames = make(map[string]bool)
+	}
 	for _, file := range files {
 		imports := map[string]*module{}
 		var ambiguousImports map[string]bool
@@ -348,6 +360,25 @@ func (m *machine) load(dir string, at token.Pos) *module {
 			}
 			if !m.tryCheck(func() { imports[a.Text] = m.load(m.inside(m.root, spec.Path, a.At), a.At) }) {
 				imports[a.Text] = &module{partial: true}
+			}
+		}
+		if testNames != nil {
+			for _, decl := range file.Tests {
+				name := decl.Name.Text
+				if strings.TrimSpace(name) == "" || len(name) > 128 || strings.ContainsAny(name, "\r\n\x00") {
+					m.fail(decl.Name.At, "test name must be nonempty, single line, and at most 128 bytes")
+				}
+				if testNames[name] {
+					m.fail(decl.Name.At, "duplicate test name %q", name)
+				}
+				if len(pkg.tests) >= 128 {
+					m.fail(decl.Name.At, "test block limit exceeded")
+				}
+				testNames[name] = true
+				pkg.tests = append(pkg.tests, &function{
+					decl: ast.Function{Name: decl.Name, Body: decl.Body},
+					pkg:  pkg, imports: imports,
+				})
 			}
 		}
 		for _, decl := range file.Functions {

@@ -26,6 +26,9 @@ func runCLI(args []string, stdout, stderr io.Writer) int {
 }
 
 func runCLIWithInput(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
+	if len(args) > 0 && args[0] == "test" {
+		return runTestSuite(args[1:], stdout, stderr)
+	}
 	if len(args) > 0 && args[0] == "fmt" {
 		return runFormat(args[1:], stdout, stderr)
 	}
@@ -37,6 +40,7 @@ func runCLIWithInput(args []string, stdin io.Reader, stdout, stderr io.Writer) i
 	color := parser.String("color", "auto", "auto, always, or never")
 	usage := func(out io.Writer) {
 		fmt.Fprintln(out, "usage: nutria [--check] [--diagnostic-format=text|json] [--color=auto|always|never] <file.nutria> [arg ...]")
+		fmt.Fprintln(out, "       nutria test [--diagnostic-format=text|json] [--match name] <file.nutria>")
 		fmt.Fprintln(out, "       nutria fmt [--write] <file.nutria>")
 		fmt.Fprintln(out, "       nutria --repl  # interactive session")
 		fmt.Fprintln(out, "       nutria --lsp  # diagnostics server over stdio")

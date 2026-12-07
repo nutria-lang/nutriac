@@ -63,6 +63,8 @@ func standardModule(path string) *module {
 		return listModule()
 	case "io/text":
 		return textModule()
+	case "core/test":
+		return testModule()
 	case "core/result":
 		return resultModule()
 	case "math":
