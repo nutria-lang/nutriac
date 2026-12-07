@@ -2,56 +2,45 @@ package ast
 
 import "github.com/nutria-lang/nutriac/token"
 
-type Node interface {
-	TokenLiteral() string
-}
-
-type Statement interface {
-	Node
-	statementNode()
-}
-
-type Expression interface {
-	Node
-	expressionNode()
-}
-
 type Program struct {
-	Statements []Statement
+	Package   token.Token
+	Imports   []Import
+	Functions []Function
 }
-
-func (p *Program) TokenLiteral() string {
-	if len(p.Statements) > 0 {
-		return p.Statements[0].TokenLiteral()
-	}
-	return ""
+type Import struct {
+	Path  string
+	Alias token.Token
 }
-
-// Identifier represents an identifier expression
-
-type Identifier struct {
-	Token token.Token // the token.IDENT token
-	Value string
+type Function struct {
+	Name      token.Token
+	Params    []token.Token
+	Contracts []ParameterContract
+	Body      []Stmt
 }
-
-func (i *Identifier) expressionNode()      {}
-func (i *Identifier) TokenLiteral() string { return i.Token.Literal }
-
-type ExpressionStatement struct {
-	Token      token.Token // first token of the expression
-	Expression Expression
+type ParameterContract struct {
+	Index int
+	Type  token.Token
 }
-
-func (es *ExpressionStatement) statementNode()       {}
-func (es *ExpressionStatement) TokenLiteral() string { return es.Token.Literal }
-
-// LetStatement is for variable bindings. (placeholder, not yet spec-ed)
-
-type LetStatement struct {
-	Token token.Token // token.Assign
-	Name  *Identifier
-	Value Expression
+type Stmt struct {
+	Kind       string
+	At         token.Pos
+	Names      []token.Token
+	Target     *Expr
+	Value      *Expr
+	Body, Else []Stmt
+	Match      *ResultMatch
 }
-
-func (ls *LetStatement) statementNode()       {}
-func (ls *LetStatement) TokenLiteral() string { return ls.Token.Literal }
+type ResultMatch struct {
+	Success, Failure MatchArm
+}
+type MatchArm struct {
+	Names []token.Token
+	Body  []Stmt
+}
+type Expr struct {
+	Kind  string
+	At    token.Pos
+	Text  string
+	Args  []*Expr
+	Range token.Span
+}

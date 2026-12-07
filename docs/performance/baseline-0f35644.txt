@@ -1,0 +1,53 @@
+# interpreter checkout: 0f35644911096d364b2eec96d207c9ad52624c30
+# toolchain: go version go1.27.4 darwin/arm64
+# system: Darwin arm64
+# macOS: 26.7.3
+# GOMAXPROCS=1 CGO_ENABLED=0; CLI build excluded
+goos: darwin
+goarch: arm64
+pkg: github.com/nutria-lang/nutriac/compiler
+cpu: Apple M1
+BenchmarkNutria/ParseSalesReport         	   10000	     25692 ns/op	   52480 B/op	     433 allocs/op
+BenchmarkNutria/ParseSalesReport         	   12604	     24398 ns/op	   52480 B/op	     433 allocs/op
+BenchmarkNutria/ParseSalesReport         	   12348	     24134 ns/op	   52480 B/op	     433 allocs/op
+BenchmarkNutria/ParseSalesReport         	   12416	     24246 ns/op	   52480 B/op	     433 allocs/op
+BenchmarkNutria/ParseSalesReport         	   12374	     24317 ns/op	   52480 B/op	     433 allocs/op
+BenchmarkNutria/ParseSalesReport         	   12326	     24280 ns/op	   52480 B/op	     433 allocs/op
+BenchmarkNutria/ParseSalesReport         	   12432	     24457 ns/op	   52480 B/op	     433 allocs/op
+BenchmarkNutria/EvalLoopCalls            	     463	    648133 ns/op	  717264 B/op	    8610 allocs/op
+BenchmarkNutria/EvalLoopCalls            	     459	    640291 ns/op	  717265 B/op	    8610 allocs/op
+BenchmarkNutria/EvalLoopCalls            	     465	    648981 ns/op	  717264 B/op	    8610 allocs/op
+BenchmarkNutria/EvalLoopCalls            	     457	    645479 ns/op	  717264 B/op	    8610 allocs/op
+BenchmarkNutria/EvalLoopCalls            	     420	    665322 ns/op	  717265 B/op	    8610 allocs/op
+BenchmarkNutria/EvalLoopCalls            	     470	    626491 ns/op	  717265 B/op	    8610 allocs/op
+BenchmarkNutria/EvalLoopCalls            	     472	    772908 ns/op	  717264 B/op	    8610 allocs/op
+BenchmarkNutria/EvalWordCount1001        	     332	    778663 ns/op	  586616 B/op	    3789 allocs/op
+BenchmarkNutria/EvalWordCount1001        	     410	    732697 ns/op	  586616 B/op	    3789 allocs/op
+BenchmarkNutria/EvalWordCount1001        	     408	    738594 ns/op	  586616 B/op	    3789 allocs/op
+BenchmarkNutria/EvalWordCount1001        	     415	    730771 ns/op	  586616 B/op	    3789 allocs/op
+BenchmarkNutria/EvalWordCount1001        	     411	    730635 ns/op	  586616 B/op	    3789 allocs/op
+BenchmarkNutria/EvalWordCount1001        	     410	    738242 ns/op	  586616 B/op	    3789 allocs/op
+BenchmarkNutria/EvalWordCount1001        	     376	    805059 ns/op	  586616 B/op	    3789 allocs/op
+BenchmarkNutria/EvalRankRows1024         	      22	  12900449 ns/op	 6087248 B/op	  114506 allocs/op
+BenchmarkNutria/EvalRankRows1024         	      22	  12413786 ns/op	 6087248 B/op	  114506 allocs/op
+BenchmarkNutria/EvalRankRows1024         	      25	  11874692 ns/op	 6087248 B/op	  114506 allocs/op
+BenchmarkNutria/EvalRankRows1024         	      27	  11874534 ns/op	 6087248 B/op	  114506 allocs/op
+BenchmarkNutria/EvalRankRows1024         	      25	  12099758 ns/op	 6087248 B/op	  114506 allocs/op
+BenchmarkNutria/EvalRankRows1024         	      25	  12310285 ns/op	 6087248 B/op	  114506 allocs/op
+BenchmarkNutria/EvalRankRows1024         	      26	  12070641 ns/op	 6087248 B/op	  114506 allocs/op
+BenchmarkNutria/RunSalesReport           	    1656	    176967 ns/op	   79748 B/op	     756 allocs/op
+BenchmarkNutria/RunSalesReport           	    1724	    176161 ns/op	   79604 B/op	     756 allocs/op
+BenchmarkNutria/RunSalesReport           	    1756	    174565 ns/op	   79604 B/op	     756 allocs/op
+BenchmarkNutria/RunSalesReport           	    1729	    174746 ns/op	   79748 B/op	     756 allocs/op
+BenchmarkNutria/RunSalesReport           	    1790	    173959 ns/op	   79604 B/op	     756 allocs/op
+BenchmarkNutria/RunSalesReport           	    1743	    175112 ns/op	   79604 B/op	     756 allocs/op
+BenchmarkNutria/RunSalesReport           	    1714	    171862 ns/op	   79604 B/op	     756 allocs/op
+BenchmarkNutria/CLIHello                 	      78	   3464577 ns/op
+BenchmarkNutria/CLIHello                 	      82	   3221695 ns/op
+BenchmarkNutria/CLIHello                 	      94	   3247173 ns/op
+BenchmarkNutria/CLIHello                 	      90	   3278778 ns/op
+BenchmarkNutria/CLIHello                 	      97	   3232497 ns/op
+BenchmarkNutria/CLIHello                 	      96	   3255356 ns/op
+BenchmarkNutria/CLIHello                 	      97	   3261530 ns/op
+PASS
+ok  	github.com/nutria-lang/nutriac/compiler	16.203s

@@ -1,87 +1,509 @@
 package parser
 
 import (
+	"fmt"
+	"strings"
+
 	"github.com/nutria-lang/nutriac/ast"
 	"github.com/nutria-lang/nutriac/lexer"
 	"github.com/nutria-lang/nutriac/token"
 )
 
-type Parser struct {
-	l       *lexer.Lexer
-	curTok  token.Token
-	peekTok token.Token
+type parser struct {
+	ts                  []token.Token
+	i, depth, loopDepth int
+	layout              map[token.Point]LayoutRole
 }
 
-func New(l *lexer.Lexer) *Parser {
-	p := &Parser{l: l}
-
-	// Read two tokens to fill curTok and peekTok
-	p.nextToken()
-	p.nextToken()
-
-	return p
+func Parse(file, src string) (*ast.Program, error) {
+	ts, err := lexer.Scan(file, src)
+	if err != nil {
+		return nil, err
+	}
+	return parseTokens(ts, nil)
 }
 
-func (p *Parser) nextToken() {
-	p.curTok = p.peekTok
-	p.peekTok = p.l.NextToken()
+type LayoutRole uint8
+
+const (
+	BlockBrace LayoutRole = iota + 1
+	ImportSlash
+	UnaryOperator
+)
+
+// Layout validates syntax and describes the tokens whose spacing depends on
+// their grammatical role. Its input is the token stream from lexer.ScanLayout.
+func Layout(ts []token.Token) (map[token.Point]LayoutRole, error) {
+	roles := make(map[token.Point]LayoutRole)
+	if _, err := parseTokens(ts, roles); err != nil {
+		return nil, err
+	}
+	return roles, nil
 }
 
-func (p *Parser) ParseProgram() *ast.Program {
-	program := &ast.Program{}
-
-	for p.curTok.Type != token.EOF {
-		stmt := p.parseStatement()
-		if stmt != nil {
-			program.Statements = append(program.Statements, stmt)
+func parseTokens(ts []token.Token, roles map[token.Point]LayoutRole) (program *ast.Program, err error) {
+	p := parser{ts: ts, layout: roles}
+	defer func() {
+		if v := recover(); v != nil {
+			d, ok := v.(*token.Diagnostic)
+			if !ok {
+				panic(v)
+			}
+			program = nil
+			err = d
 		}
-		p.nextToken()
-	}
-
-	return program
+	}()
+	return p.program(), nil
 }
-
-func (p *Parser) parseStatement() ast.Statement {
-	switch p.curTok.Type {
-	case token.Ident:
-		if p.peekTok.Type == token.Assign {
-			return p.parseLetStatement()
+func (p *parser) cur() token.Token       { return p.ts[p.i] }
+func (p *parser) at(k token.Kind) bool   { return p.cur().Kind == k }
+func (p *parser) peek(k token.Kind) bool { return p.i+1 < len(p.ts) && p.ts[p.i+1].Kind == k }
+func (p *parser) read() token.Token {
+	t := p.cur()
+	if t.Kind != token.EOF {
+		p.i++
+	}
+	return t
+}
+func (p *parser) eat(k token.Kind) bool {
+	if p.at(k) {
+		p.read()
+		return true
+	}
+	return false
+}
+func (p *parser) fail(at token.Pos, msg string) { panic(&token.Diagnostic{At: at, Message: msg}) }
+func (p *parser) unexpected(t token.Token, message string) {
+	panic(&token.Diagnostic{At: t.At, Range: t.Span(), Code: token.Unexpected, Message: message})
+}
+func (p *parser) need(k token.Kind) token.Token {
+	if !p.at(k) {
+		p.unexpected(p.cur(), fmt.Sprintf("expected %s, found %s", k, p.cur().Kind))
+	}
+	return p.read()
+}
+func (p *parser) nl() {
+	for p.eat(token.NL) {
+	}
+}
+func (p *parser) sep() {
+	for p.eat(token.NL) || p.eat(";") {
+	}
+}
+func (p *parser) end() {
+	if p.at(token.EOF) || p.at("}") {
+		return
+	}
+	if !p.at(token.NL) && !p.at(";") {
+		p.unexpected(p.cur(), "expected a newline or semicolon")
+	}
+	p.sep()
+}
+func (p *parser) enter() func() {
+	p.depth++
+	if p.depth > 256 {
+		p.fail(p.cur().At, "syntax nesting limit exceeded")
+	}
+	return func() { p.depth-- }
+}
+func (p *parser) program() *ast.Program {
+	p.sep()
+	p.need("pkg")
+	out := &ast.Program{Package: p.need(token.Identifier)}
+	p.end()
+	for p.eat("import") {
+		if p.eat("(") {
+			p.sep()
+			for !p.eat(")") {
+				out.Imports = append(out.Imports, p.importSpec())
+				if p.eat(",") {
+					p.sep()
+					continue
+				}
+				if !p.at(")") {
+					p.end()
+				}
+			}
+		} else {
+			out.Imports = append(out.Imports, p.importSpec())
 		}
-		return p.parseExpressionStatement()
-	default:
-		return p.parseExpressionStatement()
+		p.end()
+	}
+	for !p.at(token.EOF) {
+		p.need("fun")
+		f := ast.Function{Name: p.need(token.Identifier)}
+		p.need("(")
+		p.nl()
+		if !p.eat(")") {
+			for {
+				f.Params = append(f.Params, p.need(token.Identifier))
+				if p.eat(":") {
+					p.nl()
+					f.Contracts = append(f.Contracts, ast.ParameterContract{
+						Index: len(f.Params) - 1,
+						Type:  p.need(token.Identifier),
+					})
+				}
+				p.nl()
+				if p.eat(")") {
+					break
+				}
+				p.need(",")
+				p.nl()
+				if p.eat(")") {
+					break
+				}
+			}
+		}
+		p.nl()
+		f.Body = p.block()
+		out.Functions = append(out.Functions, f)
+		p.end()
+	}
+	return out
+}
+func (p *parser) importSpec() ast.Import {
+	if p.at(token.String) {
+		t := p.read()
+		parts := strings.Split(t.Text, "/")
+		a := token.Token{Kind: token.Identifier, Text: parts[len(parts)-1], At: t.At}
+		if p.eat("as") {
+			a = p.need(token.Identifier)
+		}
+		return ast.Import{Path: t.Text, Alias: a}
+	}
+	a := p.need(token.Identifier)
+	path := a.Text
+	for p.eat("/") {
+		p.markLast(ImportSlash)
+		a = p.need(token.Identifier)
+		path += "/" + a.Text
+	}
+	if p.eat("as") {
+		a = p.need(token.Identifier)
+	}
+	return ast.Import{Path: path, Alias: a}
+}
+func (p *parser) markLast(role LayoutRole) {
+	if p.layout != nil {
+		p.layout[p.ts[p.i-1].At.Point()] = role
 	}
 }
 
-func (p *Parser) parseLetStatement() *ast.LetStatement {
-	stmt := &ast.LetStatement{Token: p.peekTok}
-	name := &ast.Identifier{Token: p.curTok, Value: p.curTok.Literal}
-	stmt.Name = name
-
-	// consume identifier
-	p.nextToken()
-
-	// consume '='
-	p.nextToken()
-
-	stmt.Value = p.parseExpression()
-
-	return stmt
-}
-
-func (p *Parser) parseExpressionStatement() *ast.ExpressionStatement {
-	stmt := &ast.ExpressionStatement{Token: p.curTok}
-	stmt.Expression = p.parseExpression()
-	return stmt
-}
-
-func (p *Parser) parseExpression() ast.Expression {
-	switch p.curTok.Type {
-	case token.Ident:
-		return &ast.Identifier{Token: p.curTok, Value: p.curTok.Literal}
-	case token.Int, token.Float, token.String:
-		return &ast.Identifier{Token: p.curTok, Value: p.curTok.Literal}
-	default:
-		return &ast.Identifier{Token: p.curTok, Value: p.curTok.Literal}
+func (p *parser) block() []ast.Stmt {
+	defer p.enter()()
+	p.need("{")
+	p.markLast(BlockBrace)
+	p.sep()
+	var out []ast.Stmt
+	for !p.eat("}") {
+		if p.at(token.EOF) {
+			p.need("}")
+		}
+		out = append(out, p.statement())
+		p.end()
 	}
+	p.markLast(BlockBrace)
+	return out
+}
+func (p *parser) statement() ast.Stmt {
+	t := p.cur()
+	switch t.Kind {
+	case "ret":
+		p.read()
+		s := ast.Stmt{Kind: "ret", At: t.At}
+		if !p.at("}") && !p.at(";") && !p.at(token.NL) && !p.at(token.EOF) {
+			s.Value = p.expr(1)
+		}
+		return s
+	case "if":
+		p.read()
+		return p.conditional(t.At)
+	case "match":
+		p.read()
+		return p.resultMatch(t.At)
+	case "break", "continue":
+		p.read()
+		if p.loopDepth == 0 {
+			p.fail(t.At, string(t.Kind)+" must be inside a loop")
+		}
+		return ast.Stmt{Kind: string(t.Kind), At: t.At}
+	case "for":
+		p.read()
+		p.nl()
+		s := ast.Stmt{Kind: "forCondition", At: t.At}
+		if p.at(token.Identifier) && (p.peek(":=") || p.peek(",")) {
+			s.Kind = "for"
+			s.Names = []token.Token{p.read()}
+			if p.eat(",") {
+				s.Names = append(s.Names, p.need(token.Identifier))
+			}
+			p.need(":=")
+			p.nl()
+		}
+		s.Value = p.expr(1)
+		p.nl()
+		if s.Kind == "forCondition" {
+			p.checkConditionColon()
+		}
+		s.Body = p.loopBody()
+		return s
+	case "let":
+		p.read()
+		name := p.need(token.Identifier)
+		p.need("=")
+		p.nl()
+		return ast.Stmt{Kind: "let", At: t.At, Names: []token.Token{name}, Value: p.expr(1)}
+	case token.Identifier:
+		if p.peek("=") {
+			p.read()
+			p.read()
+			p.nl()
+			return ast.Stmt{Kind: "assign", At: t.At, Names: []token.Token{t}, Value: p.expr(1)}
+		}
+	}
+	left := p.expr(1)
+	if p.at("=") {
+		op := p.read()
+		if left.Kind != "index" {
+			p.fail(op.At, "assignment target must be a name or indexed dictionary")
+		}
+		p.nl()
+		return ast.Stmt{Kind: "indexAssign", At: op.At, Target: left, Value: p.expr(1)}
+	}
+	return ast.Stmt{Kind: "expr", At: t.At, Value: left}
+}
+func (p *parser) resultMatch(at token.Pos) ast.Stmt {
+	defer p.enter()()
+	p.nl()
+	s := ast.Stmt{Kind: "match", At: at, Value: p.expr(1), Match: &ast.ResultMatch{}}
+	p.nl()
+	p.need("{")
+	p.markLast(BlockBrace)
+	p.sep()
+	for !p.eat("}") {
+		label := p.need(token.Identifier)
+		var arm *ast.MatchArm
+		switch label.Text {
+		case "ok":
+			arm = &s.Match.Success
+		case "err":
+			arm = &s.Match.Failure
+		default:
+			p.fail(label.At, "result match arms must be ok(value) or err(code, message)")
+		}
+		if len(arm.Names) != 0 {
+			p.fail(label.At, "duplicate "+label.Text+" arm in result match")
+		}
+		p.need("(")
+		p.nl()
+		arm.Names = []token.Token{p.need(token.Identifier)}
+		p.nl()
+		if label.Text == "err" {
+			p.need(",")
+			p.nl()
+			arm.Names = append(arm.Names, p.need(token.Identifier))
+			p.nl()
+		}
+		p.need(")")
+		p.nl()
+		arm.Body = p.block()
+		p.sep()
+	}
+	p.markLast(BlockBrace)
+	if len(s.Match.Success.Names) == 0 || len(s.Match.Failure.Names) == 0 {
+		p.fail(at, "result match requires both ok(value) and err(code, message) arms")
+	}
+	return s
+}
+
+func (p *parser) loopBody() []ast.Stmt {
+	p.loopDepth++
+	defer func() { p.loopDepth-- }()
+	return p.block()
+}
+
+func (p *parser) conditional(at token.Pos) ast.Stmt {
+	defer p.enter()()
+	s := ast.Stmt{Kind: "if", At: at, Value: p.expr(1)}
+	p.nl()
+	p.checkConditionColon()
+	s.Body = p.block()
+	mark := p.i
+	p.nl()
+	if p.eat("elseif") {
+		s.Else = []ast.Stmt{p.conditional(p.ts[p.i-1].At)}
+	} else if p.eat("else") {
+		p.nl()
+		s.Else = p.block()
+	} else {
+		p.i = mark
+	}
+	return s
+}
+
+// A bare colon cannot continue a predicate. When operands follow, list
+// the comparison operators without guessing which ordering was intended.
+func (p *parser) checkConditionColon() {
+	if !p.at(":") {
+		return
+	}
+	t := p.cur()
+	hint := "Use a comparison operator between values: <, >, <=, >=, ==, or !=."
+	if p.peek(token.NL) || p.peek(token.EOF) || p.peek("{") {
+		hint = "Use '{' to open the block after the condition."
+	}
+	panic(&token.Diagnostic{At: t.At, Range: t.Span(), Code: token.Unexpected,
+		Message: "unexpected ':' in condition", Hint: hint})
+}
+
+var precedence = map[token.Kind]int{"||": 1, "&&": 2, "==": 3, "!=": 3, "<": 4, "<=": 4, ">": 4, ">=": 4, "..": 5, "+": 6, "-": 6, "*": 7, "/": 7, "%": 7}
+
+func (p *parser) expr(min int) *ast.Expr {
+	defer p.enter()()
+	t := p.read()
+	x := &ast.Expr{Kind: string(t.Kind), At: t.At, Text: t.Text}
+	switch t.Kind {
+	case token.Identifier, token.Integer, token.Float, token.String, "true", "false", "null":
+	case "(":
+		p.nl()
+		x = p.expr(1)
+		p.nl()
+		p.need(")")
+	case "!", "-", "+":
+		p.markLast(UnaryOperator)
+		p.nl()
+		x.Kind = "unary"
+		x.Args = []*ast.Expr{p.expr(8)}
+	case "[":
+		x.Kind = "list"
+		x.Args = p.items("]")
+	case "{":
+		p.nl()
+		if p.eat("}") {
+			x.Kind = "dict"
+			break
+		}
+		first := p.expr(1)
+		p.nl()
+		if p.eat(":") {
+			x.Kind = "dict"
+			p.nl()
+			x.Args = []*ast.Expr{first, p.expr(1)}
+			p.nl()
+			for !p.eat("}") {
+				p.need(",")
+				p.nl()
+				if p.eat("}") {
+					break
+				}
+				key := p.expr(1)
+				p.nl()
+				p.need(":")
+				p.nl()
+				x.Args = append(x.Args, key, p.expr(1))
+				p.nl()
+			}
+		} else {
+			x.Kind = "set"
+			x.Args = []*ast.Expr{first}
+			for !p.eat("}") {
+				p.need(",")
+				p.nl()
+				if p.eat("}") {
+					break
+				}
+				x.Args = append(x.Args, p.expr(1))
+				p.nl()
+			}
+		}
+	default:
+		p.unexpected(t, "expected an expression, found "+string(t.Kind))
+	}
+	for {
+		x.Range = token.Between(t.At, p.ts[p.i-1].End)
+		op := p.cur()
+		switch op.Kind {
+		case "(":
+			p.read()
+			x = &ast.Expr{Kind: "call", At: op.At, Args: append([]*ast.Expr{x}, p.items(")")...)}
+			continue
+		case "[":
+			p.read()
+			p.nl()
+			index := p.expr(1)
+			p.nl()
+			p.need("]")
+			x = &ast.Expr{Kind: "index", At: op.At, Args: []*ast.Expr{x, index}}
+			continue
+		case ".":
+			p.read()
+			name := p.need(token.Identifier)
+			x = &ast.Expr{Kind: "member", At: name.At, Text: name.Text, Args: []*ast.Expr{x}}
+			continue
+		}
+		n := precedence[op.Kind]
+		if n < min {
+			return x
+		}
+		p.read()
+		p.nl()
+		right := p.expr(n + 1)
+		if op.Kind == ".." {
+			if x.Kind == "range" {
+				if len(x.Args) == 3 {
+					p.fail(op.At, "range accepts only start, end, and one step")
+				}
+				x.Args = append(x.Args, right)
+			} else {
+				x = &ast.Expr{Kind: "range", At: op.At, Args: []*ast.Expr{x, right}}
+			}
+		} else {
+			x = &ast.Expr{Kind: "binary", At: op.At, Text: op.Text, Args: []*ast.Expr{x, right}}
+		}
+	}
+}
+func (p *parser) items(end token.Kind) []*ast.Expr {
+	after := p.ts[p.i-1].End
+	p.nl()
+	var out []*ast.Expr
+	if p.eat(end) {
+		return out
+	}
+	for {
+		p.checkMissingCallClose(end, after)
+		out = append(out, p.expr(1))
+		after = p.ts[p.i-1].End
+		p.nl()
+		if p.eat(end) {
+			return out
+		}
+		p.checkMissingCallClose(end, after)
+		after = p.need(",").End
+		p.nl()
+		if p.eat(end) {
+			return out
+		}
+	}
+}
+
+// At a block or statement boundary the comma is not the omission. Put
+// the insertion point on the last line of the call, not on the next token.
+func (p *parser) checkMissingCallClose(end token.Kind, after token.Point) {
+	if end != ")" {
+		return
+	}
+	t := p.cur()
+	var boundary string
+	switch t.Kind {
+	case "}", ";":
+		boundary = fmt.Sprintf("%q", t.Kind)
+	case token.EOF:
+		boundary = string(token.EOF)
+	default:
+		return
+	}
+	t.At.Line, t.At.Column = int(after.Line), int(after.Column)
+	t.End = after
+	p.unexpected(t, "expected ')' before "+boundary)
 }

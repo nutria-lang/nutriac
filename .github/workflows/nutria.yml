@@ -1,0 +1,90 @@
+name: Nutria conformance
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    strategy:
+      matrix:
+        go: ['1.21.13', '1.26.2']
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ matrix.go }}
+          cache: false
+      - run: go vet ./...
+      - run: go test ./...
+      - name: Verify the CLI from outside the repository
+        shell: bash
+        run: |
+          go build -o "$RUNNER_TEMP/nutria" ./cmd/nutria
+          cd "$RUNNER_TEMP"
+          result=$("$RUNNER_TEMP/nutria" "$GITHUB_WORKSPACE/examples/sales_report/main.nutria")
+          test "$result" = '{"orders":3,"total_cents":1999}'
+          cp -R "$GITHUB_WORKSPACE/examples/sales_report" sales-report
+          result=$("$RUNNER_TEMP/nutria" sales-report/main.nutria january.json)
+          test "$result" = '{"orders":2,"total_cents":4600}'
+          printf '{' > sales-report/settings.json
+          status=0
+          "$RUNNER_TEMP/nutria" --diagnostic-format=json sales-report/main.nutria january.json >failed-stdout.json 2>report.err || status=$?
+          test "$status" -eq 1
+          test ! -s failed-stdout.json
+          grep -F '"code":"N4001"' report.err
+          mkdir -p bad-source
+          printf 'pkg main\nfun Main( {\n' > bad-source/main.nutria
+          if "$RUNNER_TEMP/nutria" bad-source/main.nutria >output.txt 2>diagnostic.txt; then
+            echo "Expected malformed syntax to exit nonzero"
+            exit 1
+          fi
+          test ! -s output.txt
+          grep -F ':2:11: error[N1001]: expected identifier' diagnostic.txt
+      - name: Verify the documented report save command
+        shell: bash
+        run: |
+          # Run the exact quickstart snippet against a disposable report bundle.
+          cd "$RUNNER_TEMP"
+          mkdir -p examples
+          cp -R "$GITHUB_WORKSPACE/examples/sales_report" examples/
+          awk '
+            /^## Save a report without overwriting on failure$/ { section = 1 }
+            section && /^```sh$/ { code = 1; next }
+            code && /^```$/ { exit }
+            code { print }
+          ' examples/sales_report/README.md > save-report.sh
+          test -s save-report.sh
+
+          printf '{' > examples/sales_report/settings.json
+          if sh save-report.sh 2>save-report.err; then
+            echo "Expected invalid settings to fail"
+            exit 1
+          fi
+          test ! -e report.json
+          grep -F '"code":"N4001"' save-report.err
+
+          printf '{"orders":2,"total_cents":4600}\n' > expected.json
+          rm examples/sales_report/settings.json
+          sh save-report.sh
+          cmp expected.json report.json
+
+          printf '{}' > examples/sales_report/settings.json
+          if sh save-report.sh 2>save-report.err; then
+            echo "Expected missing adjustment_cents to fail"
+            exit 1
+          fi
+          cmp expected.json report.json
+          test -s save-report.err
+
+          printf '{"adjustment_cents":-100}' > examples/sales_report/settings.json
+          printf '{"orders":2,"total_cents":4500}\n' > expected.json
+          sh save-report.sh
+          cmp expected.json report.json
+          test -z "$(find . -maxdepth 1 -name 'report.json.*' -print)"
+      - name: Verify REPL behavior in a pseudo-terminal
+        run: python3 scripts/test-repl-terminal.py "$RUNNER_TEMP/nutria"

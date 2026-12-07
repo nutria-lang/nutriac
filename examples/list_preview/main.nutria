@@ -1,0 +1,34 @@
+pkg main
+
+import (
+    collections/dict
+    collections/list
+    enc/json
+)
+
+fun Main() {
+    let words = ["tea", "coffee", "tea", "café", "coffee", "tea", "café", "water"]
+    let counts = {}
+    for word := words {
+        counts[word] = dict.Get(counts, word, 0) + 1
+    }
+
+    let rows = []
+    for term, count := counts {
+        list.Append(rows, {"word": term, "count": count})
+    }
+
+    let ranked = list.Sorted(rows, ComesBefore)
+    let stop = Len(ranked)
+    if stop > 3 { stop = 3 }
+    let preview = list.Slice(ranked, 0, stop)
+    list.Append(preview, {"omitted": Len(ranked) - stop})
+    Println(json.Dumps({"rows": Len(rows), "preview": preview}))
+}
+
+fun ComesBefore(a, b) {
+    if a["count"] != b["count"] {
+        ret a["count"] > b["count"]
+    }
+    ret a["word"] < b["word"]
+}

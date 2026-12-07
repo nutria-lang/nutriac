@@ -1,161 +1,204 @@
 package lexer
 
 import (
+	"strconv"
+	"strings"
+	"unicode"
+	"unicode/utf8"
+
 	"github.com/nutria-lang/nutriac/token"
 )
 
-type Lexer struct {
-	input        string
-	position     int  // current position in input (points to current char)
-	readPosition int  // current reading position in input (after current char)
-	ch           byte // current char under examination
+type scanner struct {
+	runes []rune
+	i     int
+	pos   token.Pos
+	out   []token.Token
 }
 
-func New(input string) *Lexer {
-	l := &Lexer{input: input}
-	l.readChar()
-	return l
+var keywords = map[string]bool{
+	"pkg": true, "fun": true, "import": true, "as": true, "ret": true, "if": true, "elseif": true, "break": true, "continue": true, "let": true, "match": true,
+	"else": true, "for": true, "true": true, "false": true, "null": true, "pub": true,
+	"class": true, "assert": true,
 }
 
-func (l *Lexer) readChar() {
-	if l.readPosition >= len(l.input) {
-		l.ch = 0
-	} else {
-		l.ch = l.input[l.readPosition]
+func newScanner(file, src string) (scanner, error) {
+	at := token.Pos{File: file, Line: 1, Column: 1}
+	if !utf8.ValidString(src) {
+		return scanner{}, &token.Diagnostic{At: at, Message: "source must be valid UTF-8"}
 	}
-	l.position = l.readPosition
-	l.readPosition++
+	src = strings.ReplaceAll(strings.ReplaceAll(src, "\r\n", "\n"), "\r", "\n")
+	return scanner{runes: []rune(strings.TrimPrefix(src, "\ufeff")), pos: at}, nil
 }
 
-func (l *Lexer) NextToken() token.Token {
-	var tok token.Token
-
-	l.skipWhitespace()
-
-	switch l.ch {
-	case '=':
-		if l.peekChar() == '=' {
-			ch := l.ch
-			l.readChar()
-			tok = token.Token{Type: token.Equal, Literal: string(ch) + string(l.ch)}
-		} else {
-			tok = newToken(token.Assign, l.ch)
-		}
-	case '+':
-		tok = newToken(token.Plus, l.ch)
-	case '-':
-		tok = newToken(token.Minus, l.ch)
-	case '!':
-		if l.peekChar() == '=' {
-			ch := l.ch
-			l.readChar()
-			tok = token.Token{Type: token.NotEqual, Literal: string(ch) + string(l.ch)}
-		} else {
-			tok = newToken(token.Bang, l.ch)
-		}
-	case '/':
-		tok = newToken(token.Slash, l.ch)
-	case '*':
-		tok = newToken(token.Asterisk, l.ch)
-	case '<':
-		tok = newToken(token.LT, l.ch)
-	case '>':
-		tok = newToken(token.GT, l.ch)
-	case ';':
-		tok = newToken(token.Semicolon, l.ch)
-	case ':':
-		tok = newToken(token.Colon, l.ch)
-	case ',':
-		tok = newToken(token.Comma, l.ch)
-	case '{':
-		tok = newToken(token.LBrace, l.ch)
-	case '}':
-		tok = newToken(token.RBrace, l.ch)
-	case '(':
-		tok = newToken(token.LParen, l.ch)
-	case ')':
-		tok = newToken(token.RParen, l.ch)
-	case 0:
-		tok.Literal = ""
-		tok.Type = token.EOF
-	case '"':
-		tok.Type = token.String
-		tok.Literal = l.readString()
-		return tok
-	default:
-		if isLetter(l.ch) {
-			literal := l.readIdentifier()
-			tok.Type = token.LookupIdent(literal)
-			tok.Literal = literal
-			return tok
-		} else if isDigit(l.ch) {
-			tok.Type, tok.Literal = l.readNumber()
-			return tok
-		} else {
-			tok = newToken(token.Illegal, l.ch)
+func Scan(file, src string) ([]token.Token, error) {
+	s, err := newScanner(file, src)
+	if err != nil {
+		return nil, err
+	}
+	for s.i < len(s.runes) {
+		if err := s.next(); err != nil {
+			return nil, err
 		}
 	}
-
-	l.readChar()
-	return tok
+	s.emit(token.EOF, "", s.pos)
+	return s.out, nil
 }
 
-func (l *Lexer) skipWhitespace() {
-	for l.ch == ' ' || l.ch == '\t' || l.ch == '\n' || l.ch == '\r' {
-		l.readChar()
-	}
+// Comment is trivia for tooling only; the parser never receives it.
+const Comment token.Kind = "comment"
+
+// Lexeme is the source spelling of one token or comment, with normalized
+// line endings. Unlike Token.Text, Raw does not decode string escapes.
+type Lexeme struct {
+	Kind token.Kind
+	Raw  string
+	At   token.Point
 }
 
-func (l *Lexer) readIdentifier() string {
-	position := l.position
-	for isLetter(l.ch) || isDigit(l.ch) || l.ch == '_' {
-		l.readChar()
+// ScanLayout retains comments and original token spelling for the formatter.
+// It uses the same scanner as execution, but does not change its token stream.
+func ScanLayout(file, src string) ([]token.Token, []Lexeme, error) {
+	s, err := newScanner(file, src)
+	if err != nil {
+		return nil, nil, err
 	}
-	return l.input[position:l.position]
-}
-
-func (l *Lexer) readNumber() (token.TokenType, string) {
-	position := l.position
-	tokenType := token.Int
-	for isDigit(l.ch) {
-		l.readChar()
-	}
-	if l.ch == '.' {
-		tokenType = token.Float
-		l.readChar()
-		for isDigit(l.ch) {
-			l.readChar()
+	var pieces []Lexeme
+	for s.i < len(s.runes) {
+		i, at, before := s.i, s.pos.Point(), len(s.out)
+		comment := s.peek(0) == '/' && (s.peek(1) == '/' || s.peek(1) == '*')
+		if err := s.next(); err != nil {
+			return nil, nil, err
 		}
+		var kind token.Kind
+		switch {
+		case comment:
+			kind = Comment
+		case len(s.out) > before:
+			kind = s.out[before].Kind
+		default:
+			continue // horizontal whitespace
+		}
+		pieces = append(pieces, Lexeme{kind, string(s.runes[i:s.i]), at})
 	}
-	return tokenType, l.input[position:l.position]
+	s.emit(token.EOF, "", s.pos)
+	return s.out, pieces, nil
 }
 
-func (l *Lexer) readString() string {
-	l.readChar()
-	position := l.position
-	for l.ch != '"' && l.ch != 0 {
-		l.readChar()
-	}
-	str := l.input[position:l.position]
-	l.readChar()
-	return str
-}
-
-func (l *Lexer) peekChar() byte {
-	if l.readPosition >= len(l.input) {
+func (s *scanner) peek(offset int) rune {
+	if s.i+offset >= len(s.runes) {
 		return 0
 	}
-	return l.input[l.readPosition]
+	return s.runes[s.i+offset]
 }
-
-func newToken(tokenType token.TokenType, ch byte) token.Token {
-	return token.Token{Type: tokenType, Literal: string(ch)}
+func (s *scanner) take() rune {
+	r := s.runes[s.i]
+	s.i++
+	if r == '\n' {
+		s.pos.Line++
+		s.pos.Column = 1
+	} else {
+		s.pos.Column++
+	}
+	return r
 }
-
-func isLetter(ch byte) bool {
-	return 'a' <= ch && ch <= 'z' || 'A' <= ch && ch <= 'Z'
+func (s *scanner) emit(k token.Kind, v string, at token.Pos) {
+	s.out = append(s.out, token.Token{Kind: k, Text: v, At: at, End: s.pos.Point()})
 }
-
-func isDigit(ch byte) bool {
-	return '0' <= ch && ch <= '9'
+func digit(r rune) bool { return r >= '0' && r <= '9' }
+func ident(r rune) bool { return r == '_' || unicode.IsLetter(r) }
+func (s *scanner) next() error {
+	p, i := s.pos, s.i
+	r := s.take()
+	switch {
+	case r == '\n':
+		s.emit(token.NL, "\n", p)
+	case r == ' ' || r == '\t':
+		return nil
+	case r == '/' && s.peek(0) == '/':
+		for s.i < len(s.runes) && s.peek(0) != '\n' {
+			s.take()
+		}
+	case r == '/' && s.peek(0) == '*':
+		s.take()
+		for s.i < len(s.runes) {
+			if s.peek(0) == '*' && s.peek(1) == '/' {
+				s.take()
+				s.take()
+				return nil
+			}
+			line := s.pos
+			if s.take() == '\n' {
+				s.emit(token.NL, "\n", line)
+			}
+		}
+		return &token.Diagnostic{At: p, Message: "unterminated block comment"}
+	case ident(r):
+		for ident(s.peek(0)) || unicode.IsDigit(s.peek(0)) {
+			s.take()
+		}
+		word := string(s.runes[i:s.i])
+		k := token.Identifier
+		if keywords[word] {
+			k = token.Kind(word)
+		}
+		s.emit(k, word, p)
+	case digit(r):
+		k := token.Integer
+		for digit(s.peek(0)) {
+			s.take()
+		}
+		if s.peek(0) == '.' && digit(s.peek(1)) {
+			k = token.Float
+			s.take()
+			for digit(s.peek(0)) {
+				s.take()
+			}
+		}
+		if s.peek(0) == 'e' || s.peek(0) == 'E' {
+			k = token.Float
+			s.take()
+			if s.peek(0) == '+' || s.peek(0) == '-' {
+				s.take()
+			}
+			if !digit(s.peek(0)) {
+				return &token.Diagnostic{At: p, Message: "expected digits after exponent"}
+			}
+			for digit(s.peek(0)) {
+				s.take()
+			}
+		}
+		s.emit(k, string(s.runes[i:s.i]), p)
+	case r == '"':
+		for s.i < len(s.runes) && s.peek(0) != '\n' {
+			if s.take() == '"' {
+				value, err := strconv.Unquote(string(s.runes[i:s.i]))
+				if err != nil {
+					return &token.Diagnostic{At: p, Message: "invalid string escape"}
+				}
+				s.emit(token.String, value, p)
+				return nil
+			}
+			if s.runes[s.i-1] == '\\' {
+				if s.i == len(s.runes) || s.peek(0) == '\n' {
+					break
+				}
+				s.take()
+			}
+		}
+		return &token.Diagnostic{At: p, Message: "unterminated string"}
+	default:
+		switch pair := string([]rune{r, s.peek(0)}); pair {
+		case ":=", "..", "==", "!=", "<=", ">=", "&&", "||":
+			s.take()
+			s.emit(token.Kind(pair), pair, p)
+			return nil
+		}
+		if strings.ContainsRune("=+-!/%*<>,;:{}()[].", r) {
+			s.emit(token.Kind(r), string(r), p)
+			return nil
+		}
+		return &token.Diagnostic{At: p, Range: token.Between(p, s.pos.Point()), Code: token.Unexpected, Message: "unexpected character " + strconv.QuoteRune(r)}
+	}
+	return nil
 }

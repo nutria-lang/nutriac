@@ -1,0 +1,310 @@
+package compiler
+
+import (
+	"fmt"
+	"math"
+	"strconv"
+	"strings"
+
+	"github.com/nutria-lang/nutriac/ast"
+	"github.com/nutria-lang/nutriac/token"
+)
+
+type list struct {
+	items     []any
+	iterating int
+	sorting   int
+}
+
+// floatText preserves the Float marker even when shortest form is integral.
+func floatText(v float64) string {
+	s := strconv.FormatFloat(v, 'g', -1, 64)
+	if !math.IsNaN(v) && !math.IsInf(v, 0) && !strings.ContainsAny(s, ".eE") {
+		s += ".0"
+	}
+	return s
+}
+
+type interval struct{ start, end, step int64 }
+type ordered struct {
+	set       bool
+	keys      []any
+	items     map[any]any
+	iterating int
+}
+
+func newOrdered(set bool) *ordered { return &ordered{set: set, items: map[any]any{}} }
+func (o *ordered) put(key, value any) {
+	if _, ok := o.items[key]; !ok {
+		o.keys = append(o.keys, key)
+	}
+	o.items[key] = value
+}
+func typeName(v any) string {
+	switch x := v.(type) {
+	case nil:
+		return "null"
+	case bool:
+		return "boolean"
+	case int64:
+		return "integer"
+	case float64:
+		return "float"
+	case string:
+		return "string"
+	case *list:
+		return "list"
+	case *ordered:
+		if x.set {
+			return "set"
+		}
+		return "dictionary"
+	case interval:
+		return "range"
+	case textLines:
+		return "text line stream"
+	case inputResult:
+		return "result"
+	case *module:
+		return "package"
+	case *function, builtin:
+		return "function"
+	default:
+		return "unknown value"
+	}
+}
+func (m *machine) boolean(at token.Pos, v any) bool {
+	b, ok := v.(bool)
+	if !ok {
+		m.fail(at, "expected boolean, got %s", typeName(v))
+	}
+	return b
+}
+func (m *machine) key(at token.Pos, v any) any {
+	switch v.(type) {
+	case string, int64, bool:
+		return v
+	}
+	m.fail(at, "dictionary keys and set elements must be strings, integers, or booleans")
+	return nil
+}
+func (m *machine) intLiteral(e *ast.Expr) int64 {
+	n, err := strconv.ParseInt(e.Text, 10, 64)
+	if err != nil {
+		m.fail(e.At, "integer literal is out of range")
+	}
+	return n
+}
+func (m *machine) floatLiteral(e *ast.Expr) float64 {
+	n, err := strconv.ParseFloat(e.Text, 64)
+	if err != nil || math.IsInf(n, 0) || math.IsNaN(n) {
+		m.fail(e.At, "float literal is out of range")
+	}
+	return n
+}
+func addInt(a, b int64) (int64, bool) {
+	if b > 0 && a > math.MaxInt64-b || b < 0 && a < math.MinInt64-b {
+		return 0, false
+	}
+	return a + b, true
+}
+func (m *machine) unary(f *frame, e *ast.Expr) any {
+	if e.Text == "-" && e.Args[0].Kind == "integer" && e.Args[0].Text == "9223372036854775808" {
+		return int64(math.MinInt64)
+	}
+	v := m.eval(f, e.Args[0])
+	if e.Text == "!" {
+		return !m.boolean(e.At, v)
+	}
+	switch x := v.(type) {
+	case int64:
+		if e.Text == "+" {
+			return x
+		}
+		if x == math.MinInt64 {
+			m.fail(e.At, "integer overflow")
+		}
+		return -x
+	case float64:
+		if e.Text == "+" {
+			return x
+		}
+		return -x
+	}
+	m.fail(e.At, "%s requires a number, got %s", e.Text, typeName(v))
+	return nil
+}
+func (m *machine) binary(at token.Pos, op string, a, b any) any {
+	if op == "==" || op == "!=" {
+		eq := false
+		if typeName(a) == typeName(b) {
+			switch a.(type) {
+			case nil, bool, int64, float64, string:
+				eq = a == b
+			default:
+				m.fail(at, "%s values are not comparable", typeName(a))
+			}
+		}
+		if op == "!=" {
+			return !eq
+		}
+		return eq
+	}
+	if op == "<" || op == "<=" || op == ">" || op == ">=" {
+		var relation int
+		compare := func(less, more bool) int {
+			if less {
+				return -1
+			}
+			if more {
+				return 1
+			}
+			return 0
+		}
+		ok := false
+		switch x := a.(type) {
+		case int64:
+			if y, is := b.(int64); is {
+				ok = true
+				relation = compare(x < y, x > y)
+			}
+		case float64:
+			if y, is := b.(float64); is {
+				ok = true
+				relation = compare(x < y, x > y)
+			}
+		case string:
+			if y, is := b.(string); is {
+				ok = true
+				relation = strings.Compare(x, y)
+			}
+		}
+		if !ok {
+			m.fail(at, "%s requires comparable operands of the same type", op)
+		}
+		switch op {
+		case "<":
+			return relation < 0
+		case "<=":
+			return relation <= 0
+		case ">":
+			return relation > 0
+		default:
+			return relation >= 0
+		}
+	}
+	switch x := a.(type) {
+	case int64:
+		if y, ok := b.(int64); ok {
+			switch op {
+			case "+":
+				if result, ok := addInt(x, y); ok {
+					return result
+				}
+				m.fail(at, "integer overflow")
+			case "-":
+				if y > 0 && x < math.MinInt64+y || y < 0 && x > math.MaxInt64+y {
+					m.fail(at, "integer overflow")
+				}
+				return x - y
+			case "*":
+				if x == 0 || y == 0 {
+					return int64(0)
+				}
+				if x == math.MinInt64 && y == -1 || y == math.MinInt64 && x == -1 {
+					m.fail(at, "integer overflow")
+				}
+				result := x * y
+				if result/y != x {
+					m.fail(at, "integer overflow")
+				}
+				return result
+			case "/", "%":
+				if y == 0 {
+					m.fail(at, "division by zero")
+				}
+				if op == "%" {
+					return x % y
+				}
+				if x == math.MinInt64 && y == -1 {
+					m.fail(at, "integer overflow")
+				}
+				return x / y
+			}
+		}
+	case float64:
+		if y, ok := b.(float64); ok {
+			var result float64
+			switch op {
+			case "+":
+				result = x + y
+			case "-":
+				result = x - y
+			case "*":
+				result = x * y
+			case "/":
+				if y == 0 {
+					m.fail(at, "division by zero")
+				}
+				result = x / y
+			default:
+				m.fail(at, "%s is not defined for floats", op)
+			}
+			if math.IsInf(result, 0) || math.IsNaN(result) {
+				m.fail(at, "float overflow")
+			}
+			return result
+		}
+	case string:
+		if y, ok := b.(string); ok && op == "+" {
+			if len(x)+len(y) > sourceLimit {
+				m.fail(at, "string size limit exceeded")
+			}
+			return x + y
+		}
+	}
+	m.fail(at, "%s is not defined for %s and %s", op, typeName(a), typeName(b))
+	return nil
+}
+func (m *machine) index(at token.Pos, keyExpr *ast.Expr, container, key any) any {
+	switch v := container.(type) {
+	case *list:
+		i, ok := key.(int64)
+		if !ok {
+			m.fail(at, "list index must be an integer")
+		}
+		if i < 0 || i >= int64(len(v.items)) {
+			panic(&token.Diagnostic{At: at, Range: keyExpr.Range, Code: token.IndexBounds,
+				Message: fmt.Sprintf("list index %d out of bounds (length %d)", i, len(v.items))})
+		}
+		return v.items[i]
+	case string:
+		i, ok := key.(int64)
+		if !ok {
+			m.fail(at, "string index must be an integer")
+		}
+		if i < 0 {
+			panic(&token.Diagnostic{At: at, Range: keyExpr.Range, Code: token.IndexBounds,
+				Message: fmt.Sprintf("string index %d out of bounds", i)})
+		}
+		for _, r := range v {
+			if i == 0 {
+				return string(r)
+			}
+			i--
+		}
+		panic(&token.Diagnostic{At: at, Range: keyExpr.Range, Code: token.IndexBounds, Message: "string index out of bounds"})
+	case *ordered:
+		if v.set {
+			m.fail(at, "sets cannot be indexed")
+		}
+		result, ok := v.items[m.key(at, key)]
+		if !ok {
+			m.fail(at, "missing dictionary key")
+		}
+		return result
+	default:
+		m.fail(at, "cannot index %s", typeName(container))
+	}
+	return nil
+}

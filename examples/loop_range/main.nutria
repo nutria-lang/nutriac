@@ -1,0 +1,11 @@
+pkg main
+
+fun Main() {
+    for i := 1..10 {
+        if i < 10 {
+            Print(i, " ")
+        } else {
+            Println(i)
+        }
+    }
+}

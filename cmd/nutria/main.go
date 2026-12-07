@@ -3,28 +3,79 @@ package main
 import (
 	"flag"
 	"fmt"
-	"log"
+	"io"
 	"os"
 
 	"github.com/nutria-lang/nutriac/compiler"
+	"github.com/nutria-lang/nutriac/internal/lsp"
 )
 
 func main() {
-	flag.Parse()
-	if flag.NArg() == 0 {
-		log.Fatalf("usage: nutria <file.nu>")
+	if len(os.Args) == 2 && os.Args[1] == "--lsp" {
+		if err := lsp.Serve(os.Stdin, os.Stdout); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
 	}
+	os.Exit(runCLIWithInput(os.Args[1:], os.Stdin, os.Stdout, os.Stderr))
+}
 
-	srcFile := flag.Arg(0)
-	data, err := os.ReadFile(srcFile)
-	if err != nil {
-		log.Fatalf("read %s: %v", srcFile, err)
+func runCLI(args []string, stdout, stderr io.Writer) int {
+	return runCLIWithInput(args, os.Stdin, stdout, stderr)
+}
+
+func runCLIWithInput(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
+	if len(args) > 0 && args[0] == "fmt" {
+		return runFormat(args[1:], stdout, stderr)
 	}
-
-	prog, err := compiler.Parse(srcFile, string(data))
-	if err != nil {
-		log.Fatalf("parse error: %v", err)
+	parser := flag.NewFlagSet("nutria", flag.ContinueOnError)
+	parser.SetOutput(io.Discard)
+	check := parser.Bool("check", false, "check source without running it")
+	repl := parser.Bool("repl", false, "start a one-line interactive session")
+	format := parser.String("diagnostic-format", "text", "text or json")
+	color := parser.String("color", "auto", "auto, always, or never")
+	usage := func(out io.Writer) {
+		fmt.Fprintln(out, "usage: nutria [--check] [--diagnostic-format=text|json] [--color=auto|always|never] <file.nutria> [arg ...]")
+		fmt.Fprintln(out, "       nutria fmt [--write] <file.nutria>")
+		fmt.Fprintln(out, "       nutria --repl  # interactive session")
+		fmt.Fprintln(out, "       nutria --lsp  # diagnostics server over stdio")
 	}
-
-	fmt.Printf("Parsed program: %+v\n", prog)
+	if err := parser.Parse(args); err != nil {
+		if err == flag.ErrHelp {
+			usage(stdout)
+			return 0
+		}
+		fmt.Fprintln(stderr, safeText(err.Error(), 240))
+		usage(stderr)
+		return 2
+	}
+	if (*repl && (parser.NArg() != 0 || *check)) || (!*repl && parser.NArg() == 0) ||
+		(*check && parser.NArg() != 1) ||
+		(*format != "text" && *format != "json") ||
+		(*color != "auto" && *color != "always" && *color != "never") {
+		usage(stderr)
+		return 2
+	}
+	if *repl {
+		return runREPL(stdin, stdout, stderr, *format, *color)
+	}
+	if *check {
+		diagnostics := compiler.Check(parser.Arg(0), nil).Diagnostics
+		for _, diagnostic := range diagnostics {
+			writeDiagnostic(stderr, diagnostic, *format, useColor(stderr, *color))
+		}
+		if len(diagnostics) != 0 {
+			return 1
+		}
+		return 0
+	}
+	err := compiler.RunWithOptions(parser.Arg(0), stdout, compiler.RunOptions{
+		Args: parser.Args()[1:], IncludeSource: *format == "text",
+	})
+	if err == nil {
+		return 0
+	}
+	writeDiagnostic(stderr, err, *format, useColor(stderr, *color))
+	return 1
 }

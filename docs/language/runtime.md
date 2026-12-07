@@ -1,0 +1,246 @@
+# Nutria v0.2: behavior on the v1 prototype branch
+
+Nutria is dynamically typed. These checks catch specific failures; they
+are not a substitute for a static type system or a sandbox for hostile code.
+
+## Source, packages, and names
+
+Source is UTF-8. The canonical extension is .nutria. Explicit .nu entry
+files select legacy mode, and only sibling files of that extension are
+loaded for that invocation. Files are read in lexical filename order.
+A package begins with pkg and a name matching [a-z][a-z0-9_]*.
+Each directory contains one package; an executable package is named main
+and has exactly one Main function with no parameters. Duplicate functions
+and parameters are errors. Top-level declarations are imports and functions;
+there is no global initialization or implicit execution on import.
+
+Imports come after the package line, before functions. Use import helper,
+import enc/json, import helper as H, a quoted path, or grouped imports in
+parentheses. Import aliases are file-scoped. Named local paths resolve
+below the entry file's directory, not against the caller's working directory.
+enc/json, collections/dict, collections/list, core/result, io/text, and os/cli are reserved
+built-in packages. Absolute paths, parent
+segments, imports escaping the program root, and cycles are rejected.
+Package-level functions whose names begin with an uppercase Unicode letter
+are exported. Lowercase functions are private. pub is reserved.
+
+`let name = expression` declares an initialized, reassignable local.
+The name is visible after its initializer, up to the end of its block.
+Ordinary `=` updates a visible local, parameter, or loop binding in the
+current function. It cannot introduce a name or rebind a package symbol.
+Branches have separate scopes; each loop iteration has a fresh scope.
+Neither a `let` nor a loop binding may hide a visible local (including
+a parameter or enclosing loop variable). Sibling blocks can reuse names.
+`_` discards an assignment, initializer, parameter, or loop binding and
+cannot be read. Unknown variable reads and writes are rejected before
+execution, including in unreachable code. Dynamic operations such as
+dictionary keys and qualified member access are still checked at runtime.
+
+## Command-line arguments and failure
+
+When running `nutria main.nutria [arg ...]`, Nutria passes all tokens after
+the source path to the program, unchanged by the interpreter. Flags for
+Nutria itself go before the source path. `Main()` still takes no parameters.
+With `import os/cli`, `cli.Args()` returns a fresh list of argument strings,
+excluding the binary name and script path. The list is empty if there were
+no arguments, including at a REPL prompt. Script arguments must be UTF-8
+and are limited to 1,024 strings and 64 KiB combined. Passing a path as an
+argument does not give the program any additional file permissions.
+
+`cli.Fail(message)` requires a string and stops the script with diagnostic
+`N4001` on stderr and exit status 1. In a REPL it reports an input error and
+returns to the prompt. It does not undo earlier effects or stdout writes.
+Ordinary `Print` and `Println` still write to stdout.
+
+## Statements and expressions
+
+A newline or semicolon separates statements. A closing brace or end of
+file can end a statement without one. Newlines may occur inside delimited
+argument/collection lists and after binary operators. The opening brace
+can be on the next line. Comments use // or /* ... */; block comments may
+contain newlines and are not nested. Strings use double quotes with Go-style
+escapes. Expression precedence, highest first: calls/selection/subscripts,
+unary ! + -, then multiplication/division/remainder, addition/subtraction,
+range, comparison, equality, &&, ||. The last two short-circuit and require
+booleans for operands they evaluate. Conditions always require booleans.
+Use if/elseif/else and ret with an optional value. In addition to
+`for item := items`, write `for condition` to test a boolean before each
+iteration. `continue` skips the rest of the body and advances the iterator
+or rechecks the condition. `break` ends the loop. Both only affect the
+innermost loop in the same function and are rejected during parsing outside
+a loop, including in unreachable code. They are reserved keywords.
+Use `for true` for an open-ended loop subject to the same execution budget.
+There are no labels, bare `for {}`, or three-part loops.
+
+A function without an
+explicit return returns null. Calling the wrong number of arguments fails.
+
+### Optional parameter contracts
+
+`fun gcd(a: Int, b: Int)` requires integer arguments at entry. Supported
+contract names are case-sensitive: `Int`, `Float`, `Bool`, `String`,
+`List`, `Dict`, and `Set`. Unannotated parameters remain dynamic. There is
+no implicit conversion: a `Float` or `String` does not satisfy `Int`.
+Collection contracts check only the container kind. Null satisfies none
+of these contracts. A discarded parameter may still carry a contract.
+
+Contracts are always enforced at runtime, including on indirect calls and
+callbacks. After the arguments are evaluated, a mismatch produces a fatal
+diagnostic at the call site before the body executes. An unknown contract
+name is diagnosed during package loading, even for an uncalled function.
+Assignments to a parameter inside the function remain dynamic; the contract
+does not constrain the local binding after entry. There are no return
+contracts, element types, unions, or static type inference.
+
+### Numbers and operators
+
+Numbers are checked signed 64-bit integers or finite binary64 floats.
+Integer division truncates toward zero. Overflow, divide by zero, and
+mixed-type arithmetic fail rather than silently wrapping or coercing.
+Numeric comparisons require operands of the same type; string ordering
+is lexical. Equality is defined for scalar values (different types
+compare unequal). Composite values do not have implicit deep equality.
+
+## Collections and iteration
+
+Lists are ordered; indices start at zero. Negative and out-of-bounds indices
+are errors. With `import collections/list`, `list.Append(xs, item)` adds
+one item in place and returns null. List bindings and arguments share the
+same object. Appending to the list currently being iterated is an error,
+including through an alias. `list.Slice(xs, start, end)` makes an
+independent, shallow copy using integer bounds
+`0 <= start <= end <= Len(xs)`. The end is excluded; equal bounds
+yield an empty list. Nested objects stay shared. Copying entries counts
+against the execution budget. Indexed writes still apply only to dictionaries.
+
+`list.Sorted(xs, ComesBefore)` returns a stable shallow copy. The named
+Nutria callback takes two values and must return a boolean: true only
+when the first value should precede the second. Equal items (neither
+comes before the other) keep their input order. The runtime checks the
+callback's arity and each returned value, but assumes a consistent ordering.
+Do not change the values being compared or depend on callback order or count.
+Appending to the input list during the sort, including through aliases, is
+an error. Other callback effects are not rolled back. Copying entries,
+comparisons, and callback execution count against the execution budget.
+
+Strings index by Unicode code point. Dictionaries iterate in
+insertion order. A missing key or duplicate literal key is an error.
+Sets keep first-insertion order and collapse duplicate members. Dictionary
+keys and set members are integers, strings, or booleans. The empty braces
+literal is an empty dictionary. Indexed assignment is supported only on
+dictionaries: `d[k] = v` evaluates the receiver, key, and value once, in
+that order, then updates the dictionary. A new key is appended; replacing a
+value does not move the key. Assignments and function calls share dictionary
+objects, not copies. During a loop over a dictionary, existing values may be
+updated but inserting a new key into the same dictionary is an error, even
+through an alias. A key/value loop reads the value when it visits each key.
+List iteration yields a value or index/value; dictionary iteration yields
+a key or key/value; set iteration yields a member.
+
+`import collections/dict` supplies `dict.Get(d, k, fallback)`. It returns
+the fallback only if the key is absent, not if its value is null, false, or
+zero. Like any ordinary call, its arguments are evaluated before the call.
+A missing indexed read remains an error.
+
+Ranges are inclusive when the step lands on the endpoint. For example,
+1..3 yields 1, 2, 3; 3..1 yields 3, 2, 1; and 1..6..2 yields 1, 3, 5.
+An explicit step must be nonzero and point toward the endpoint. Ranges
+are evaluated as integer sequences without allocating a whole list.
+
+## Data and diagnostics
+
+Print concatenates arguments without adding a newline; Println separates
+arguments with spaces and ends with a newline. Len takes a string, list,
+dictionary, or set. enc/json provides Load (relative file path), Loads
+(string), and Dumps (deterministic JSON with sorted object keys). JSON
+objects use string keys, reject duplicates, and preserve input member
+order for iteration. json.Load rejects paths resolving outside the entry
+directory; there are no command execution or network built-ins.
+JSON output rejects cyclic collections; sharing a nested object without
+a cycle remains valid.
+
+`json.Load` and `json.Loads` stop the run on failure. To recover from
+expected file input errors, use `json.TryLoad(path)` with
+`import core/result`. It returns a dedicated result, not a dictionary or
+a JSON value. `result.Ok(r)` checks success; `result.Value(r)` returns
+the decoded value, including null. On failure, `result.Code(r)` returns
+`not_found` for missing files, `io_error` for unreadable or non-regular
+files, or `invalid_json` for rejected JSON contents; `result.Error(r)`
+gives a readable message. Only the codes are stable. Reading the wrong
+side is a runtime error.
+
+Wrong arguments, unsafe paths (including unverifiable symbolic links),
+and file-size, JSON depth, or execution limits still stop the run.
+This is opt-in file input recovery, not general exception handling.
+
+The experimental result-only `match` statement evaluates its operand once
+and runs exactly one arm:
+
+```nutria
+match json.TryLoad(path) {
+  ok(value) { Println(value) }
+  err(code, message) { Println(path, code, message) }
+}
+```
+
+Exactly one `ok(value)` and one `err(code, message)` are required, in
+either order. An arm may be empty, and `_` discards a binding. Arm bindings
+are reassignable, scoped to that arm, and may not shadow visible locals.
+An `ok` arm also handles a successful null value. A non-result operand
+is a runtime error; fatal diagnostics from evaluating the operand propagate
+without entering either arm. Control flow inside an arm works as in an
+`if` block. `match` is a reserved keyword; `ok` and `err` are arm
+labels only in that context. There is no match expression or general
+pattern matching. The `result.*` helpers remain supported.
+
+With `import io/text`, `text.Load(path)` reads a regular UTF-8 file
+(relative to the program root, maximum 1 MiB) and returns a string.
+It uses the same path and symlink checks as JSON input, and stops on
+failure. `text.Words(s)` returns a case-preserving list of Unicode
+letter runs: combining marks can extend a run but cannot start one.
+Digits and punctuation split runs. `text.Lower(s)` applies simple
+Unicode lowercasing; it does not normalize or perform full case folding.
+Tokenization and lowercasing charge the existing execution budget.
+The text API does not implement locale-specific word segmentation.
+
+Use `text.Lines(path)` to read one line at a time without loading the
+whole file:
+
+```nutria
+let lineCount = 0
+for line := text.Lines("notes.txt") {
+  lineCount = lineCount + 1
+}
+Println(lineCount)
+```
+
+`text.Lines` creates a description, not an open file. Each `for` takes
+one binding and opens the file from the beginning, using the same path
+and regular-file rules as `text.Load`. The loop closes the file at EOF
+or on `break`, `ret`, or error. Blank lines and a final unterminated
+line are yielded; LF and CRLF endings are removed. Other bytes, including
+a lone CR, are preserved if the line is valid UTF-8.
+
+Each line may contain up to 64 KiB excluding its ending. Each traversal
+may consume up to 8 MiB including line endings. The limits apply to
+what the loop consumes, so an early `break` need not inspect the rest
+of the file. A read failure, invalid UTF-8, or exceeded limit stops the
+program; it never acts like EOF. Each iteration and its body use the
+existing execution budget. Streaming a file does not make every operation
+on that file fit within the budget.
+
+`text.WordCounts(text.Lines(path))` counts all words in one pass and
+returns a dictionary in first-seen order. It uses the same Unicode word
+rules as `text.Words`, with no temporary list of words. Case is preserved
+by default (`"exact"`); pass `"lower"` as the second argument for the
+same simple lowercase conversion as `text.Lower`. It stops at the
+existing stream limits or if a 65,537th distinct word is encountered.
+The native count charges one step per line, one per started 32-byte
+block of line content, and one per word tallied. These charges share
+the existing 1,000,000-step program budget; dense inputs can still
+exhaust it.
+
+Errors carry a source file, line, and column and produce a nonzero CLI
+exit status. The prototype bounds source size, runtime expression and call
+depth, operations, input, and output. Runtime errors and write failures
+can leave already-emitted output on stdout; scripts are not transactions.

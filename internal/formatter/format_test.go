@@ -1,0 +1,103 @@
+package formatter
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/nutria-lang/nutriac/lexer"
+	"github.com/nutria-lang/nutriac/parser"
+)
+
+func TestFormatCanonicalStyle(t *testing.T) {
+	const in = " \tpkg\tmain \t\n\n" +
+		"import( z / lib as zed,  a / core ) // order matters\n" +
+		"fun  Main( a : Int ){ // keep this\n" +
+		" \t// keep my  spaces  \n" +
+		"let  xs=[\n" +
+		"1 ,   - 2, { \"α\"  :  \"\\x41\" },\n" +
+		"] \t\n" +
+		"let x=xs [0] / 2+ - 3\n" +
+		"for i:=1 .. 3{\n" +
+		"if ( i < + 4 ) {Println(zed . Value( x, xs[0] ))}else{ret}\n" +
+		"}\n" +
+		"Println( [\n" +
+		"\"do not   wrap this deliberately very long string literal or change its original spelling\", // trailing\n" +
+		"])\n" +
+		"  }\n"
+	const want = "pkg main\n\n" +
+		"import (z/lib as zed, a/core) // order matters\n" +
+		"fun Main(a: Int) { // keep this\n" +
+		"    // keep my  spaces  \n" +
+		"    let xs = [\n" +
+		"        1, -2, {\"α\": \"\\x41\"},\n" +
+		"    ]\n" +
+		"    let x = xs[0] / 2 + -3\n" +
+		"    for i := 1..3 {\n" +
+		"        if (i < +4) { Println(zed.Value(x, xs[0])) } else { ret }\n" +
+		"    }\n" +
+		"    Println([\n" +
+		"            \"do not   wrap this deliberately very long string literal or change its original spelling\", // trailing\n" +
+		"    ])\n" +
+		"}\n"
+	check(t, in, want)
+}
+
+func TestFormatKeepsMixedLineEndingsAndMultilineComments(t *testing.T) {
+	const in = "\ufeffpkg main\r\nfun Main(){\n\t/* punctuation } ] ( and spaces \r\n * retained\t\r */\tPrintln(\"/* not a comment */\")\r\n}\t"
+	const want = "\ufeffpkg main\r\nfun Main() {\n    /* punctuation } ] ( and spaces \r\n * retained\t\r */ Println(\"/* not a comment */\")\r\n}"
+	check(t, in, want)
+}
+
+func TestFormatRejectsInvalidSource(t *testing.T) {
+	cases := []struct{ src, want string }{
+		{"pkg main\nfun Main(){ Println(\"x\"\n}", "expected ')'"},
+		{"pkg main\n/* unclosed", "unterminated block comment"},
+		{"pkg main\n\xff", "valid UTF-8"},
+		{strings.Repeat(" ", MaxSourceBytes+1), "byte limit"},
+	}
+	for _, c := range cases {
+		got, err := Format("bad.nutria", c.src)
+		if err == nil || !strings.Contains(err.Error(), c.want) || got != "" {
+			t.Fatalf("wanted error %q and no output; got %q, %v", c.want, got, err)
+		}
+	}
+}
+
+func check(t *testing.T, in, want string) {
+	t.Helper()
+	got, err := Format("fixture.nutria", in)
+	if err != nil || got != want {
+		t.Fatalf("Format() = %q, %v\nwant %q", got, err, want)
+	}
+	twice, err := Format("fixture.nutria", got)
+	if err != nil || twice != got {
+		t.Fatalf("second format = %q, %v", twice, err)
+	}
+}
+
+func FuzzFormat(f *testing.F) {
+	f.Add("pkg main\nfun Main(){ret 2/ + 1}")
+	f.Add("pkg main\r\nimport (io / text,\nenc/json)\r\nfun Main() {\n/* keep\n  ... */ Println(text.Lower(\"a\"))\n}")
+	f.Add("pkg main\nfun Main() { let a = {1:2}; Println(a [1], 1 .. 2) }")
+	f.Fuzz(func(t *testing.T, src string) {
+		if len(src) > 32768 {
+			t.Skip()
+		}
+		got, err := Format("fuzz.nutria", src)
+		if err != nil {
+			if _, parseErr := parser.Parse("fuzz.nutria", src); parseErr == nil {
+				t.Fatalf("valid program rejected by formatter: %v", err)
+			}
+			return
+		}
+		before, _ := lexer.Scan("before", src)
+		after, err := lexer.Scan("after", got)
+		if err != nil || !sameTokens(before, after) {
+			t.Fatal("formatted output changed the token sequence")
+		}
+		again, err := Format("fuzz.nutria", got)
+		if err != nil || got != again {
+			t.Fatalf("format not idempotent: %v", err)
+		}
+	})
+}

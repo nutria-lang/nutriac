@@ -1,0 +1,39 @@
+pkg main
+
+import (
+    collections/dict
+    collections/list
+    io/text
+)
+
+fun Main() {
+    let words = text.Words(text.Load("excerpt.txt"))
+    let ranked = Rank(Count(words))
+    let stop = Len(ranked)
+    if stop > 10 { stop = 10 }
+    for row := list.Slice(ranked, 0, stop) {
+        Println(row["word"], row["count"])
+    }
+}
+
+fun Count(words: List) {
+    let counts = {}
+    for word := words {
+        let key = text.Lower(word)
+        counts[key] = dict.Get(counts, key, 0) + 1
+    }
+    ret counts
+}
+
+fun Rank(counts: Dict) {
+    let rows = []
+    for word, count := counts {
+        list.Append(rows, {"word": word, "count": count})
+    }
+    ret list.Sorted(rows, ComesBefore)
+}
+
+fun ComesBefore(a: Dict, b: Dict) {
+    if a["count"] != b["count"] { ret a["count"] > b["count"] }
+    ret a["word"] < b["word"]
+}
