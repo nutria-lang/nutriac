@@ -1,0 +1,31 @@
+pkg main
+
+import core/test
+
+fun Main() {
+    let word = "café🙂"
+    for i, ch := word {
+        Println(i, ch)
+    }
+}
+
+fun countCodePoints(s: String) {
+    let count = 0
+    for _ := s {
+        count += 1
+    }
+    ret count
+}
+
+test "string loops count Unicode code points without normalizing" {
+    test.Equal(countCodePoints(""), 0)
+    test.Equal(countCodePoints("é🙂"), 2)
+    test.Equal(countCodePoints("é🙂"), 3)
+}
+
+test "loop indices match string indexing" {
+    let s = "éa🙂"
+    for i, ch := s {
+        test.Equal(ch, s[i])
+    }
+}
