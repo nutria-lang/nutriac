@@ -18,7 +18,7 @@ Imports come after the package line, before functions. Use import helper,
 import enc/json, import helper as H, a quoted path, or grouped imports in
 parentheses. Import aliases are file-scoped. Named local paths resolve
 below the entry file's directory, not against the caller's working directory.
-enc/json, collections/dict, collections/list, core/result, io/text, os/cli, core/test, and math are reserved
+enc/json, collections/dict, collections/list, core/result, io/text, os/cli, core/test, math, and strconv are reserved
 built-in packages. Absolute paths, parent
 segments, imports escaping the program root, and cycles are rejected.
 Package-level functions whose names begin with an uppercase Unicode letter
@@ -139,6 +139,23 @@ that value, and still stops on a wrong type or argument count.
 `Float` arguments and return the same type. Mixed types are diagnosed,
 not converted. For a pair of zeros with different signs, `Min` returns
 `-0.0` and `Max` returns `0.0`, in either argument order.
+
+### Decimal integers and strings
+
+With `import strconv`, `strconv.FormatInt(n)` takes an `Int` and returns
+its canonical decimal string, with no padding or leading plus sign.
+`strconv.ParseInt(s)` takes a string with an optional ASCII `+` or `-`
+followed by one or more ASCII digits. Leading zeros are decimal:
+`strconv.ParseInt("+0042")` returns `42`. Whitespace, underscores, base
+prefixes, fractions, and exponents are not accepted. Parsing and formatting
+preserve the full signed 64-bit range without converting through Float.
+
+`ParseInt` stops with diagnostic `N3003` at the call site on invalid or
+out-of-range input. `strconv.TryParseInt(s)` returns a `Result` instead:
+`invalid_integer` for malformed text (even with an overflowing prefix),
+or `out_of_range` for well-formed text outside the Int range. Wrong argument
+types, wrong argument counts, and execution limits still stop the run.
+Neither form trims or modifies the input.
 
 ## Collections and iteration
 
