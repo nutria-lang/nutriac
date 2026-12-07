@@ -1,4 +1,4 @@
-# Nutria v0.2: behavior on the v1 prototype branch
+# Nutria v0.3: behavior on the v1 prototype branch
 
 Nutria is dynamically typed. These checks catch specific failures; they
 are not a substitute for a static type system or a sandbox for hostile code.
