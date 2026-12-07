@@ -652,6 +652,16 @@ func (m *machine) loop(f *frame, s ast.Stmt) (result any, returned bool) {
 			}
 			i = next
 		}
+	case string:
+		// Keep positions consistent with Len and indexing, not byte offsets.
+		// Construct each one-code-point string without retaining the input.
+		var index int64
+		for _, r := range v {
+			if each(index, string(r)) {
+				break
+			}
+			index++
+		}
 	case *list:
 		v.iterating++
 		defer func() { v.iterating-- }()
@@ -681,7 +691,7 @@ func (m *machine) loop(f *frame, s ast.Stmt) (result any, returned bool) {
 		}
 		m.loopTextLines(s.At, v, func(line string) bool { return each(nil, line) })
 	default:
-		m.fail(s.At, "for expected a range, list, dictionary, set, or text line stream; got %s", typeName(iterable))
+		m.fail(s.At, "for expected a range, string, list, dictionary, set, or text line stream; got %s", typeName(iterable))
 	}
 	return result, returned
 }

@@ -195,8 +195,14 @@ Appending to the input list during the sort, including through aliases, is
 an error. Other callback effects are not rolled back. Copying entries,
 comparisons, and callback execution count against the execution budget.
 
-Strings index by Unicode code point. Dictionaries iterate in
-insertion order. A missing key or duplicate literal key is an error.
+Strings index by Unicode code point. `for ch := s` yields each code point as
+a one-code-point string; `for i, ch := s` also yields its zero-based code-point
+index, so `ch == s[i]`. Iteration is left to right, evaluates the input once,
+and does not normalize the text or combine visible characters. For example,
+`"éa"` yields `(0, "é")` and `(1, "a")`; a separate combining accent is its
+own iteration. An empty string yields nothing.
+
+Dictionaries iterate in insertion order. A missing key or duplicate literal key is an error.
 Sets keep first-insertion order and collapse duplicate members. Dictionary
 keys and set members are integers, strings, or booleans. The empty braces
 literal is an empty dictionary. Indexed assignment is supported only on
