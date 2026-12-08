@@ -28,6 +28,7 @@ func TestExamples(t *testing.T) {
 		"list_preview":        "{\"preview\":[{\"count\":3,\"word\":\"tea\"},{\"count\":2,\"word\":\"café\"},{\"count\":2,\"word\":\"coffee\"},{\"omitted\":1}],\"rows\":4}\n",
 		"gcd":                 "6\n21\n1\n24\n6\n0\n",
 		"hello":               "Hello, Nutria!\n",
+		"hello_world":         "Hello, world!\n",
 		"if_else":             "You are an adult!\n",
 		"loop_range":          "1 2 3 4 5 6 7 8 9 10\n",
 		"word_frequency":      "tea 3\ncoffee 2\ncafé 2\nwater 1\n",
