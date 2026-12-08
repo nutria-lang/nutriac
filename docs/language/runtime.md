@@ -340,3 +340,28 @@ an exhaustive `if` or `match` whose branches all leave the current block. A
 return inside only one branch does not make the code after the branch
 unreachable. The checker does not predict loop iterations or calls, and a
 return inside a closure does not leave the function that created it.
+
+## Integer bitwise operators
+
+Nutria’s signed 64-bit `Int` supports bitwise AND (`&`), XOR (`^`), OR
+(`|`), complement (`~`), left shift (`<<`) and sign-preserving right
+shift (`>>`). Operands must be `Int`; there are no implicit conversions.
+Shift counts must be in `0..63`. Left shift must fit in `Int`, so
+`1 << 63` fails but `-1 << 63` produces the smallest `Int`. Invalid
+operands, counts and left-shift overflow report `N3006` at the operator.
+
+From tighter to looser: unary operators, multiplication/division/remainder,
+addition/subtraction, shifts, `&`, `^`, `|`, range, comparisons, and
+logical operators. For example, `row & col == col` compares the result
+of `row & col`, and `1 << n + 1` means `1 << (n + 1)`.
+
+`&=`, `^=`, `|=`, `<<=`, and `>>=` update existing variables or
+dictionary keys under the same evaluation and no-write-on-error rules
+as arithmetic compound assignment.
+
+## Repeating text
+
+`text.Repeat(s, count)` from `io/text` repeats a `String` an `Int` number
+of times. Zero gives an empty string. Negative counts and results larger
+than 1 MiB are rejected before allocation with `N3007`. The limit is in
+UTF-8 bytes. See the [Sierpiński triangle example](../../examples/fractal).

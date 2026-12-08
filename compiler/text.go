@@ -1,6 +1,7 @@
 package compiler
 
 import (
+	"fmt"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -38,6 +39,7 @@ func textModule() *module {
 			}).requireValue(m, at)
 		},
 		"WordCounts": (*machine).textWordCounts,
+		"Repeat":     (*machine).repeatText,
 		"Words": func(m *machine, at token.Pos, args []any) any {
 			s := m.textArgument(at, "text.Words", args)
 			out := &list{}
@@ -92,4 +94,32 @@ func (m *machine) scanWordRuns(at token.Pos, s string, meterRunes bool, emit fun
 	if start >= 0 {
 		emit(s[start:])
 	}
+}
+
+func (m *machine) repeatText(at token.Pos, args []any) any {
+	fail := func(format string, args ...any) {
+		panic(&token.Diagnostic{At: at, Code: token.InvalidRepeat, Message: "text.Repeat: " + fmt.Sprintf(format, args...)})
+	}
+	if len(args) != 2 {
+		fail("expected a String and an Int count")
+	}
+	s, ok := args[0].(string)
+	count, countOK := args[1].(int64)
+	if !ok || !countOK {
+		fail("expected a String and an Int count, got %s and %s", typeName(args[0]), typeName(args[1]))
+	}
+	if count < 0 {
+		fail("count must be non-negative; got %d", count)
+	}
+	if count == 0 || len(s) == 0 {
+		return ""
+	}
+	// Divide first; count can be MaxInt and the interpreter may be Wasm32.
+	if count > int64(sourceLimit/len(s)) {
+		fail("output exceeds 1 MiB")
+	}
+	size := len(s) * int(count)
+	// Meter produced bytes while leaving a single 1 MiB result usable.
+	m.charge(at, (size+15)/16)
+	return strings.Repeat(s, int(count))
 }

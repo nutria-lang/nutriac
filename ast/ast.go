@@ -30,7 +30,7 @@ type Stmt struct {
 	Kind       string
 	At         token.Pos
 	Names      []token.Token
-	Op         string // underlying binary operator for compound assignment
+	Op         string // underlying operator for compound assignment
 	Target     *Expr
 	Value      *Expr
 	Body, Else []Stmt

@@ -222,8 +222,8 @@ func (p *parser) block() []ast.Stmt {
 }
 func compoundOperator(k token.Kind) string {
 	switch k {
-	case "+=", "-=", "*=", "/=", "%=":
-		return string(k)[:1]
+	case "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=", "<<=", ">>=":
+		return string(k)[:len(k)-1]
 	}
 	return ""
 }
@@ -283,28 +283,28 @@ func (p *parser) statement() ast.Stmt {
 			p.nl()
 			return ast.Stmt{Kind: "assign", At: t.At, Names: []token.Token{t}, Value: p.expr(1)}
 		}
-		if arithmetic := compoundOperator(p.ts[p.i+1].Kind); arithmetic != "" {
+		if compound := compoundOperator(p.ts[p.i+1].Kind); compound != "" {
 			if t.Text == "_" {
 				p.unexpected(t, "discard _ cannot be read by a compound assignment")
 			}
 			p.read()
 			op := p.read()
 			p.nl()
-			return ast.Stmt{Kind: "assign", At: op.At, Names: []token.Token{t}, Op: arithmetic, Value: p.expr(1)}
+			return ast.Stmt{Kind: "assign", At: op.At, Names: []token.Token{t}, Op: compound, Value: p.expr(1)}
 		}
 	}
 	left := p.expr(1)
-	arithmetic := compoundOperator(p.cur().Kind)
-	if p.at("=") || arithmetic != "" {
+	compound := compoundOperator(p.cur().Kind)
+	if p.at("=") || compound != "" {
 		op := p.read()
 		if left.Kind != "index" {
-			if arithmetic != "" {
+			if compound != "" {
 				p.unexpected(op, "compound assignment target must be a name or indexed dictionary")
 			}
 			p.fail(op.At, "assignment target must be a name or indexed dictionary")
 		}
 		p.nl()
-		return ast.Stmt{Kind: "indexAssign", At: op.At, Target: left, Op: arithmetic, Value: p.expr(1)}
+		return ast.Stmt{Kind: "indexAssign", At: op.At, Target: left, Op: compound, Value: p.expr(1)}
 	}
 	return ast.Stmt{Kind: "expr", At: t.At, Value: left}
 }
@@ -404,7 +404,17 @@ func (p *parser) checkConditionColon() {
 		Message: "unexpected ':' in condition", Hint: hint})
 }
 
-var precedence = map[token.Kind]int{"||": 1, "&&": 2, "==": 3, "!=": 3, "<": 4, "<=": 4, ">": 4, ">=": 4, "..": 5, "+": 6, "-": 6, "*": 7, "/": 7, "%": 7}
+const unaryPrecedence = 12
+
+var precedence = map[token.Kind]int{
+	"||": 1, "&&": 2,
+	"==": 3, "!=": 3, "<": 4, "<=": 4, ">": 4, ">=": 4,
+	"..": 5,
+	"|":  6, "^": 7, "&": 8,
+	"<<": 9, ">>": 9,
+	"+": 10, "-": 10,
+	"*": 11, "/": 11, "%": 11,
+}
 
 func (p *parser) expr(min int) *ast.Expr {
 	defer p.enter()()
@@ -429,11 +439,11 @@ func (p *parser) expr(min int) *ast.Expr {
 		x = p.expr(1)
 		p.nl()
 		p.need(")")
-	case "!", "-", "+":
+	case "!", "-", "+", "~":
 		p.markLast(UnaryOperator)
 		p.nl()
 		x.Kind = "unary"
-		x.Args = []*ast.Expr{p.expr(8)}
+		x.Args = []*ast.Expr{p.expr(unaryPrecedence)}
 	case "[":
 		x.Kind = "list"
 		x.Args = p.items("]")
