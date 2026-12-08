@@ -103,3 +103,40 @@ func TestLoopControlDiagnostics(t *testing.T) {
 		})
 	}
 }
+
+func TestReusedIterationScopesPreserveLocalsAndCaptures(t *testing.T) {
+	entry := source(t, t.TempDir(), "main.nutria", `pkg main
+fun Main() {
+    let outside = 50
+    for i := 1..3 {
+        let local = i * 10
+        let snapshot = fun() { ret local + i + outside }
+        local += 9
+        i += 100
+        if local == 19 { continue }
+        for j, letter := "ab" {
+            let inner = j
+            if letter == "a" { continue }
+            Println(inner, letter, local, i, snapshot())
+            break
+        }
+        if local == 39 { break }
+    }
+    Println(outside, First()["value"])
+}
+
+fun First() {
+    for _ := [] { Println("not reached") }
+    for key := {"a": 1, "b": 2} {
+        let value = {"value": key}
+        ret value
+    }
+    ret {"value": "unused"}
+}
+`)
+	var out bytes.Buffer
+	want := "1 b 29 102 72\n1 b 39 103 83\n50 a\n"
+	if err := Run(entry, &out); err != nil || out.String() != want {
+		t.Fatalf("got %q, %v; want %q", out.String(), err, want)
+	}
+}

@@ -643,9 +643,14 @@ func (m *machine) loop(f *frame, s ast.Stmt) (result any, returned bool) {
 		return nil, false
 	}
 	iterable := m.eval(f, s.Value)
+	// Each invocation owns its storage. After block pops the scope, clear
+	// all bindings before the next iteration; closures only retain scalars.
+	var scope map[string]any
 	each := func(key, value any) bool {
 		m.step(s.At)
-		scope := map[string]any{}
+		if scope == nil {
+			scope = make(map[string]any)
+		}
 		if len(s.Names) == 2 {
 			scope[s.Names[0].Text] = key
 			scope[s.Names[1].Text] = value
@@ -654,6 +659,7 @@ func (m *machine) loop(f *frame, s ast.Stmt) (result any, returned bool) {
 		}
 		delete(scope, "_")
 		resultValue, signal := m.block(f, s.Body, scope)
+		clear(scope)
 		if signal == flowReturn {
 			result, returned = resultValue, true
 		}

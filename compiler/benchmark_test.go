@@ -18,6 +18,7 @@ const saleOutput = "{\"orders\":3,\"total_cents\":1999}\n"
 func BenchmarkNutria(b *testing.B) {
 	b.Run("ParseSalesReport", benchParseSalesReport)
 	b.Run("EvalLoopCalls", benchEvalLoopCalls)
+	b.Run("EvalFractal128", benchEvalFractal)
 	b.Run("EvalWordCount1001", benchEvalWordCount)
 	b.Run("EvalRankRows1024", benchEvalRankRows)
 	b.Run("RunSalesReport", benchRunSalesReport)
@@ -94,6 +95,47 @@ fun Work() {
 	b.StopTimer()
 	if got != want {
 		b.Fatalf("got %v, want %d", got, want)
+	}
+}
+
+func benchEvalFractal(b *testing.B) {
+	const size = 128
+	// Warm interpretation: no startup, source loading or filesystem I/O
+	// in the measured loop, and a fresh in-memory output buffer each draw.
+	program := fmt.Sprintf(`pkg main
+import io/text
+fun Main() {
+    let size = %d
+    for row := 0..(size - 1) {
+        Print(text.Repeat(" ", size - 1 - row))
+        for col := 0..row {
+            if row & col == col { Print("# ") } else { Print("  ") }
+        }
+        Println()
+    }
+}
+`, size)
+	path := filepath.Join(b.TempDir(), "main.nutria")
+	if err := os.WriteFile(path, []byte(program), 0600); err != nil {
+		b.Fatal(err)
+	}
+	var before bytes.Buffer
+	var m machine
+	entry := m.prepare(path, &before, false)
+	run := func(out *bytes.Buffer) {
+		m.steps, m.written = 0, 0
+		m.out = out
+		m.call(entry, entry.decl.Name.At, nil)
+	}
+	run(&before)
+	if before.Len() != 24768 || bytes.Count(before.Bytes(), []byte("#")) != 2187 {
+		b.Fatalf("wrong fractal size (%d bytes)", before.Len())
+	}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		var out bytes.Buffer
+		run(&out)
 	}
 }
 
