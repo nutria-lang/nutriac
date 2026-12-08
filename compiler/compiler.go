@@ -33,6 +33,8 @@ type function struct {
 	ambiguousImports map[string]bool
 	paramSlots       map[string]int
 	contracts        []parameterContract
+	anonymous        bool
+	captured         map[string]any
 }
 type builtin func(*machine, token.Pos, []any) any
 
@@ -46,6 +48,7 @@ type machine struct {
 	out                            io.Writer
 	scriptArgs                     []string
 	network                        networkPolicy
+	closures                       map[*ast.Expr]*closurePlan
 	loaded                         map[string]*module
 	loading                        map[string]bool
 	calls, nesting, steps, written int
@@ -403,32 +406,7 @@ func (m *machine) load(dir string, at token.Pos) *module {
 				m.bindingError(decl.Name.At, "duplicate function %s", decl.Name.Text)
 				continue
 			}
-			var contracts []parameterContract
-			if len(decl.Contracts) != 0 {
-				contracts = make([]parameterContract, 0, len(decl.Contracts))
-				for _, c := range decl.Contracts {
-					if !knownContract(c.Type.Text) {
-						m.bindingError(c.Type.At, "unknown parameter contract %s; expected Int, Float, Bool, String, List, Dict, or Set", c.Type.Text)
-						continue
-					}
-					contracts = append(contracts, parameterContract{slot: c.Index, kind: c.Type.Text})
-				}
-			}
-			var paramSlots map[string]int
-			for i, name := range decl.Params {
-				if name.Text == "_" {
-					continue
-				}
-				if _, exists := paramSlots[name.Text]; exists {
-					m.bindingError(name.At, "duplicate parameter %s", name.Text)
-					continue
-				}
-				if paramSlots == nil {
-					paramSlots = make(map[string]int, len(decl.Params))
-				}
-				paramSlots[name.Text] = i
-			}
-			fn := &function{decl: decl, pkg: pkg, imports: imports, ambiguousImports: ambiguousImports, paramSlots: paramSlots, contracts: contracts}
+			fn := m.newFunction(decl, pkg, imports, ambiguousImports)
 			pkg.funcs[decl.Name.Text] = fn
 			declarations = append(declarations, fn)
 		}
@@ -439,6 +417,35 @@ func (m *machine) load(dir string, at token.Pos) *module {
 	m.loaded[dir] = pkg
 	return pkg
 }
+func (m *machine) newFunction(decl ast.Function, pkg *module, imports map[string]*module, ambiguousImports map[string]bool) *function {
+	var contracts []parameterContract
+	if len(decl.Contracts) != 0 {
+		contracts = make([]parameterContract, 0, len(decl.Contracts))
+		for _, c := range decl.Contracts {
+			if !knownContract(c.Type.Text) {
+				m.bindingError(c.Type.At, "unknown parameter contract %s; expected Int, Float, Bool, String, List, Dict, or Set", c.Type.Text)
+				continue
+			}
+			contracts = append(contracts, parameterContract{slot: c.Index, kind: c.Type.Text})
+		}
+	}
+	var paramSlots map[string]int
+	for i, name := range decl.Params {
+		if name.Text == "_" {
+			continue
+		}
+		if _, exists := paramSlots[name.Text]; exists {
+			m.bindingError(name.At, "duplicate parameter %s", name.Text)
+			continue
+		}
+		if paramSlots == nil {
+			paramSlots = make(map[string]int, len(decl.Params))
+		}
+		paramSlots[name.Text] = i
+	}
+	return &function{decl: decl, pkg: pkg, imports: imports, ambiguousImports: ambiguousImports, paramSlots: paramSlots, contracts: contracts}
+}
+
 func exported(s string) bool { r, _ := utf8.DecodeRuneInString(s); return unicode.IsUpper(r) }
 
 func (m *machine) step(at token.Pos) { m.charge(at, 1) }
@@ -484,6 +491,9 @@ func (f *frame) find(name string) (any, bool) {
 			return f.params[slot], true
 		}
 		return f.extraParams[slot-len(f.params)], true
+	}
+	if v, ok := f.fn.captured[name]; ok {
+		return v, true
 	}
 	if v, ok := f.fn.imports[name]; ok {
 		return v, true
@@ -549,7 +559,11 @@ func (m *machine) block(f *frame, stmts []ast.Stmt, scope map[string]any) (any, 
 			if s.Value == nil {
 				return nil, flowReturn
 			}
-			return m.eval(f, s.Value), flowReturn
+			value := m.eval(f, s.Value)
+			if isClosure(value) {
+				m.closureError(s.Value.At, "cannot return a closure")
+			}
+			return value, flowReturn
 		case "break":
 			return nil, flowBreak
 		case "continue":
@@ -714,6 +728,8 @@ func (m *machine) eval(f *frame, e *ast.Expr) any {
 		m.fail(e.At, "expression evaluation limit exceeded")
 	}
 	switch e.Kind {
+	case "closure":
+		return m.closeFunction(f, e)
 	case "integer":
 		return m.intLiteral(e)
 	case "float":
@@ -773,7 +789,9 @@ func (m *machine) eval(f *frame, e *ast.Expr) any {
 	case "list":
 		out := make([]any, 0, len(e.Args))
 		for _, item := range e.Args {
-			out = append(out, m.eval(f, item))
+			value := m.eval(f, item)
+			m.requireStorable(item.At, value)
+			out = append(out, value)
 		}
 		return &list{items: out}
 	case "set", "dict":
@@ -788,7 +806,9 @@ func (m *machine) eval(f *frame, e *ast.Expr) any {
 				m.fail(e.Args[i].At, "duplicate dictionary key")
 			}
 			i++
-			v.put(key, m.eval(f, e.Args[i]))
+			value := m.eval(f, e.Args[i])
+			m.requireStorable(e.Args[i].At, value)
+			v.put(key, value)
 		}
 		return v
 	case "index":

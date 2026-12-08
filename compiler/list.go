@@ -20,6 +20,7 @@ func listModule() *module {
 				m.fail(at, "cannot append to the input list during sorting")
 			}
 			m.step(at)
+			m.requireStorable(at, args[1])
 			xs.items = append(xs.items, args[1])
 			return nil
 		},

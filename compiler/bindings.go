@@ -37,6 +37,15 @@ func (m *machine) validateBindingsIn(fn *function, visible map[string]token.Pos)
 			visible[param.Text] = param.At
 		}
 	}
+	type captureScope struct {
+		plan *closurePlan
+		seen map[string]bool
+	}
+	var scopes []captureScope
+	// A zero owner is an ordinary function local. Positive owners are
+	// lexical closure depths, independent of runtime invocation.
+	var owners map[string]int
+	var checkBlock func([]ast.Stmt, []token.Token)
 	stop := func() bool { return query == nil && m.diagnosticLimitReached() }
 	checkExpr := func(root *ast.Expr) {
 		if root == nil || stop() {
@@ -49,6 +58,26 @@ func (m *machine) validateBindingsIn(fn *function, visible map[string]token.Pos)
 			last := len(pending) - 1
 			e := pending[last]
 			pending = pending[:last]
+			if e.Kind == "closure" {
+				template := m.newFunction(*e.Lambda, fn.pkg, fn.imports, fn.ambiguousImports)
+				template.anonymous = true
+				scope := captureScope{}
+				if m.check == nil {
+					if m.closures == nil {
+						m.closures = make(map[*ast.Expr]*closurePlan)
+					}
+					scope.plan = &closurePlan{fn: template}
+					scope.seen = make(map[string]bool)
+					m.closures[e] = scope.plan
+				}
+				if owners == nil {
+					owners = make(map[string]int)
+				}
+				scopes = append(scopes, scope)
+				checkBlock(e.Lambda.Body, e.Lambda.Params)
+				scopes = scopes[:len(scopes)-1]
+				continue
+			}
 			if query != nil && query.completion != nil && e.Text == completionMarker &&
 				e.At.Point() == query.at {
 				query.completion.capture(e, fn, visible, ambiguous)
@@ -79,6 +108,18 @@ func (m *machine) validateBindingsIn(fn *function, visible map[string]token.Pos)
 					continue
 				}
 				declaration, local := visible[e.Text]
+				if local && m.check == nil && len(scopes) > 0 {
+					// Intermediate closures carry scalars needed to create a
+					// nested closure, even when they do not read them directly.
+					for i := len(scopes) - 1; i >= owners[e.Text]; i-- {
+						scope := &scopes[i]
+						if scope.seen[e.Text] {
+							break
+						}
+						scope.seen[e.Text] = true
+						scope.plan.names = append(scope.plan.names, captureRef{name: e.Text, at: e.At})
+					}
+				}
 				_, imported := fn.imports[e.Text]
 				function := fn.pkg.funcs[e.Text]
 				_, builtin := core[e.Text]
@@ -98,7 +139,6 @@ func (m *machine) validateBindingsIn(fn *function, visible map[string]token.Pos)
 			}
 		}
 	}
-	var checkBlock func([]ast.Stmt, []token.Token)
 	checkBlock = func(stmts []ast.Stmt, bindings []token.Token) {
 		var introduced, invalidated []string
 		bind := func(name token.Token) {
@@ -114,6 +154,9 @@ func (m *machine) validateBindingsIn(fn *function, visible map[string]token.Pos)
 				return
 			}
 			visible[name.Text] = name.At
+			if len(scopes) != 0 {
+				owners[name.Text] = len(scopes)
+			}
 			introduced = append(introduced, name.Text)
 		}
 		for _, name := range bindings {
@@ -132,6 +175,10 @@ func (m *machine) validateBindingsIn(fn *function, visible map[string]token.Pos)
 					} else {
 						m.bindingError(name.At, "assignment to undeclared local %q; use let to declare it", name.Text)
 					}
+				} else if owners[name.Text] < len(scopes) {
+					m.report(&token.Diagnostic{At: name.At, Range: name.Span(), Code: token.InvalidCapture,
+						Message: fmt.Sprintf("captured name %q is read-only", name.Text),
+						Hint:    "Declare a new local if you need a mutable copy."})
 				} else if query != nil && ambiguous[name.Text] == 0 {
 					query.link(name.At, name.Text, declaration, nil)
 				}
@@ -164,6 +211,7 @@ func (m *machine) validateBindingsIn(fn *function, visible map[string]token.Pos)
 		}
 		for _, name := range introduced {
 			delete(visible, name)
+			delete(owners, name)
 		}
 		for _, name := range invalidated {
 			ambiguous[name]--

@@ -326,3 +326,8 @@ can leave already-emitted output on stdout; scripts are not transactions.
 ## HTTPS JSON
 
 See [HTTPS JSON](network.md) for `net/http.TryGetJSON` and per-run network grants.
+
+## Local closures
+
+See [local closures](closures.md) for anonymous `fun` expressions and their
+read-only scalar captures.

@@ -1,0 +1,32 @@
+pkg main
+
+import (
+    collections/list
+    core/test
+)
+
+fun SortedReport() {
+    let rows = [
+        {"name": "A", "price": 2, "quantity": 1},
+        {"name": "B", "price": 1, "quantity": 2}
+    ]
+
+    let field = "price"
+    let less = fun(a, b) {
+        ret a[field] < b[field]
+    }
+
+    field = "quantity"
+    ret list.Sorted(rows, less)
+}
+
+fun Main() {
+    let sorted = SortedReport()
+    Println("By price:", sorted[0]["name"], sorted[1]["name"])
+}
+
+test "the comparator remembers price after field is reassigned" {
+    let sorted = SortedReport()
+    test.Equal(sorted[0]["name"], "B")
+    test.Equal(sorted[1]["name"], "A")
+}

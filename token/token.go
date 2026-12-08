@@ -31,10 +31,12 @@ const (
 	Unexpected        = "N1001"
 	UndefinedName     = "N2001"
 	InvalidMatch      = "N2002"
+	InvalidCapture    = "N2003"
 	ContractMismatch  = "N3001"
 	IndexBounds       = "N3002"
 	NumericConversion = "N3003"
 	NetworkDenied     = "N3004"
+	InvalidClosure    = "N3005"
 	ProgramFailure    = "N4001"
 	TestAssertion     = "N5001"
 )

@@ -13,7 +13,7 @@ func ParseREPLLine(file, src string) (stmt *ast.Stmt, spec *ast.Import, err erro
 	if err != nil {
 		return nil, nil, err
 	}
-	p := parser{ts: ts}
+	p := parser{ts: ts, repl: true}
 	defer func() {
 		if v := recover(); v != nil {
 			d, ok := v.(*token.Diagnostic)
