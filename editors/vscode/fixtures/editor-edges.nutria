@@ -1,0 +1,28 @@
+pkg main
+import core/test
+
+fun Main() {
+    let éclair = 1.25e-2
+    let case = "\"case\""
+    let ok = fun(x: Float) { ret x + éclair }
+    /* match case { case true {} } */
+    match
+        {"case": case}["case"] {
+        case "\"case\"" { Println(ok(0.0)) }
+        case String(s) { Println(s) }
+        else {}
+    }
+    match ({"case": case})["case"] {
+        case String(text) { Println(text) }
+        else {}
+    }
+    match case == /* operand after comment */
+        {"case": case}["case"] {
+        case true { Println(case) }
+        else {}
+    }
+}
+
+test "runtime assertions stay ordinary names" {
+    test.Equal(1, 1)
+}
