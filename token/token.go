@@ -38,6 +38,8 @@ const (
 	NumericConversion = "N3003"
 	NetworkDenied     = "N3004"
 	InvalidClosure    = "N3005"
+	InvalidBitwise    = "N3006"
+	InvalidRepeat     = "N3007"
 	ProgramFailure    = "N4001"
 	TestAssertion     = "N5001"
 )

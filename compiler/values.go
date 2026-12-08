@@ -116,6 +116,13 @@ func (m *machine) unary(f *frame, e *ast.Expr) any {
 	if e.Text == "!" {
 		return !m.boolean(e.At, v)
 	}
+	if e.Text == "~" {
+		n, ok := v.(int64)
+		if !ok {
+			m.bitwiseError(e.At, "~", "expected Int, got %s", typeName(v))
+		}
+		return ^n
+	}
 	switch x := v.(type) {
 	case int64:
 		if e.Text == "+" {
@@ -135,6 +142,10 @@ func (m *machine) unary(f *frame, e *ast.Expr) any {
 	return nil
 }
 func (m *machine) binary(at token.Pos, op string, a, b any) any {
+	switch op {
+	case "&", "|", "^", "<<", ">>":
+		return m.bitwise(at, op, a, b)
+	}
 	if op == "==" || op == "!=" {
 		eq := false
 		if typeName(a) == typeName(b) {

@@ -1,0 +1,5 @@
+pkg main
+
+fun Main() {
+    Println("Hello, world!")
+}

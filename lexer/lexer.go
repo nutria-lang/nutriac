@@ -188,13 +188,22 @@ func (s *scanner) next() error {
 		}
 		return &token.Diagnostic{At: p, Message: "unterminated string"}
 	default:
+		if (r == '<' || r == '>') && s.peek(0) == r {
+			s.take()
+			if s.peek(0) == '=' {
+				s.take()
+			}
+			op := string(s.runes[i:s.i])
+			s.emit(token.Kind(op), op, p)
+			return nil
+		}
 		switch pair := string([]rune{r, s.peek(0)}); pair {
-		case ":=", "..", "==", "!=", "<=", ">=", "&&", "||", "+=", "-=", "*=", "/=", "%=":
+		case ":=", "..", "==", "!=", "<=", ">=", "&&", "||", "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=":
 			s.take()
 			s.emit(token.Kind(pair), pair, p)
 			return nil
 		}
-		if strings.ContainsRune("=+-!/%*<>,;:{}()[].", r) {
+		if strings.ContainsRune("=+-!/%*<>,;:{}()[].&|^~", r) {
 			s.emit(token.Kind(r), string(r), p)
 			return nil
 		}

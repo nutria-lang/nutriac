@@ -30,7 +30,7 @@ type Stmt struct {
 	Kind       string
 	At         token.Pos
 	Names      []token.Token
-	Op         string // underlying binary operator for compound assignment
+	Op         string // underlying operator for compound assignment
 	Target     *Expr
 	Value      *Expr
 	Body, Else []Stmt
@@ -53,10 +53,11 @@ type MatchArm struct {
 	Body  []Stmt
 }
 type Expr struct {
-	Kind   string
-	At     token.Pos
-	Text   string
-	Args   []*Expr
-	Lambda *Function
-	Range  token.Span
+	Kind        string
+	At          token.Pos
+	Text        string
+	Args        []*Expr
+	Lambda      *Function
+	StringValue any // decoded string cached in its runtime representation
+	Range       token.Span
 }
