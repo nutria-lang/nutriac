@@ -1,3 +1,5 @@
+//go:build !js && !wasip1
+
 package compiler
 
 import (
@@ -9,7 +11,6 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
-	"runtime"
 	"strings"
 	"time"
 
@@ -63,27 +64,11 @@ func normalizeNetHost(host string) string {
 	return host
 }
 
-func httpModule() *module {
-	return &module{name: "http", native: map[string]builtin{"TryGetJSON": func(m *machine, at token.Pos, args []any) any {
-		if len(args) != 1 {
-			m.fail(at, "http.TryGetJSON expects one URL string")
-		}
-		raw, ok := args[0].(string)
-		if !ok {
-			m.fail(at, "http.TryGetJSON expects a URL string")
-		}
-		return captureInput(func() any { return m.getJSON(at, raw, boundedHTTPTransport()) })
-	}}}
-}
-
-func networkDenied(at token.Pos, message string) {
-	panic(&token.Diagnostic{At: at, Code: token.NetworkDenied, Message: message})
+func (m *machine) requestJSON(at token.Pos, raw string) any {
+	return m.getJSON(at, raw, boundedHTTPTransport())
 }
 
 func (m *machine) getJSON(at token.Pos, raw string, transport http.RoundTripper) any {
-	if runtime.GOOS == "js" || runtime.GOOS == "wasip1" {
-		networkDenied(at, "http.TryGetJSON: live network access is unavailable in WebAssembly")
-	}
 	u, err := url.Parse(raw)
 	if err != nil || u.Host == "" || u.User != nil || u.Fragment != "" {
 		failInput("invalid_url", "expected an absolute HTTPS URL without credentials or a fragment")
