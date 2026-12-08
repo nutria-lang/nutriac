@@ -35,6 +35,15 @@ type Stmt struct {
 	Value      *Expr
 	Body, Else []Stmt
 	Match      *ResultMatch
+	Cases      []ValueMatchArm
+}
+
+// ValueMatchArm is an exact scalar or an outer type with an optional binding.
+type ValueMatchArm struct {
+	Pattern token.Token
+	Type    string
+	Literal any
+	MatchArm
 }
 type ResultMatch struct {
 	Success, Failure MatchArm

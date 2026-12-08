@@ -1,0 +1,37 @@
+pkg main
+
+import (
+    core/test
+    strconv
+)
+
+fun Main() {
+    for value := [0, 0.0, false, 7, true, [1, "two"], "unknown"] {
+        Println(Describe(value))
+    }
+}
+
+fun Describe(value) {
+    match value {
+        case 0 { ret "integer zero" }
+        case Int(n) { ret "integer: " + strconv.FormatInt(n) }
+        case Float { ret "float" }
+        case false { ret "false literal" }
+        case Bool { ret "other boolean" }
+        case List(items) { ret "list of " + strconv.FormatInt(Len(items)) }
+        else { ret "other value" }
+    }
+}
+
+test "literal equality keeps integer zero, float zero, and false separate" {
+    test.Equal(Describe(0), "integer zero")
+    test.Equal(Describe(0.0), "float")
+    test.Equal(Describe(false), "false literal")
+}
+
+test "type cases can bind values and only check the outer type" {
+    test.Equal(Describe(7), "integer: 7")
+    test.Equal(Describe(true), "other boolean")
+    test.Equal(Describe([1, "two"]), "list of 2")
+    test.Equal(Describe("unknown"), "other value")
+}

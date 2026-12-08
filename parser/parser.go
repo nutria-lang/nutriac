@@ -238,7 +238,7 @@ func (p *parser) statement() ast.Stmt {
 		return p.conditional(t.At)
 	case "match":
 		p.read()
-		return p.resultMatch(t.At)
+		return p.match(t.At)
 	case "break", "continue":
 		p.read()
 		if p.loopDepth == 0 {
@@ -303,15 +303,27 @@ func (p *parser) statement() ast.Stmt {
 	}
 	return ast.Stmt{Kind: "expr", At: t.At, Value: left}
 }
-func (p *parser) resultMatch(at token.Pos) ast.Stmt {
+func (p *parser) match(at token.Pos) ast.Stmt {
 	defer p.enter()()
 	p.nl()
-	s := ast.Stmt{Kind: "match", At: at, Value: p.expr(1), Match: &ast.ResultMatch{}}
+	s := ast.Stmt{Kind: "match", At: at, Value: p.expr(1)}
 	p.nl()
 	p.need("{")
 	p.markLast(BlockBrace)
 	p.sep()
+	if p.isCase() || p.at("else") {
+		s.Kind = "matchValue"
+		return p.valueMatch(s)
+	}
+	return p.resultMatch(s)
+}
+
+func (p *parser) resultMatch(s ast.Stmt) ast.Stmt {
+	s.Match = &ast.ResultMatch{}
 	for !p.eat("}") {
+		if p.isCase() || p.at("else") {
+			p.unexpected(p.cur(), "cannot mix Result arms with case or else")
+		}
 		label := p.need(token.Identifier)
 		var arm *ast.MatchArm
 		switch label.Text {
@@ -342,7 +354,7 @@ func (p *parser) resultMatch(at token.Pos) ast.Stmt {
 	}
 	p.markLast(BlockBrace)
 	if len(s.Match.Success.Names) == 0 || len(s.Match.Failure.Names) == 0 {
-		p.fail(at, "result match requires both ok(value) and err(code, message) arms")
+		p.fail(s.At, "result match requires both ok(value) and err(code, message) arms")
 	}
 	return s
 }

@@ -30,6 +30,7 @@ func (s Span) Valid() bool { return s[0] > 0 && s[1] > 0 && s[2] > 0 && s[3] > 0
 const (
 	Unexpected        = "N1001"
 	UndefinedName     = "N2001"
+	InvalidMatch      = "N2002"
 	ContractMismatch  = "N3001"
 	IndexBounds       = "N3002"
 	NumericConversion = "N3003"
