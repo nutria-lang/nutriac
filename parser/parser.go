@@ -13,6 +13,7 @@ type parser struct {
 	ts                  []token.Token
 	i, depth, loopDepth int
 	layout              map[token.Point]LayoutRole
+	repl                bool
 }
 
 func Parse(file, src string) (*ast.Program, error) {
@@ -140,37 +141,41 @@ func (p *parser) program() *ast.Program {
 			continue
 		}
 		p.need("fun")
-		f := ast.Function{Name: p.need(token.Identifier)}
-		p.need("(")
-		p.nl()
-		if !p.eat(")") {
-			for {
-				f.Params = append(f.Params, p.need(token.Identifier))
-				if p.eat(":") {
-					p.nl()
-					f.Contracts = append(f.Contracts, ast.ParameterContract{
-						Index: len(f.Params) - 1,
-						Type:  p.need(token.Identifier),
-					})
-				}
-				p.nl()
-				if p.eat(")") {
-					break
-				}
-				p.need(",")
-				p.nl()
-				if p.eat(")") {
-					break
-				}
-			}
-		}
-		p.nl()
-		f.Body = p.block()
-		out.Functions = append(out.Functions, f)
+		out.Functions = append(out.Functions, p.functionTail(p.need(token.Identifier)))
 		p.end()
 	}
 	return out
 }
+func (p *parser) functionTail(name token.Token) ast.Function {
+	f := ast.Function{Name: name}
+	p.need("(")
+	p.nl()
+	if !p.eat(")") {
+		for {
+			f.Params = append(f.Params, p.need(token.Identifier))
+			if p.eat(":") {
+				p.nl()
+				f.Contracts = append(f.Contracts, ast.ParameterContract{
+					Index: len(f.Params) - 1,
+					Type:  p.need(token.Identifier),
+				})
+			}
+			p.nl()
+			if p.eat(")") {
+				break
+			}
+			p.need(",")
+			p.nl()
+			if p.eat(")") {
+				break
+			}
+		}
+	}
+	p.nl()
+	f.Body = p.block()
+	return f
+}
+
 func (p *parser) importSpec() ast.Import {
 	if p.at(token.String) {
 		t := p.read()
@@ -407,6 +412,18 @@ func (p *parser) expr(min int) *ast.Expr {
 	x := &ast.Expr{Kind: string(t.Kind), At: t.At, Text: t.Text}
 	switch t.Kind {
 	case token.Identifier, token.Integer, token.Float, token.String, "true", "false", "null":
+	case "fun":
+		if p.repl {
+			p.unexpected(t, "anonymous functions are not available in the REPL yet")
+		}
+		x.Kind = "closure"
+		// Loop control belongs to the innermost function, not the loop
+		// surrounding the expression that creates it.
+		depth := p.loopDepth
+		p.loopDepth = 0
+		decl := p.functionTail(token.Token{Text: "anonymous function", At: t.At})
+		p.loopDepth = depth
+		x.Lambda = &decl
 	case "(":
 		p.nl()
 		x = p.expr(1)

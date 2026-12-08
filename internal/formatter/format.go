@@ -103,7 +103,7 @@ func space(a, b lexer.Lexeme, roles map[token.Point]parser.LayoutRole) bool {
 	if ar == parser.ImportSlash || br == parser.ImportSlash || ar == parser.UnaryOperator {
 		return false
 	}
-	if (b.Kind == "(" || b.Kind == "[") && endsValue(a.Kind) {
+	if (b.Kind == "(" || b.Kind == "[") && endsValue(a.Kind) || b.Kind == "(" && a.Kind == "fun" {
 		return false
 	}
 	return true
