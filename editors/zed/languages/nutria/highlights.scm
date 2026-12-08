@@ -1,4 +1,5 @@
 (keyword) @keyword
+(case_keyword) @keyword
 (boolean) @boolean
 (null) @constant.builtin
 (number) @number
