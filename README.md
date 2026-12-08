@@ -18,6 +18,7 @@ From this checkout, build and test with Go 1.21 or later:
     go build -o ./nutria ./cmd/nutria
     ./nutria examples/hello/main.nutria
     ./nutria examples/if_else/main.nutria
+    ./nutria examples/value_match/main.nutria
     ./nutria examples/loop_range/main.nutria
     ./nutria examples/string_iteration/main.nutria
     ./nutria examples/compound_assignment/main.nutria
@@ -47,12 +48,14 @@ loading it all into memory. The list preview builds
 rows with `list.Append`, ranks them with a named comparator passed to
 `list.Sorted`, and copies a prefix with strict `list.Slice`. The ranking is
 count descending, then word ascending for ties. Two examples test
-result-only `match`: the JSON batch skips each recoverable error; the
+Result `match`: the JSON batch skips each recoverable error; the
 sales report falls back only when its optional `settings.json` is missing.
 A settings file such as `{"adjustment_cents": -100}` in the sales report
 directory changes the example total to 1899 cents. The GCD example uses `for condition` to compute the result
 iteratively. Its `a: Int` and `b: Int` parameter contracts check callers
 at runtime without restricting reassignment inside the function.
+[Ordinary match](docs/language/match.md) adds ordered literal and outer-type
+cases with an explicit fallback.
 
 The CLI runs the package containing the entry file. Canonical source files
 end in .nutria. Explicit .nu entry files run in legacy mode; a .nutria

@@ -147,6 +147,15 @@ func (m *machine) validateBindingsIn(fn *function, visible map[string]token.Pos)
 			case "match":
 				checkBlock(s.Match.Success.Body, s.Match.Success.Names)
 				checkBlock(s.Match.Failure.Body, s.Match.Failure.Names)
+			case "matchValue":
+				m.validateCases(s.Cases)
+				for _, arm := range s.Cases {
+					if stop() {
+						break
+					}
+					checkBlock(arm.Body, arm.Names)
+				}
+				checkBlock(s.Else, nil)
 			case "for":
 				checkBlock(s.Body, s.Names)
 			case "forCondition":
