@@ -45,7 +45,7 @@ func (m *machine) validateBindingsIn(fn *function, visible map[string]token.Pos)
 	// A zero owner is an ordinary function local. Positive owners are
 	// lexical closure depths, independent of runtime invocation.
 	var owners map[string]int
-	var checkBlock func([]ast.Stmt, []token.Token)
+	var checkBlock func([]ast.Stmt, []token.Token) bool
 	stop := func() bool { return query == nil && m.diagnosticLimitReached() }
 	checkExpr := func(root *ast.Expr) {
 		if root == nil || stop() {
@@ -139,7 +139,13 @@ func (m *machine) validateBindingsIn(fn *function, visible map[string]token.Pos)
 			}
 		}
 	}
-	checkBlock = func(stmts []ast.Stmt, bindings []token.Token) {
+	// Return whether the block can reach its end. This is intentionally
+	// structural: no constant folding, call analysis or loop prediction.
+	checkBlock = func(stmts []ast.Stmt, bindings []token.Token) bool {
+		fallsThrough := true
+		reportedDead := false
+		var exitsAt token.Pos
+		var exitKind string
 		var introduced, invalidated []string
 		bind := func(name token.Token) {
 			if name.Text == "_" {
@@ -166,6 +172,13 @@ func (m *machine) validateBindingsIn(fn *function, visible map[string]token.Pos)
 			if stop() {
 				break
 			}
+			if !fallsThrough && !reportedDead && query == nil {
+				at := unreachableStart(s)
+				m.report(&token.Diagnostic{At: at, Range: token.Between(at, token.Point{Line: int32(at.Line), Column: int32(at.Column + 1)}), Code: token.UnreachableCode,
+					Message: "unreachable statement after " + exitKind,
+					Hint:    fmt.Sprintf("Execution leaves this block at line %d.", exitsAt.Line)})
+				reportedDead = true
+			}
 			if s.Kind == "assign" && s.Names[0].Text != "_" {
 				name := s.Names[0]
 				if declaration, ok := visible[name.Text]; !ok {
@@ -185,28 +198,43 @@ func (m *machine) validateBindingsIn(fn *function, visible map[string]token.Pos)
 			}
 			checkExpr(s.Target)
 			checkExpr(s.Value)
+			// Visit every branch even if another can fall through, so
+			// independent diagnostics and editor bindings still work.
+			next := true
+			kind := s.Kind
 			switch s.Kind {
+			case "ret", "break", "continue":
+				next = false
 			case "let":
 				bind(s.Names[0])
 			case "if":
-				checkBlock(s.Body, nil)
-				checkBlock(s.Else, nil)
+				a := checkBlock(s.Body, nil)
+				b := checkBlock(s.Else, nil)
+				next = a || b
+				kind = "if branches that always exit"
 			case "match":
-				checkBlock(s.Match.Success.Body, s.Match.Success.Names)
-				checkBlock(s.Match.Failure.Body, s.Match.Failure.Names)
+				a := checkBlock(s.Match.Success.Body, s.Match.Success.Names)
+				b := checkBlock(s.Match.Failure.Body, s.Match.Failure.Names)
+				next = a || b
+				kind = "match arms that always exit"
 			case "matchValue":
 				m.validateCases(s.Cases)
+				next = false
 				for _, arm := range s.Cases {
 					if stop() {
 						break
 					}
-					checkBlock(arm.Body, arm.Names)
+					next = checkBlock(arm.Body, arm.Names) || next
 				}
-				checkBlock(s.Else, nil)
+				next = checkBlock(s.Else, nil) || next
+				kind = "match arms that always exit"
 			case "for":
 				checkBlock(s.Body, s.Names)
 			case "forCondition":
 				checkBlock(s.Body, nil)
+			}
+			if fallsThrough && !next {
+				fallsThrough, exitsAt, exitKind = false, s.At, kind
 			}
 		}
 		for _, name := range introduced {
@@ -216,6 +244,21 @@ func (m *machine) validateBindingsIn(fn *function, visible map[string]token.Pos)
 		for _, name := range invalidated {
 			ambiguous[name]--
 		}
+		return fallsThrough
 	}
 	checkBlock(fn.decl.Body, nil)
+}
+
+// An assignment's AST position may refer to the operator, not where the
+// statement starts. Point at the left-hand side instead.
+func unreachableStart(s ast.Stmt) token.Pos {
+	switch s.Kind {
+	case "assign":
+		return s.Names[0].At
+	case "indexAssign":
+		if s.Target.Range.Valid() {
+			return token.Pos{File: s.At.File, Line: int(s.Target.Range[0]), Column: int(s.Target.Range[1])}
+		}
+	}
+	return s.At
 }

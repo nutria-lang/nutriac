@@ -32,6 +32,7 @@ const (
 	UndefinedName     = "N2001"
 	InvalidMatch      = "N2002"
 	InvalidCapture    = "N2003"
+	UnreachableCode   = "N2004"
 	ContractMismatch  = "N3001"
 	IndexBounds       = "N3002"
 	NumericConversion = "N3003"

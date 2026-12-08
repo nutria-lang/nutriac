@@ -52,7 +52,6 @@ fun Main() {
         err(_, _) { Println("skip", path); continue }
         ok(n) { Println("stop", n); break }
       }
-      Println("unreachable")
     }
     Println("outer", iteration)
   }
@@ -63,7 +62,6 @@ fun Read(path) {
     ok(n) { ret n }
     err(code, _) { ret code }
   }
-  ret "unreachable"
 }
 `)
 	var out bytes.Buffer
