@@ -331,3 +331,12 @@ See [HTTPS JSON](network.md) for `net/http.TryGetJSON` and per-run network grant
 
 See [local closures](closures.md) for anonymous `fun` expressions and their
 read-only scalar captures.
+
+## Unreachable statements
+
+Nutria rejects the first unreachable statement in a block with `N2004` before
+running the program. This applies after `ret`, `break` or `continue`, and after
+an exhaustive `if` or `match` whose branches all leave the current block. A
+return inside only one branch does not make the code after the branch
+unreachable. The checker does not predict loop iterations or calls, and a
+return inside a closure does not leave the function that created it.
