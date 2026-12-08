@@ -1,72 +1,71 @@
 # Nutria
 
-Nutria is a modern programming language inspired by Go and Python. It pairs
-Go-style packages and a small, readable syntax with Python-style dynamic
-execution. The goal is to express ideas quickly with checks that catch
-mistakes, and to make writing and sharing little programs feel good.
+Nutria is a small language that scales with your ideas. It pairs Go-style
+packages with Python-style dynamic execution. Optional runtime contracts and
+built-in tests help you catch mistakes as a script grows.
 
-This branch is a runnable v0.3 development prototype, not a 1.0 release. It uses a
-dependency-free Go tree-walking interpreter. Users of a built binary do not
-need a separate language environment. Start with small data utilities;
-the JSON report is the end-to-end example.
+[Try the playground](https://play.nutrialang.org/) · [Download v0.7.0](https://github.com/nutria-lang/nutriac/releases/tag/v0.7.0) · [Effective Nutria](https://nutrialang.org/effective-nutria/)
 
-## Run it
+## Your first five minutes
 
-From this checkout, build and test with Go 1.21 or later:
+1. **Run Hello World in your browser.** Open the [playground](https://play.nutrialang.org/)
+   and click **Run**. You'll see `Hello, world!`. Then pick **Guided sales report**
+   from **Examples** to run a larger program and try **Test**.
+2. **Download and unpack Nutria.** The archive includes the binary, examples,
+   and sample data. You don't need Go or a source checkout.
 
-    go test ./...
-    go build -o ./nutria ./cmd/nutria
-    ./nutria examples/hello/main.nutria
-    ./nutria examples/if_else/main.nutria
-    ./nutria examples/value_match/main.nutria
-    ./nutria examples/loop_range/main.nutria
-    ./nutria examples/string_iteration/main.nutria
-    ./nutria examples/compound_assignment/main.nutria
-    ./nutria examples/https_json/main.nutria
-    ./nutria examples/sales_report/main.nutria
-    ./nutria examples/word_frequency/main.nutria
-    ./nutria examples/text_word_frequency/main.nutria
-    ./nutria examples/list_preview/main.nutria
-    ./nutria examples/json_batch/main.nutria
-    ./nutria examples/gcd/main.nutria
-    ./nutria examples/numeric_conversions/main.nutria
-    ./nutria examples/rounding/main.nutria
-    ./nutria examples/numeric_bounds/main.nutria
-    ./nutria examples/integer_strings/main.nutria
+   | System | Download |
+   | --- | --- |
+   | macOS, Apple silicon | [darwin-arm64](https://github.com/nutria-lang/nutriac/releases/download/v0.7.0/nutria-v0.7.0-darwin-arm64.tar.gz) |
+   | macOS, Intel | [darwin-amd64](https://github.com/nutria-lang/nutriac/releases/download/v0.7.0/nutria-v0.7.0-darwin-amd64.tar.gz) |
+   | Linux, x86-64 | [linux-amd64](https://github.com/nutria-lang/nutriac/releases/download/v0.7.0/nutria-v0.7.0-linux-amd64.tar.gz) |
+   | Linux, ARM64 | [linux-arm64](https://github.com/nutria-lang/nutriac/releases/download/v0.7.0/nutria-v0.7.0-linux-arm64.tar.gz) |
 
-The sales report outputs {"orders":3,"total_cents":1999}. It reads a JSON
-file, calls a sibling file's function, imports a local package, and emits
-deterministic JSON so the output can be piped into another tool. Pass a
-relative filename after the script to use different data without editing
-the code: `./nutria examples/sales_report/main.nutria january.json`.
-See the [sales-report quickstart](examples/sales_report/README.md) for the
-input format and failure behavior. The
-word-frequency example counts a pre-tokenized JSON list in a single pass
-using indexed dictionary assignment and `dict.Get`. The [plain-text example](examples/text_word_frequency)
-reads a bounded UTF-8 book excerpt, tokenizes it, and prints the top ten. The
-[streaming example](examples/stream_word_counts) counts a UTF-8 file without
-loading it all into memory. The list preview builds
-rows with `list.Append`, ranks them with a named comparator passed to
-`list.Sorted`, and copies a prefix with strict `list.Slice`. The ranking is
-count descending, then word ascending for ties. Two examples test
-Result `match`: the JSON batch skips each recoverable error; the
-sales report falls back only when its optional `settings.json` is missing.
-A settings file such as `{"adjustment_cents": -100}` in the sales report
-directory changes the example total to 1899 cents. The GCD example uses `for condition` to compute the result
-iteratively. Its `a: Int` and `b: Int` parameter contracts check callers
-at runtime without restricting reassignment inside the function.
-[Ordinary match](docs/language/match.md) adds ordered literal and outer-type
-cases with an explicit fallback.
+   In a terminal, go to your download directory. Unpack the archive, using
+   its name and matching folder in place of the Apple silicon example here.
+   Published hashes are in [SHA256SUMS](https://github.com/nutria-lang/nutriac/releases/download/v0.7.0/SHA256SUMS).
+
+   ```sh
+   tar -xzf nutria-v0.7.0-darwin-arm64.tar.gz
+   cd nutria-v0.7.0-darwin-arm64
+   ./nutria examples/hello_world/main.nutria
+   ```
+
+3. **Run and test a real script.** The sales report reads bundled JSON and
+   prints a summary. Change the input filename to try different data.
+
+   ```sh
+   ./nutria examples/sales_report/main.nutria january.json
+   # {"orders":2,"total_cents":4600}
+   ./nutria test examples/sales_report/main.nutria
+   # 2 passed, 0 failed
+   ```
+
+Next: [run the report on your own data](examples/sales_report/README.md) or
+read [Effective Nutria](https://nutrialang.org/effective-nutria/) for guidance
+on writing, testing, and sharing scripts.
+
+## Explore the examples
+
+- [Word frequency](examples/text_word_frequency): tokenize plain text and rank words.
+- [Streaming word counts](examples/stream_word_counts): count words without loading the whole file.
+- [Value and type match](examples/value_match): use ordered cases and an explicit fallback.
+- [HTTPS JSON](examples/https_json): try the offline sample or opt in to a specific host locally.
+- [Testing](examples/testing): see co-located assertions, isolated fixtures, and diagnostic checks.
 
 The CLI runs the package containing the entry file. Canonical source files
-end in .nutria. Explicit .nu entry files run in legacy mode; a .nutria
-package does not pick up a Nushell .nu file sitting next to it.
+end in `.nutria`. An explicit `.nu` entry file runs in legacy mode; a `.nutria`
+package does not pick up a Nushell `.nu` file sitting next to it.
 
-### Test a package
+## Build from source
 
-Run `./nutria test examples/testing/main.nutria` to try co-located assertions,
-isolated fixture files, and fatal diagnostics. See the [testing guide](docs/language/testing.md)
-for replaying one test and declaring fixtures.
+From a checkout, use Go 1.21 or later:
+
+```sh
+go test ./...
+go build -o ./nutria ./cmd/nutria
+./nutria examples/hello_world/main.nutria
+```
 
 ## Interactive prompt
 
@@ -125,16 +124,11 @@ startup. See the [pinned baseline and comparison method](docs/performance/README
 
 [The v0.2 charter update and migration guide](docs/language/v0.2.md)
 explain the declaration rules and changes from v0.1.
-[The runtime specification](docs/language/runtime.md) records the choices
-made in this branch. The old external documentation is aspirational where
-it disagrees. Classes, static typing, assert-based typing, code
-generation, third-party package management, and network access are deferred.
-
-Try the report example from outside the repository using the absolute path
-to both the interpreter and the entry file. It works without changing
-directories. To validate the portability claim with another person, hand
-them the interpreter for their platform and the fixture directory; compare
-time to first output and ease of troubleshooting with a Python version.
+[The runtime specification](docs/language/runtime.md) describes the current
+language. Nutria is pre-1.0. Native scripts can opt in to bounded
+[HTTPS JSON requests](docs/language/network.md) with an explicit host grant.
+The playground stays offline. Classes, static typing, code generation, and
+third-party package management are not part of this release.
 
 ### Checking code without running it
 
