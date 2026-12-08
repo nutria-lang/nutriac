@@ -34,12 +34,17 @@ func runCLIWithInput(args []string, stdin io.Reader, stdout, stderr io.Writer) i
 	}
 	parser := flag.NewFlagSet("nutria", flag.ContinueOnError)
 	parser.SetOutput(io.Discard)
+	var allowNet []string
+	parser.Func("allow-net", "allow an exact HTTPS host or all public hosts", func(value string) error {
+		allowNet = append(allowNet, value)
+		return nil
+	})
 	check := parser.Bool("check", false, "check source without running it")
 	repl := parser.Bool("repl", false, "start a one-line interactive session")
 	format := parser.String("diagnostic-format", "text", "text or json")
 	color := parser.String("color", "auto", "auto, always, or never")
 	usage := func(out io.Writer) {
-		fmt.Fprintln(out, "usage: nutria [--check] [--diagnostic-format=text|json] [--color=auto|always|never] <file.nutria> [arg ...]")
+		fmt.Fprintln(out, "usage: nutria [--check] [--allow-net=host|all] [--diagnostic-format=text|json] [--color=auto|always|never] <file.nutria> [arg ...]")
 		fmt.Fprintln(out, "       nutria test [--diagnostic-format=text|json] [--match name] <file.nutria>")
 		fmt.Fprintln(out, "       nutria fmt [--write] <file.nutria>")
 		fmt.Fprintln(out, "       nutria --repl  # interactive session")
@@ -56,6 +61,7 @@ func runCLIWithInput(args []string, stdin io.Reader, stdout, stderr io.Writer) i
 	}
 	if (*repl && (parser.NArg() != 0 || *check)) || (!*repl && parser.NArg() == 0) ||
 		(*check && parser.NArg() != 1) ||
+		((*check || *repl) && len(allowNet) != 0) ||
 		(*format != "text" && *format != "json") ||
 		(*color != "auto" && *color != "always" && *color != "never") {
 		usage(stderr)
@@ -75,7 +81,7 @@ func runCLIWithInput(args []string, stdin io.Reader, stdout, stderr io.Writer) i
 		return 0
 	}
 	err := compiler.RunWithOptions(parser.Arg(0), stdout, compiler.RunOptions{
-		Args: parser.Args()[1:], IncludeSource: *format == "text",
+		Args: parser.Args()[1:], AllowNet: allowNet, IncludeSource: *format == "text",
 	})
 	if err == nil {
 		return 0

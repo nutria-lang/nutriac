@@ -1,0 +1,5 @@
+{
+  "fixtures": {
+    "the same report works offline with bundled JSON": ["repo.json"]
+  }
+}

@@ -322,3 +322,7 @@ Errors carry a source file, line, and column and produce a nonzero CLI
 exit status. The prototype bounds source size, runtime expression and call
 depth, operations, input, and output. Runtime errors and write failures
 can leave already-emitted output on stdout; scripts are not transactions.
+
+## HTTPS JSON
+
+See [HTTPS JSON](network.md) for `net/http.TryGetJSON` and per-run network grants.

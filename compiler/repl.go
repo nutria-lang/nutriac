@@ -55,6 +55,8 @@ func NewREPL(root string, out io.Writer) (*REPL, error) {
 
 func standardModule(path string) *module {
 	switch path {
+	case "net/http":
+		return httpModule()
 	case "enc/json":
 		return jsonModule()
 	case "collections/dict":

@@ -2,24 +2,55 @@
 // Keep colors usable while the source is incomplete.
 module.exports = grammar({
   name: 'nutria',
-  extras: _ => [/\s/, /\uFEFF/],
+  extras: $ => [/\s/, /\uFEFF/, $.comment],
+  word: $ => $.identifier,
   rules: {
-    source_file: $ => repeat(choice(
-      $.comment, $.string, $.number, $.keyword, $.boolean, $.null,
-      $.identifier, $.operator, $.bracket, $.delimiter,
-    )),
+    source_file: $ => repeat($._piece),
+    _piece: $ => choice(
+      $.string, $.number, $.keyword, $.boolean, $.null, $.identifier,
+      $.operator, $.delimiter, $.paren_group, $.list_group, $.brace_group,
+      $.match_statement,
+    ),
+    paren_group: $ => seq(alias('(', $.bracket), repeat($._piece), alias(')', $.bracket)),
+    list_group: $ => seq(alias('[', $.bracket), repeat($._piece), alias(']', $.bracket)),
+    brace_group: $ => seq(alias('{', $.bracket), repeat($._piece), alias('}', $.bracket)),
+    // Parse just enough structure to locate the arm list. An opening brace
+    // where an operand is expected belongs to a dictionary or set subject.
+    match_statement: $ => seq(
+      alias('match', $.keyword),
+      $._match_operand,
+      repeat(seq($.operator, $._match_operand)),
+      alias('{', $.bracket),
+      repeat(choice($.value_arm, $.result_arm, $.fallback_arm, alias(';', $.delimiter))),
+      alias('}', $.bracket),
+    ),
+    _match_operand: $ => seq(
+      repeat($.operator),
+      choice($.identifier, $.boolean, $.null, $.number, $.string, $.paren_group, $.list_group, $.brace_group),
+      repeat(choice($.paren_group, $.list_group, seq(alias('.', $.delimiter), $.identifier))),
+    ),
+    value_arm: $ => seq(
+      alias('case', $.case_keyword),
+      choice(
+        seq($.identifier, optional($.paren_group)),
+        seq(optional($.operator), $.number),
+        $.boolean, $.null, $.string,
+      ),
+      $.brace_group,
+    ),
+    result_arm: $ => seq($.identifier, $.paren_group, $.brace_group),
+    fallback_arm: $ => seq(alias('else', $.keyword), $.brace_group),
     comment: _ => token(choice(/\/\/[^\r\n]*/, /\/\*[^*]*\*+([^/*][^*]*\*+)*\//)),
     string: _ => token(seq('"', repeat(choice(/[^"\\\r\n]+/, /\\[^\r\n]/)), optional('"'))),
     number: _ => token(/[0-9]+(\.[0-9]+)?([eE][+-]?[0-9]+)?/),
     keyword: _ => token(choice(
       'pkg', 'fun', 'import', 'as', 'let', 'if', 'elseif', 'else',
-      'for', 'break', 'continue', 'ret', 'match', 'pub', 'class', 'assert',
+      'for', 'break', 'continue', 'ret', 'pub', 'class', 'assert',
     )),
     boolean: _ => token(choice('true', 'false')),
     null: _ => token('null'),
     identifier: _ => /[_\p{L}][_\p{L}\p{Nd}]*/,
     operator: _ => token(choice(':=', '..', '==', '!=', '<=', '>=', '&&', '||', '+=', '-=', '*=', '/=', '%=', '=', '+', '-', '!', '/', '%', '*', '<', '>')),
-    bracket: _ => choice('{', '}', '[', ']', '(', ')'),
     delimiter: _ => choice(',', ';', ':', '.'),
   },
 });
