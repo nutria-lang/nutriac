@@ -22,6 +22,7 @@ From this checkout, build and test with Go 1.21 or later:
     ./nutria examples/loop_range/main.nutria
     ./nutria examples/string_iteration/main.nutria
     ./nutria examples/compound_assignment/main.nutria
+    ./nutria examples/https_json/main.nutria
     ./nutria examples/sales_report/main.nutria
     ./nutria examples/word_frequency/main.nutria
     ./nutria examples/text_word_frequency/main.nutria

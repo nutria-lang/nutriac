@@ -45,6 +45,7 @@ type machine struct {
 	root                           string
 	out                            io.Writer
 	scriptArgs                     []string
+	network                        networkPolicy
 	loaded                         map[string]*module
 	loading                        map[string]bool
 	calls, nesting, steps, written int
@@ -67,16 +68,22 @@ func RunWithSource(filename string, out io.Writer) error {
 	return RunWithOptions(filename, out, RunOptions{IncludeSource: true})
 }
 
-// RunOptions controls host-supplied script arguments and diagnostic excerpts.
+// RunOptions controls script arguments, host network grants, and diagnostic excerpts.
 type RunOptions struct {
 	// Args contains only tokens after the program path.
-	Args          []string
+	Args []string
+	// AllowNet contains exact HTTPS hosts or the reserved grant "all".
+	AllowNet      []string
 	IncludeSource bool
 }
 
 // RunWithOptions executes one package with an independent argument snapshot.
 func RunWithOptions(filename string, out io.Writer, options RunOptions) (err error) {
-	var m machine
+	policy, err := parseNetworkPolicy(options.AllowNet)
+	if err != nil {
+		return err
+	}
+	m := machine{network: policy}
 	if len(options.Args) != 0 {
 		if err := checkScriptArgs(options.Args); err != nil {
 			return err

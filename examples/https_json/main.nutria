@@ -1,0 +1,33 @@
+pkg main
+
+import (
+    enc/json
+    net/http
+    os/cli
+    core/test
+)
+
+fun Summary(repo) {
+    ret {"name": repo["full_name"], "public": !repo["private"]}
+}
+
+fun Main() {
+    let args = cli.Args()
+    if Len(args) > 1 {
+        cli.Fail("usage: nutria main.nutria [HTTPS-URL]")
+    }
+    if Len(args) == 0 {
+        Println(json.Dumps(Summary(json.Load("repo.json"))))
+        ret
+    }
+    match http.TryGetJSON(args[0]) {
+        ok(repo) { Println(json.Dumps(Summary(repo))) }
+        err(code, message) { cli.Fail(code + ": " + message) }
+    }
+}
+
+test "the same report works offline with bundled JSON" {
+    let report = Summary(json.Load("repo.json"))
+    test.Equal(report["name"], "nutria-lang/nutriac")
+    test.Equal(report["public"], true)
+}

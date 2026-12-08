@@ -34,6 +34,7 @@ const (
 	ContractMismatch  = "N3001"
 	IndexBounds       = "N3002"
 	NumericConversion = "N3003"
+	NetworkDenied     = "N3004"
 	ProgramFailure    = "N4001"
 	TestAssertion     = "N5001"
 )
