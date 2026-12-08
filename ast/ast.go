@@ -53,10 +53,11 @@ type MatchArm struct {
 	Body  []Stmt
 }
 type Expr struct {
-	Kind   string
-	At     token.Pos
-	Text   string
-	Args   []*Expr
-	Lambda *Function
-	Range  token.Span
+	Kind        string
+	At          token.Pos
+	Text        string
+	Args        []*Expr
+	Lambda      *Function
+	StringValue any // decoded string cached in its runtime representation
+	Range       token.Span
 }

@@ -36,7 +36,14 @@ type function struct {
 	anonymous        bool
 	captured         map[string]any
 }
+
+// A builtin may use individual arguments, but must not retain the argument slice.
 type builtin func(*machine, token.Pos, []any) any
+
+const (
+	callScratchDepth = 32
+	callScratchWidth = 4
+)
 
 type machine struct {
 	extension                      string
@@ -48,6 +55,7 @@ type machine struct {
 	out                            io.Writer
 	scriptArgs                     []string
 	network                        networkPolicy
+	callScratch                    *[callScratchDepth][callScratchWidth]any
 	closures                       map[*ast.Expr]*closurePlan
 	loaded                         map[string]*module
 	loading                        map[string]bool
@@ -741,7 +749,7 @@ func (m *machine) eval(f *frame, e *ast.Expr) any {
 	case "float":
 		return m.floatLiteral(e)
 	case "string":
-		return e.Text
+		return e.StringValue
 	case "true":
 		return true
 	case "false":
@@ -781,9 +789,23 @@ func (m *machine) eval(f *frame, e *ast.Expr) any {
 		m.fail(e.At, "package %s does not export %s", mod.name, e.Text)
 	case "call":
 		target := m.eval(f, e.Args[0])
-		args := make([]any, 0, len(e.Args)-1)
-		for _, x := range e.Args[1:] {
-			args = append(args, m.eval(f, x))
+		n := len(e.Args) - 1
+		var args []any
+		if n != 0 {
+			if n <= callScratchWidth && m.nesting <= callScratchDepth {
+				// Calls entered while evaluating arguments or running a
+				// callee use a deeper slot; they cannot overwrite ours.
+				if m.callScratch == nil {
+					m.callScratch = new([callScratchDepth][callScratchWidth]any)
+				}
+				args = m.callScratch[m.nesting-1][:n:n]
+				defer clear(args)
+			} else {
+				args = make([]any, n)
+			}
+		}
+		for i, x := range e.Args[1:] {
+			args[i] = m.eval(f, x)
 		}
 		switch v := target.(type) {
 		case *function:

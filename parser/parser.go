@@ -421,7 +421,9 @@ func (p *parser) expr(min int) *ast.Expr {
 	t := p.read()
 	x := &ast.Expr{Kind: string(t.Kind), At: t.At, Text: t.Text}
 	switch t.Kind {
-	case token.Identifier, token.Integer, token.Float, token.String, "true", "false", "null":
+	case token.String:
+		x.StringValue = t.Text
+	case token.Identifier, token.Integer, token.Float, "true", "false", "null":
 	case "fun":
 		if p.repl {
 			p.unexpected(t, "anonymous functions are not available in the REPL yet")
