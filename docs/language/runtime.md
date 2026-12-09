@@ -18,7 +18,7 @@ Imports come after the package line, before functions. Use import helper,
 import enc/json, import helper as H, a quoted path, or grouped imports in
 parentheses. Import aliases are file-scoped. Named local paths resolve
 below the entry file's directory, not against the caller's working directory.
-enc/json, collections/dict, collections/list, core/result, io/text, os/cli, core/test, math, and strconv are reserved
+enc/json, collections/dict, collections/list, core/result, io/text, os/cli, core/test, math, random, and strconv are reserved
 built-in packages. Absolute paths, parent
 segments, imports escaping the program root, and cycles are rejected.
 Package-level functions whose names begin with an uppercase Unicode letter
@@ -172,6 +172,31 @@ out-of-range input. `strconv.TryParseInt(s)` returns a `Result` instead:
 or `out_of_range` for well-formed text outside the Int range. Wrong argument
 types, wrong argument counts, and execution limits still stop the run.
 Neither form trims or modifies the input.
+
+## Random numbers
+
+Import `random` and create a generator with `random.New(seed)`, where
+`seed` is any signed `Int`. Draw a uniform integer from `0` through
+`n - 1` with `random.IntN(rng, n)`; a die roll is
+`1 + random.IntN(rng, 6)`. A nonpositive or non-Int bound fails with
+`N3008` at the call site before consuming any draws.
+
+Generators are opaque values. Assignment and argument passing share the
+same state. Calling `New` again creates an independent generator object,
+not a guarantee of statistically independent streams. Nutria preserves
+the sequence for the same seed and draw calls across releases and
+between native and WebAssembly. The initial algorithm is SplitMix64
+with unsigned 64-bit wraparound from the seed's bit pattern. Draw
+64-bit words until one is at least `2^64 mod n`, then return its
+remainder modulo `n`. Even `IntN(rng, 1)` consumes one word and returns
+zero. Each attempted draw counts against the execution budget.
+
+For a fresh seed in a normal run, explicitly call `random.SystemSeed()`
+and pass the returned `Int` to `New`. It reads eight bytes from the
+host's secure entropy source. Save the resulting exact integer to replay
+the draws. `SystemSeed()` fails with `N3008` during tests, including
+calls through helpers and process fixtures. The generator is for
+simulations, games, and sampling, **not for secrets or tokens**.
 
 ## Collections and iteration
 

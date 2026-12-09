@@ -39,6 +39,8 @@ func runCLIWithInput(args []string, stdin io.Reader, stdout, stderr io.Writer) i
 		allowNet = append(allowNet, value)
 		return nil
 	})
+	// The test runner starts fatal fixtures in script mode with entropy disabled.
+	testFixture := parser.Bool("test-fixture", false, "run a subprocess test fixture")
 	check := parser.Bool("check", false, "check source without running it")
 	repl := parser.Bool("repl", false, "start a one-line interactive session")
 	format := parser.String("diagnostic-format", "text", "text or json")
@@ -81,7 +83,7 @@ func runCLIWithInput(args []string, stdin io.Reader, stdout, stderr io.Writer) i
 		return 0
 	}
 	err := compiler.RunWithOptions(parser.Arg(0), stdout, compiler.RunOptions{
-		Args: parser.Args()[1:], AllowNet: allowNet, IncludeSource: *format == "text",
+		Args: parser.Args()[1:], AllowNet: allowNet, IncludeSource: *format == "text", TestFixture: *testFixture,
 	})
 	if err == nil {
 		return 0

@@ -33,13 +33,9 @@ func CheckIntProperty(seed uint64, replay *int64, run func(int64) error) (*Prope
 		}
 	}
 	// SplitMix64 specifies the bit sequence independently of Go and JS randomness.
-	state := seed
+	state := splitMix64(seed)
 	for i := 0; i < PropertySamples; i++ {
-		state += 0x9e3779b97f4a7c15
-		z := state
-		z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9
-		z = (z ^ (z >> 27)) * 0x94d049bb133111eb
-		if failure, err := check(int64(z ^ (z >> 31))); err != nil {
+		if failure, err := check(int64(state.next())); err != nil {
 			return failure, err
 		}
 	}

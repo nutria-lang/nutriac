@@ -48,6 +48,7 @@ const (
 type machine struct {
 	extension                      string
 	testing                        bool
+	testFixture                    bool
 	sourceBytes                    int
 	sources                        map[string]string
 	check                          *checkState
@@ -86,6 +87,8 @@ type RunOptions struct {
 	// AllowNet contains exact HTTPS hosts or the reserved grant "all".
 	AllowNet      []string
 	IncludeSource bool
+	// TestFixture restricts a subprocess fixture without enabling test assertions.
+	TestFixture bool
 }
 
 // RunWithOptions executes one package with an independent argument snapshot.
@@ -94,7 +97,7 @@ func RunWithOptions(filename string, out io.Writer, options RunOptions) (err err
 	if err != nil {
 		return err
 	}
-	m := machine{network: policy}
+	m := machine{network: policy, testFixture: options.TestFixture}
 	if len(options.Args) != 0 {
 		if err := checkScriptArgs(options.Args); err != nil {
 			return err
@@ -970,6 +973,8 @@ func (m *machine) writeValue(at token.Pos, v any, repr bool) {
 			appendText("<function " + x.decl.Name.Text + ">")
 		case builtin:
 			appendText("<builtin>")
+		case *randomGenerator:
+			appendText("<random generator>")
 		case inputResult:
 			if x.failure == nil {
 				appendText("<result ok>")
