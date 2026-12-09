@@ -41,3 +41,19 @@ for op in '~' '<<=' '>>=' '&=' '^=' '|=' '&' '^' '|' '<<' '>>'; do
     grep 'operator' "$fixture/captures" | grep -F "text: \`$op\`" >/dev/null
 done
 printf '%s\n' 'PASS: all bitwise and compound operators tokenize for highlighting'
+
+cat > "$fixture/guard.nutria" <<'NUTRIA'
+pkg main
+fun Main() {
+    match 7 {
+        case Int(n) if n < 2 && Read({"case": n}) { Println(n) }
+        case Int(n) { Println(n) }
+        else {}
+    }
+}
+NUTRIA
+tree-sitter parse --quiet "$fixture/guard.nutria"
+tree-sitter query ../zed/languages/nutria/highlights.scm "$fixture/guard.nutria" > "$fixture/guard-captures"
+test "$(grep -c 'keyword.*text: `case`' "$fixture/guard-captures")" = 2
+test "$(grep -c 'keyword.*text: `if`' "$fixture/guard-captures")" = 1
+printf '%s\n' 'PASS: a guard preserves highlighting for its case and following arms'

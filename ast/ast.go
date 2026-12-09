@@ -43,6 +43,7 @@ type ValueMatchArm struct {
 	Pattern token.Token
 	Type    string
 	Literal any
+	Guard   *Expr // optional Boolean predicate on a type case
 	MatchArm
 }
 type ResultMatch struct {

@@ -45,7 +45,7 @@ func (m *machine) validateBindingsIn(fn *function, visible map[string]token.Pos)
 	// A zero owner is an ordinary function local. Positive owners are
 	// lexical closure depths, independent of runtime invocation.
 	var owners map[string]int
-	var checkBlock func([]ast.Stmt, []token.Token) bool
+	var checkBlock func([]ast.Stmt, []token.Token, *ast.Expr) bool
 	stop := func() bool { return query == nil && m.diagnosticLimitReached() }
 	checkExpr := func(root *ast.Expr) {
 		if root == nil || stop() {
@@ -74,7 +74,7 @@ func (m *machine) validateBindingsIn(fn *function, visible map[string]token.Pos)
 					owners = make(map[string]int)
 				}
 				scopes = append(scopes, scope)
-				checkBlock(e.Lambda.Body, e.Lambda.Params)
+				checkBlock(e.Lambda.Body, e.Lambda.Params, nil)
 				scopes = scopes[:len(scopes)-1]
 				continue
 			}
@@ -141,7 +141,7 @@ func (m *machine) validateBindingsIn(fn *function, visible map[string]token.Pos)
 	}
 	// Return whether the block can reach its end. This is intentionally
 	// structural: no constant folding, call analysis or loop prediction.
-	checkBlock = func(stmts []ast.Stmt, bindings []token.Token) bool {
+	checkBlock = func(stmts []ast.Stmt, bindings []token.Token, guard *ast.Expr) bool {
 		fallsThrough := true
 		reportedDead := false
 		var exitsAt token.Pos
@@ -168,6 +168,7 @@ func (m *machine) validateBindingsIn(fn *function, visible map[string]token.Pos)
 		for _, name := range bindings {
 			bind(name)
 		}
+		checkExpr(guard)
 		for _, s := range stmts {
 			if stop() {
 				break
@@ -208,13 +209,13 @@ func (m *machine) validateBindingsIn(fn *function, visible map[string]token.Pos)
 			case "let":
 				bind(s.Names[0])
 			case "if":
-				a := checkBlock(s.Body, nil)
-				b := checkBlock(s.Else, nil)
+				a := checkBlock(s.Body, nil, nil)
+				b := checkBlock(s.Else, nil, nil)
 				next = a || b
 				kind = "if branches that always exit"
 			case "match":
-				a := checkBlock(s.Match.Success.Body, s.Match.Success.Names)
-				b := checkBlock(s.Match.Failure.Body, s.Match.Failure.Names)
+				a := checkBlock(s.Match.Success.Body, s.Match.Success.Names, nil)
+				b := checkBlock(s.Match.Failure.Body, s.Match.Failure.Names, nil)
 				next = a || b
 				kind = "match arms that always exit"
 			case "matchValue":
@@ -224,14 +225,14 @@ func (m *machine) validateBindingsIn(fn *function, visible map[string]token.Pos)
 					if stop() {
 						break
 					}
-					next = checkBlock(arm.Body, arm.Names) || next
+					next = checkBlock(arm.Body, arm.Names, arm.Guard) || next
 				}
-				next = checkBlock(s.Else, nil) || next
+				next = checkBlock(s.Else, nil, nil) || next
 				kind = "match arms that always exit"
 			case "for":
-				checkBlock(s.Body, s.Names)
+				checkBlock(s.Body, s.Names, nil)
 			case "forCondition":
-				checkBlock(s.Body, nil)
+				checkBlock(s.Body, nil, nil)
 			}
 			if fallsThrough && !next {
 				fallsThrough, exitsAt, exitKind = false, s.At, kind
@@ -246,7 +247,7 @@ func (m *machine) validateBindingsIn(fn *function, visible map[string]token.Pos)
 		}
 		return fallsThrough
 	}
-	checkBlock(fn.decl.Body, nil)
+	checkBlock(fn.decl.Body, nil, nil)
 }
 
 // An assignment's AST position may refer to the operator, not where the

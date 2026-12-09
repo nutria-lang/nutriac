@@ -32,7 +32,7 @@ func (m *machine) validateCases(arms []ast.ValueMatchArm) {
 				continue
 			}
 			if prior, ok := types[arm.Type]; ok {
-				unreachable(prior, "Remove the duplicate type case.")
+				unreachable(prior, "Remove this case or narrow the earlier case with a guard.")
 				continue
 			}
 			if yes, ok := literals[true]; arm.Type == "Bool" && ok {
@@ -41,7 +41,10 @@ func (m *machine) validateCases(arms []ast.ValueMatchArm) {
 					continue
 				}
 			}
-			types[arm.Type] = t.At
+			// A guarded type arm does not prove coverage of any value.
+			if arm.Guard == nil {
+				types[arm.Type] = t.At
+			}
 			continue
 		}
 		if prior, ok := types[contractKind(arm.Literal)]; ok {
@@ -66,7 +69,10 @@ func (m *machine) matchValue(f *frame, s ast.Stmt) (any, flow) {
 		m.step(arm.Pattern.At)
 		if arm.Type != "" {
 			if kind == arm.Type {
-				return m.block(f, arm.Body, armScope(arm.Names, []any{value}))
+				result, outcome := m.blockWhen(f, arm.Body, armScope(arm.Names, []any{value}), arm.Guard)
+				if outcome != flowSkipArm {
+					return result, outcome
+				}
 			}
 		} else if m.binary(arm.Pattern.At, "==", value, arm.Literal).(bool) {
 			return m.block(f, arm.Body, nil)
