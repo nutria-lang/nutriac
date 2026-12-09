@@ -28,6 +28,42 @@ with `--diagnostic-format=json` (before the entry file) for one JSON record
 per case, or rerun a single case with `--match "exact test name"`. The suite
 exits with status 1 for failed tests and 2 for invalid invocation or setup.
 
+## Property tests
+
+Give a test one `Int` parameter to check the same rule against many inputs:
+
+```nutria
+test "absolute value is exact unless it overflows"(n: Int) {
+    let magnitude = math.TryAbs(n)
+    if n == -9223372036854775808 {
+        test.ExpectError(magnitude, "out_of_range")
+    } elseif n < 0 {
+        test.Equal(result.Value(magnitude), -n)
+    } else {
+        test.Equal(result.Value(magnitude), n)
+    }
+}
+```
+
+The runner tries eight fixed edge cases first (including both Int bounds
+and integers beyond JavaScript's safe integer range), then 128 generated
+signed 64-bit integers. Each input gets a fresh runtime and, in the CLI,
+a fresh copy of its declared test files. The default seed is 1. Pass
+`--seed 42` to sample a different sequence without skipping the edge cases.
+
+A property counts as one test. The runner stops that property at the first
+failing input, reports the original diagnostic, and prints a replay command.
+Replaying runs just that input, without requiring the original seed:
+
+```sh
+nutria test --match "absolute value is exact unless it overflows" --replay=-9223372036854775808 examples/numeric_bounds/main.nutria
+```
+
+JSON failure records for properties add `property.input` and `property.seed`
+as exact decimal strings. Ordinary test records are unchanged.
+This version generates only one Int per property; it doesn't shrink failures
+or simulate I/O.
+
 ## Declared fixtures and fatal diagnostics
 
 Place an optional `.nutria-tests.json` next to the entry file:
@@ -64,5 +100,3 @@ the previous report's bytes remain unchanged.
 All top-level [examples](../../examples) have co-located tests. CI runs
 `nutria test` on each package. The [runner example](../../examples/testing)
 exercises all three paths.
-Seeded generators, shrinking, and simulated I/O are not part of this first
-version.

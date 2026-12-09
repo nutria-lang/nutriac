@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -37,8 +38,9 @@ type fatalFixture struct {
 }
 
 type suiteCase struct {
-	name string
-	run  func() error
+	name     string
+	property bool
+	run      func(*int64) (executed bool, err error)
 }
 
 func runTestSuite(args []string, stdout, stderr io.Writer) int {
@@ -46,6 +48,8 @@ func runTestSuite(args []string, stdout, stderr io.Writer) int {
 	flags.SetOutput(stderr)
 	format := flags.String("diagnostic-format", "text", "text or json")
 	match := flags.String("match", "", "run one case by its exact name")
+	seedText := flags.String("seed", strconv.FormatUint(compiler.DefaultPropertySeed, 10), "unsigned decimal seed for generated property inputs")
+	replay := flags.String("replay", "", "run one exact decimal Int input for a property selected by --match")
 	if err := flags.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return 0
@@ -53,8 +57,27 @@ func runTestSuite(args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 	if flags.NArg() != 1 || (*format != "text" && *format != "json") {
-		fmt.Fprintln(stderr, "usage: nutria test [--diagnostic-format=text|json] [--match name] <file.nutria>")
+		fmt.Fprintln(stderr, "usage: nutria test [--diagnostic-format=text|json] [--match name] [--seed n] [--replay int] <file.nutria>")
 		return 2
+	}
+	seed, err := strconv.ParseUint(*seedText, 10, 64)
+	if err != nil {
+		writeDiagnostic(stderr, fmt.Errorf("--seed needs an unsigned decimal 64-bit integer"), *format, false)
+		return 2
+	}
+	var exact *int64
+	flags.Visit(func(f *flag.Flag) {
+		if f.Name == "replay" {
+			exact = new(int64)
+		}
+	})
+	if exact != nil {
+		n, err := strconv.ParseInt(*replay, 10, 64)
+		if err != nil || *match == "" {
+			writeDiagnostic(stderr, fmt.Errorf("--replay needs a signed decimal Int and an exact --match name"), *format, false)
+			return 2
+		}
+		*exact = n
 	}
 	cases, err := prepareTestSuite(flags.Arg(0))
 	if err != nil {
@@ -68,7 +91,25 @@ func runTestSuite(args []string, stdout, stderr io.Writer) int {
 		if *match != "" && test.name != *match {
 			continue
 		}
-		err := test.run()
+		var failure *compiler.PropertyFailure
+		var err error
+		if test.property {
+			var executed bool
+			failure, err = compiler.CheckIntProperty(seed, exact, func(input int64) error {
+				var runErr error
+				executed, runErr = test.run(&input)
+				return runErr
+			})
+			if !executed {
+				failure = nil // Fixture setup is not a counterexample.
+			}
+		} else {
+			if exact != nil {
+				writeDiagnostic(stderr, fmt.Errorf("--replay requires a property test, not %q", test.name), *format, false)
+				return 2
+			}
+			_, err = test.run(nil)
+		}
 		if err == nil {
 			passed++
 		} else {
@@ -76,10 +117,11 @@ func runTestSuite(args []string, stdout, stderr io.Writer) int {
 		}
 		if *format == "json" {
 			report := struct {
-				Case       string          `json:"test"`
-				Status     string          `json:"status"`
-				Diagnostic json.RawMessage `json:"diagnostic,omitempty"`
-			}{Case: test.name, Status: "pass"}
+				Case       string                    `json:"test"`
+				Status     string                    `json:"status"`
+				Diagnostic json.RawMessage           `json:"diagnostic,omitempty"`
+				Property   *compiler.PropertyFailure `json:"property,omitempty"`
+			}{Case: test.name, Status: "pass", Property: failure}
 			if err != nil {
 				report.Status = "fail"
 				var buf bytes.Buffer
@@ -94,6 +136,13 @@ func runTestSuite(args []string, stdout, stderr io.Writer) int {
 		} else {
 			fmt.Fprintln(stderr, "FAIL", safeText(test.name, 128))
 			writeDiagnostic(stderr, err, "text", useColor(stderr, "auto"))
+			if failure != nil {
+				fmt.Fprintf(stderr, "counterexample: %s (seed %s)\n", failure.Input, failure.Seed)
+				if strings.IndexFunc(test.name+flags.Arg(0), unicode.IsControl) < 0 {
+					fmt.Fprintf(stderr, "replay: nutria test --match %s --replay=%s -- %s\n",
+						testShellQuote(test.name), failure.Input, testShellQuote(flags.Arg(0)))
+				}
+			}
 		}
 	}
 	if passed+failed == 0 {
@@ -107,6 +156,10 @@ func runTestSuite(args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 	return 0
+}
+
+func testShellQuote(s string) string {
+	return "'" + strings.ReplaceAll(s, "'", "'\"'\"'") + "'"
 }
 
 func prepareTestSuite(entry string) ([]suiteCase, error) {
@@ -136,10 +189,13 @@ func prepareTestSuite(entry string) ([]suiteCase, error) {
 		n := name
 		files := append(append([]string(nil), plan.Sources...), manifest.Fixtures[n]...)
 		names[n] = true
-		cases = append(cases, suiteCase{name: n, run: func() error {
-			return withTestFiles(root, files, func(tmp string) error {
-				return testDiagnosticPath(compiler.RunTest(filepath.Join(tmp, filename), n, io.Discard), tmp, root)
+		cases = append(cases, suiteCase{name: n, property: plan.Properties[n], run: func(input *int64) (bool, error) {
+			executed := false
+			err := withTestFiles(root, files, func(tmp string) error {
+				executed = true
+				return testDiagnosticPath(compiler.RunTestInput(filepath.Join(tmp, filename), n, io.Discard, input), tmp, root)
 			})
+			return executed, err
 		}})
 	}
 	for name := range manifest.Fixtures {
@@ -166,8 +222,8 @@ func prepareTestSuite(entry string) ([]suiteCase, error) {
 			return nil, fmt.Errorf("invalid report fixture path %q", f.Report)
 		}
 		names[f.Name] = true
-		cases = append(cases, suiteCase{name: f.Name, run: func() error {
-			return runFatalFixture(exe, root, fixture)
+		cases = append(cases, suiteCase{name: f.Name, run: func(_ *int64) (bool, error) {
+			return true, runFatalFixture(exe, root, fixture)
 		}})
 	}
 	return cases, nil

@@ -1,6 +1,7 @@
 package compiler
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"path/filepath"
@@ -12,8 +13,9 @@ import (
 // TestPlan describes declared tests and the loaded source graph. Inputs
 // other than those source files are supplied separately by the test runner.
 type TestPlan struct {
-	Cases   []string
-	Sources []string // paths relative to the entry package directory
+	Cases      []string
+	Properties map[string]bool // cases with one generated Int input
+	Sources    []string        // paths relative to the entry package directory
 }
 
 func DiscoverTests(filename string) (plan TestPlan, err error) {
@@ -21,7 +23,14 @@ func DiscoverTests(filename string) (plan TestPlan, err error) {
 	defer m.captureDiagnostic(&err)
 	pkg, _ := m.preparePackage(filename, io.Discard, true)
 	for _, t := range pkg.tests {
-		plan.Cases = append(plan.Cases, t.decl.Name.Text)
+		name := t.decl.Name.Text
+		plan.Cases = append(plan.Cases, name)
+		if len(t.decl.Params) != 0 {
+			if plan.Properties == nil {
+				plan.Properties = make(map[string]bool)
+			}
+			plan.Properties[name] = true
+		}
 	}
 	for source := range m.sources {
 		rel, err := filepath.Rel(m.root, source)
@@ -35,14 +44,49 @@ func DiscoverTests(filename string) (plan TestPlan, err error) {
 }
 
 // RunTest runs one declaration in a new machine. It does not call Main.
-func RunTest(filename, name string, out io.Writer) (err error) {
+func RunTest(filename, name string, out io.Writer) error {
+	return runTestInput(filename, name, out, nil, true)
+}
+
+// RunTestInput runs one test or one concrete property input in a fresh machine.
+func RunTestInput(filename, name string, out io.Writer, input *int64) error {
+	return runTestInput(filename, name, out, input, false)
+}
+
+func runTestInput(filename, name string, out io.Writer, input *int64, generate bool) (err error) {
 	m := machine{testing: true}
 	defer m.captureDiagnostic(&err)
 	pkg, at := m.preparePackage(filename, out, true)
 	for _, t := range pkg.tests {
 		if t.decl.Name.Text == name {
 			m.validateBindings(t)
-			m.call(t, t.decl.Name.At, nil)
+			if input == nil {
+				if len(t.decl.Params) != 0 {
+					if !generate {
+						m.fail(t.decl.Name.At, "property test %q requires an Int input", name)
+					}
+					failure, err := CheckIntProperty(DefaultPropertySeed, nil, func(n int64) error {
+						return RunTestInput(filename, name, out, &n)
+					})
+					if failure == nil {
+						return err
+					}
+					suffix := fmt.Sprintf(" (counterexample: %s, seed: %s)", failure.Input, failure.Seed)
+					var diag *token.Diagnostic
+					if errors.As(err, &diag) {
+						d := *diag
+						d.Message += suffix
+						return &d
+					}
+					return fmt.Errorf("%w%s", err, suffix)
+				}
+				m.call(t, t.decl.Name.At, nil)
+			} else {
+				if len(t.decl.Params) == 0 {
+					m.fail(t.decl.Name.At, "ordinary test %q does not take a replay input", name)
+				}
+				m.call(t, t.decl.Name.At, []any{*input})
+			}
 			return nil
 		}
 	}

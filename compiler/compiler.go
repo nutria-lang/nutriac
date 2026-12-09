@@ -393,10 +393,11 @@ func (m *machine) load(dir string, at token.Pos) *module {
 					m.fail(decl.Name.At, "test block limit exceeded")
 				}
 				testNames[name] = true
-				pkg.tests = append(pkg.tests, &function{
-					decl: ast.Function{Name: decl.Name, Body: decl.Body},
-					pkg:  pkg, imports: imports,
-				})
+				testFunc := ast.Function{Name: decl.Name, Body: decl.Body}
+				if decl.Input != nil {
+					testFunc.Params = []token.Token{*decl.Input}
+				}
+				pkg.tests = append(pkg.tests, m.newFunction(testFunc, pkg, imports, ambiguousImports))
 			}
 		}
 		for _, decl := range file.Functions {
