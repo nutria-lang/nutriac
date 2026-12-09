@@ -185,6 +185,13 @@ independent, shallow copy using integer bounds
 yield an empty list. Nested objects stay shared. Copying entries counts
 against the execution budget. Indexed writes still apply only to dictionaries.
 
+`list.Reverse(xs)` returns a new shallow copy in reverse order without
+changing `xs`. For example, `list.Reverse([1, 2, 3])` yields `[3, 2, 1]`.
+Appending to either list does not change the other list, but any nested
+objects are still shared. Reversing a list takes time and space
+proportional to its length and counts each copied entry against the
+execution budget.
+
 `list.Sorted(xs, ComesBefore)` returns a stable shallow copy. The named
 Nutria callback takes two values and must return a boolean: true only
 when the first value should precede the second. Equal items (neither

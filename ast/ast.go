@@ -9,8 +9,9 @@ type Program struct {
 	Tests     []Test
 }
 type Test struct {
-	Name token.Token
-	Body []Stmt
+	Name  token.Token
+	Input *token.Token // a generated Int for parameterized tests
+	Body  []Stmt
 }
 type Import struct {
 	Path  string

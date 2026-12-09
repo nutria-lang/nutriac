@@ -135,8 +135,25 @@ func (p *parser) program() *ast.Program {
 		if p.at(token.Identifier) && p.cur().Text == "test" {
 			p.read()
 			name := p.need(token.String)
+			var input *token.Token
+			if p.eat("(") {
+				p.nl()
+				param := p.need(token.Identifier)
+				if param.Text == "_" {
+					p.fail(param.At, "property test input must have a name")
+				}
+				p.need(":")
+				p.nl()
+				kind := p.need(token.Identifier)
+				if kind.Text != "Int" {
+					p.fail(kind.At, "property tests currently generate Int inputs only")
+				}
+				p.nl()
+				p.need(")")
+				input = &param
+			}
 			p.nl()
-			out.Tests = append(out.Tests, ast.Test{Name: name, Body: p.block()})
+			out.Tests = append(out.Tests, ast.Test{Name: name, Input: input, Body: p.block()})
 			p.end()
 			continue
 		}

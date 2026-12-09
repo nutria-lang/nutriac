@@ -32,3 +32,14 @@ test "abs overflow is recoverable without rounding large integers" {
     test.ExpectError(math.TryAbs(-9223372036854775808), "out_of_range")
     test.Equal(result.Value(math.TryAbs(-9007199254740993)), 9007199254740993)
 }
+
+test "absolute value is exact unless it overflows"(n: Int) {
+    let magnitude = math.TryAbs(n)
+    if n == -9223372036854775808 {
+        test.ExpectError(magnitude, "out_of_range")
+    } elseif n < 0 {
+        test.Equal(result.Value(magnitude), -n)
+    } else {
+        test.Equal(result.Value(magnitude), n)
+    }
+}

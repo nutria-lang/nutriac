@@ -57,6 +57,34 @@ fun Visit(items) { for item := items { ret item } }
 	}
 }
 
+func TestListReverse(t *testing.T) {
+	entry := source(t, t.TempDir(), "main.nutria", listImports+`fun Main() {
+  let original = [1, {"count": 2}, 3, 1]
+  for item := original {
+    let reversed = list.Reverse(original)
+    Println(json.Dumps(reversed))
+    list.Append(reversed, 9)
+    reversed[2]["count"] = 7
+    Println(json.Dumps(original), json.Dumps(list.Reverse(reversed)))
+    break
+  }
+  let single = [null]
+  let reversedSingle = list.Reverse(single)
+  list.Append(reversedSingle, 8)
+  let empty = []
+  let reversedEmpty = list.Reverse(empty)
+  Println(json.Dumps(reversedEmpty))
+  list.Append(reversedEmpty, 42)
+  Println(json.Dumps(single), json.Dumps(empty), json.Dumps(reversedSingle), json.Dumps(reversedEmpty))
+}
+`)
+	var out bytes.Buffer
+	want := "[1,3,{\"count\":2},1]\n[1,{\"count\":7},3,1] [9,1,{\"count\":7},3,1]\n[]\n[null] [] [null,8] [42]\n"
+	if err := Run(entry, &out); err != nil || out.String() != want {
+		t.Fatalf("got %q, %v; want %q", out.String(), err, want)
+	}
+}
+
 func TestListDiagnostics(t *testing.T) {
 	for _, tc := range []struct{ name, body, helper, want string }{
 		{"alias guard", `let xs = [1]; let alias = xs; for item := xs { Add(alias, item) }`, `fun Add(items, item) { list.Append(items, item) }`, "cannot append to a list during iteration"},
@@ -69,6 +97,10 @@ func TestListDiagnostics(t *testing.T) {
 		{"wrong receiver", `list.Append({}, 1)`, "", "list.Append expects a list, got dictionary"},
 		{"extra append argument", `list.Append([], 1, 2)`, "", "expects a list and one item"},
 		{"missing slice argument", `list.Slice([], 0)`, "", "expects a list, start, and end"},
+		{"reverse receiver", `list.Reverse({})`, "", "list.Reverse expects a list, got dictionary"},
+		{"reverse missing argument", `list.Reverse()`, "", "list.Reverse expects one list"},
+		{"reverse extra argument", `list.Reverse([], [])`, "", "list.Reverse expects one list"},
+		{"reverse work bounded", `let xs = []; for i := 1..1000 { list.Append(xs, i) }; for j := 1..2000 { list.Reverse(xs) }`, "", "execution step limit exceeded"},
 		{"only dictionary indexed writes", `let xs = [1]; xs[0] = 2`, "", "requires a dictionary, got list"},
 		{"self reference", `let xs = []; list.Append(xs, xs); json.Dumps(xs)`, "", "cannot encode cyclic collection as JSON"},
 		{"mixed cycle", `let xs = []; let d = {"list":xs}; list.Append(xs, d); json.Dumps(d)`, "", "cannot encode cyclic collection as JSON"},

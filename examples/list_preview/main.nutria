@@ -56,3 +56,10 @@ test "short and empty previews report zero omissions" {
     test.Equal(empty["rows"], 0)
     test.Equal(empty["preview"][0]["omitted"], 0)
 }
+
+test "reversing a list leaves the original order intact" {
+    let recent = ["Monday", "Tuesday", "Wednesday"]
+    let newestFirst = list.Reverse(recent)
+    test.Equal(json.Dumps(newestFirst), "[\"Wednesday\",\"Tuesday\",\"Monday\"]")
+    test.Equal(recent[0], "Monday")
+}

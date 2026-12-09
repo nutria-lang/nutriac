@@ -24,6 +24,19 @@ func listModule() *module {
 			xs.items = append(xs.items, args[1])
 			return nil
 		},
+		"Reverse": func(m *machine, at token.Pos, args []any) any {
+			if len(args) != 1 {
+				m.fail(at, "list.Reverse expects one list")
+			}
+			xs := m.requireList(at, "list.Reverse", args[0])
+			length := len(xs.items)
+			m.charge(at, length)
+			items := make([]any, length)
+			for i, item := range xs.items {
+				items[length-1-i] = item
+			}
+			return &list{items: items}
+		},
 		"Sorted": func(m *machine, at token.Pos, args []any) any {
 			if len(args) != 2 {
 				m.fail(at, "list.Sorted expects a list and a comparator")
