@@ -18,6 +18,15 @@ func (p *parser) valueMatch(s ast.Stmt) ast.Stmt {
 		p.nl()
 		arm := p.valuePattern()
 		p.nl()
+		if p.eat("if") {
+			if arm.Type == "" {
+				p.unexpected(p.ts[p.i-1], "a match guard requires a type case, such as case Int(n) if n < 2")
+			}
+			p.nl()
+			arm.Guard = p.expr(1)
+			p.nl()
+			p.checkConditionColon()
+		}
 		arm.Body = p.block()
 		s.Cases = append(s.Cases, arm)
 		p.sep()

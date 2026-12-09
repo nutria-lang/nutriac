@@ -551,15 +551,23 @@ const (
 	flowReturn
 	flowBreak
 	flowContinue
+	flowSkipArm // internal to guarded ordinary match
 )
 
 func (m *machine) block(f *frame, stmts []ast.Stmt, scope map[string]any) (any, flow) {
+	return m.blockWhen(f, stmts, scope, nil)
+}
+
+func (m *machine) blockWhen(f *frame, stmts []ast.Stmt, scope map[string]any, guard *ast.Expr) (any, flow) {
 	f.scopes = append(f.scopes, scope)
 	defer func() {
 		i := len(f.scopes) - 1
 		f.scopes[i] = nil
 		f.scopes = f.scopes[:i]
 	}()
+	if guard != nil && !m.boolean(guard.At, m.eval(f, guard)) {
+		return nil, flowSkipArm
+	}
 	for _, s := range stmts {
 		m.step(s.At)
 		switch s.Kind {

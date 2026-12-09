@@ -32,11 +32,16 @@ module.exports = grammar({
     value_arm: $ => seq(
       alias('case', $.case_keyword),
       choice(
-        seq($.identifier, optional($.paren_group)),
+        seq($.identifier, optional($.paren_group), optional($._type_guard)),
         seq(optional($.operator), $.number),
         $.boolean, $.null, $.string,
       ),
       $.brace_group,
+    ),
+    _type_guard: $ => seq(
+      alias('if', $.keyword),
+      $._match_operand,
+      repeat(seq($.operator, $._match_operand)),
     ),
     result_arm: $ => seq($.identifier, $.paren_group, $.brace_group),
     fallback_arm: $ => seq(alias('else', $.keyword), $.brace_group),

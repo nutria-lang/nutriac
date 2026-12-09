@@ -387,7 +387,19 @@
           "named": true
         },
         {
+          "type": "delimiter",
+          "named": true
+        },
+        {
           "type": "identifier",
+          "named": true
+        },
+        {
+          "type": "keyword",
+          "named": true
+        },
+        {
+          "type": "list_group",
           "named": true
         },
         {
