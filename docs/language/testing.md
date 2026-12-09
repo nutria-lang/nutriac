@@ -30,9 +30,17 @@ exits with status 1 for failed tests and 2 for invalid invocation or setup.
 
 ## Property tests
 
-Give a test one `Int` parameter to check the same rule against many inputs:
+In Nutria v0.9.0 and later, give a test one `Int` parameter to check the same rule against many inputs:
 
 ```nutria
+pkg math_properties
+
+import (
+    core/result
+    core/test
+    math
+)
+
 test "absolute value is exact unless it overflows"(n: Int) {
     let magnitude = math.TryAbs(n)
     if n == -9223372036854775808 {
