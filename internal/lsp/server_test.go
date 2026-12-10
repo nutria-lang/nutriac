@@ -111,6 +111,16 @@ func TestUnsavedImportDiagnostics(t *testing.T) {
 	}
 	change(5, good)
 	check(5, 0)
+	shadow := "pkg report\nimport regex as x\nfun Report(){ Println(\"😀\"); let x = 6 }"
+	change(6, shadow)
+	diags = check(6, 1)
+	prefix = strings.Split(strings.Split(shadow, "\n")[2], "x =")[0]
+	if diags[0].Code != "N2005" || diags[0].Range.Start != (position{2, utf16Length(prefix)}) ||
+		diags[0].Range.End.Character-diags[0].Range.Start.Character != 1 {
+		t.Fatalf("incorrect shadowed import range: %+v", diags[0])
+	}
+	change(7, strings.Replace(shadow, "let x =", "let x_ =", 1))
+	check(7, 0)
 	data, err := os.ReadFile(path)
 	if err != nil || string(data) != good {
 		t.Fatal("editor overlay changed disk")

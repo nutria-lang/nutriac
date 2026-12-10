@@ -32,6 +32,7 @@ to classify an error. The JSON omits ANSI, source excerpts, and tracebacks.
 | N1001 | Unexpected token or character |
 | N2001 | Undefined name |
 | N2002 | Unknown match type or unreachable case |
+| N2005 | A local binding would shadow an import alias |
 | N3001 | Argument contract mismatch |
 | N3002 | Index out of bounds |
 | N3009 | Invalid regular expression, call, or regex resource limit |

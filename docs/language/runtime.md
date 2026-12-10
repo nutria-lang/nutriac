@@ -28,6 +28,10 @@ are exported. Lowercase functions are private. pub is reserved.
 The name is visible after its initializer, up to the end of its block.
 Ordinary `=` updates a visible local, parameter, or loop binding in the
 current function. It cannot introduce a name or rebind a package symbol.
+An import alias cannot be shadowed by a local declaration, parameter,
+loop binding, or match binding in the importing file. If an alias is
+x, choose x_ or a descriptive name for the local. Imports in sibling
+files do not reserve local names in this file.
 Branches have separate scopes; each loop iteration has a fresh scope.
 Neither a `let` nor a loop binding may hide a visible local (including
 a parameter or enclosing loop variable). Sibling blocks can reuse names.

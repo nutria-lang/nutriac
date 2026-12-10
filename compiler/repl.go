@@ -48,7 +48,7 @@ func NewREPL(root string, out io.Writer) (*REPL, error) {
 		return nil, errors.New("REPL root must be a directory")
 	}
 	return &REPL{root: root, out: out, frame: frame{
-		fn:     &function{pkg: &module{}, imports: make(map[string]*module)},
+		fn:     &function{pkg: &module{}, imports: make(map[string]*module), importSites: make(map[string]token.Pos)},
 		scopes: []map[string]any{make(map[string]any)},
 	}}, nil
 }
@@ -136,6 +136,7 @@ func (r *REPL) Eval(src string) (err error) {
 		}
 		if mod := standardModule(spec.Path); mod != nil {
 			r.frame.fn.imports[a.Text] = mod
+			r.frame.fn.importSites[a.Text] = a.At
 		} else {
 			m.fail(a.At, "the REPL only imports standard-library packages; got %q", spec.Path)
 		}
