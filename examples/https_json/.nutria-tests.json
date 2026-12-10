@@ -1,5 +1,24 @@
 {
   "fixtures": {
-    "the same report works offline with bundled JSON": ["repo.json"]
+    "the same report works offline with bundled JSON": [
+      "repo.json"
+    ]
+  },
+  "http": {
+    "HTTPS JSON uses the declared response twice": {
+      "https://api.github.com/repos/nutria-lang/nutriac": {
+        "body_file": "repo.json"
+      }
+    },
+    "HTTPS JSON parses malformed response bytes": {
+      "https://api.github.com/repos/nutria-lang/nutriac": {
+        "body_file": "broken.json"
+      }
+    },
+    "HTTPS JSON simulates a timeout without waiting": {
+      "https://api.github.com/repos/nutria-lang/nutriac": {
+        "timeout": true
+      }
+    }
   }
 }

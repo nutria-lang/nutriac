@@ -45,16 +45,22 @@ func DiscoverTests(filename string) (plan TestPlan, err error) {
 
 // RunTest runs one declaration in a new machine. It does not call Main.
 func RunTest(filename, name string, out io.Writer) error {
-	return runTestInput(filename, name, out, nil, true)
+	return runTestInput(filename, name, out, nil, true, HTTPTestResponses{})
 }
 
 // RunTestInput runs one test or one concrete property input in a fresh machine.
 func RunTestInput(filename, name string, out io.Writer, input *int64) error {
-	return runTestInput(filename, name, out, input, false)
+	return RunTestInputWithHTTP(filename, name, out, input, HTTPTestResponses{})
 }
 
-func runTestInput(filename, name string, out io.Writer, input *int64, generate bool) (err error) {
-	m := machine{testing: true}
+// RunTestInputWithHTTP runs one test or concrete property input with its own
+// offline responses. Each call constructs a fresh interpreter.
+func RunTestInputWithHTTP(filename, name string, out io.Writer, input *int64, responses HTTPTestResponses) error {
+	return runTestInput(filename, name, out, input, false, responses)
+}
+
+func runTestInput(filename, name string, out io.Writer, input *int64, generate bool, responses HTTPTestResponses) (err error) {
+	m := machine{testing: true, httpTests: responses}
 	defer m.captureDiagnostic(&err)
 	pkg, at := m.preparePackage(filename, out, true)
 	for _, t := range pkg.tests {
@@ -66,7 +72,7 @@ func runTestInput(filename, name string, out io.Writer, input *int64, generate b
 						m.fail(t.decl.Name.At, "property test %q requires an Int input", name)
 					}
 					failure, err := CheckIntProperty(DefaultPropertySeed, nil, func(n int64) error {
-						return RunTestInput(filename, name, out, &n)
+						return RunTestInputWithHTTP(filename, name, out, &n, responses)
 					})
 					if failure == nil {
 						return err

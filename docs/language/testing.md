@@ -111,3 +111,40 @@ the previous report's bytes remain unchanged.
 All top-level [examples](../../examples) have co-located tests. CI runs
 `nutria test` on each package. The [runner example](../../examples/testing)
 exercises all three paths.
+
+## Declared HTTPS responses
+
+Tests cannot make live HTTPS requests. In `.nutria-tests.json`, declare
+responses under `http`, keyed by test name and then by the exact URL:
+
+```json
+{
+  "http": {
+    "reads a repository": {
+      "https://api.github.com/repos/nutria-lang/nutriac": {
+        "body_file": "repo.json"
+      }
+    },
+    "handles a timeout": {
+      "https://api.github.com/repos/nutria-lang/nutriac": {
+        "timeout": true
+      }
+    }
+  }
+}
+```
+
+Each declared URL has either a relative `body_file` or `timeout: true`.
+A body is parsed by the normal HTTP JSON decoder on each call, so malformed
+bytes return `invalid_json`. A timeout returns the normal `timeout` Result
+immediately. Repeated calls reuse the same response, and each test sees only
+its own URL declarations. Matching is literal, including query order.
+An undeclared URL fails at the call site with `N5002`, with query values
+omitted from the diagnostic. Missing or unsafe body files are test setup
+errors. HTTP body files have the same file size limit as ordinary fixtures;
+declare them separately under `fixtures` only if the script also needs to
+open them directly.
+
+The CLI and WebAssembly test runner use the same fixtures. Running a script
+outside a test does not activate fixtures, and live HTTPS remains unavailable
+in the playground. See [the HTTPS example](../../examples/https_json).

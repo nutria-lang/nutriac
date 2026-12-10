@@ -16,3 +16,10 @@ nutria --allow-net=api.github.com examples/https_json/main.nutria https://api.gi
 
 Both paths print the same two fields. The playground uses the bundled file
 and never makes live network requests.
+
+
+Tests call the same URL with different per-test fixtures: a successful
+response, malformed response bytes, and a simulated timeout. Run still uses
+the bundled file when no URL is supplied. To try the exact-URL guardrail,
+change the URL in `FetchFixture` and click Test; the affected tests fail at
+the call site instead of sending a request.
