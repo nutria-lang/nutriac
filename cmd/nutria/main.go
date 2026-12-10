@@ -83,7 +83,7 @@ func runCLIWithInput(args []string, stdin io.Reader, stdout, stderr io.Writer) i
 		return 0
 	}
 	err := compiler.RunWithOptions(parser.Arg(0), stdout, compiler.RunOptions{
-		Args: parser.Args()[1:], AllowNet: allowNet, IncludeSource: *format == "text", TestFixture: *testFixture,
+		Args: parser.Args()[1:], Input: stdin, AllowNet: allowNet, IncludeSource: *format == "text", TestFixture: *testFixture,
 	})
 	if err == nil {
 		return 0
