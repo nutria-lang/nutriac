@@ -43,6 +43,7 @@ const (
 	InvalidRepeat      = "N3007"
 	InvalidRandom      = "N3008"
 	InvalidRegex       = "N3009"
+	InvalidSplit       = "N3010"
 	ProgramFailure     = "N4001"
 	TestAssertion      = "N5001"
 	MissingHTTPFixture = "N5002"

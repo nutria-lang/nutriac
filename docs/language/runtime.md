@@ -404,6 +404,19 @@ of times. Zero gives an empty string. Negative counts and results larger
 than 1 MiB are rejected before allocation with `N3007`. The limit is in
 UTF-8 bytes. See the [Sierpiński triangle example](../../examples/fractal).
 
+With `import io/text`, `text.Split(s, sep)` requires two strings and a
+nonempty literal separator. It splits from left to right at every
+non-overlapping match and returns a new list. It preserves empty fields:
+`text.Split("a||b|", "|")` returns `["a", "", "b", ""]`.
+If the separator is absent, the result contains the original string; an
+empty input returns `[""]`. It does not trim fields or interpret escapes,
+regular expressions, or CSV quotes.
+
+Each argument is limited to 1 MiB and the result to 16,384 fields. Wrong
+arguments, an empty separator, or a size limit produce `N3010` at the
+call site. No partial list is returned. See the
+[delimited log example](../../examples/text_split).
+
 ## Regular expressions
 
 Import `regex` to search text with Go's RE2-style engine. Lookaround and

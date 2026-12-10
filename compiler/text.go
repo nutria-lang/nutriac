@@ -40,6 +40,7 @@ func textModule() *module {
 		},
 		"WordCounts": (*machine).textWordCounts,
 		"Repeat":     (*machine).repeatText,
+		"Split":      (*machine).splitText,
 		"Words": func(m *machine, at token.Pos, args []any) any {
 			s := m.textArgument(at, "text.Words", args)
 			out := &list{}
@@ -122,4 +123,43 @@ func (m *machine) repeatText(at token.Pos, args []any) any {
 	// Meter produced bytes while leaving a single 1 MiB result usable.
 	m.charge(at, (size+15)/16)
 	return strings.Repeat(s, int(count))
+}
+
+// splitFieldLimit bounds the list allocation even for delimiter-heavy input.
+const splitFieldLimit = 16 * 1024
+
+func (m *machine) splitText(at token.Pos, args []any) any {
+	fail := func(message string) {
+		panic(&token.Diagnostic{At: at, Code: token.InvalidSplit, Message: "text.Split: " + message})
+	}
+	if len(args) != 2 {
+		fail("expected two Strings: input and separator")
+	}
+	s, inputOK := args[0].(string)
+	sep, sepOK := args[1].(string)
+	if !inputOK || !sepOK {
+		fail("expected two Strings: input and separator")
+	}
+	if sep == "" {
+		fail("separator must not be empty")
+	}
+	if len(s) > sourceLimit || len(sep) > sourceLimit {
+		fail("input and separator must each be at most 1 MiB")
+	}
+	// Bound and charge scanning before counting, then charge the result
+	// before allocating it. In particular, never allocate a partial list.
+	m.charge(at, (len(s)+15)/16+(len(sep)+15)/16)
+	fields := strings.Count(s, sep) + 1
+	if fields > splitFieldLimit {
+		fail("result exceeds 16,384 fields")
+	}
+	m.charge(at, fields)
+	items := make([]any, fields)
+	for i := 0; i+1 < fields; i++ {
+		offset := strings.Index(s, sep)
+		items[i] = s[:offset]
+		s = s[offset+len(sep):]
+	}
+	items[fields-1] = s
+	return &list{items: items}
 }
