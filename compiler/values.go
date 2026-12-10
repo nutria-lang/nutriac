@@ -65,6 +65,8 @@ func typeName(v any) string {
 		return "random generator"
 	case *regexPattern:
 		return "compiled regex"
+	case *globPattern:
+		return "compiled glob"
 	case textLines:
 		return "text line stream"
 	case textTryLines:

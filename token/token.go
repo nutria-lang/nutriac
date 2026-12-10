@@ -49,6 +49,7 @@ const (
 	InvalidStdin       = "N3013"
 	InvalidTextMatch   = "N3014"
 	InvalidEnvLookup   = "N3015"
+	InvalidGlob        = "N3016"
 	ProgramFailure     = "N4001"
 	TestAssertion      = "N5001"
 	MissingHTTPFixture = "N5002"

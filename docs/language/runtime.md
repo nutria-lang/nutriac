@@ -3,6 +3,42 @@
 Nutria is dynamically typed. These checks catch specific failures; they
 are not a substitute for a static type system or a sandbox for hostile code.
 
+## Glob matching
+
+`glob.Compile(pattern)` and `glob.TryCompile(pattern)` compile a pattern
+once. `glob.Match(compiled, path)` tests the whole path, case-sensitively.
+Matching never reads the filesystem or normalizes separators, dot
+segments, or case. A slash is the only path separator on every platform.
+
+- `*` matches zero or more characters in a segment; `?` matches one.
+- Classes such as `[abc]`, `[a-z]`, and `[!0-9]` also stay within a segment.
+  A leading `^` may be used for negation too. A backslash escapes a
+  character within a segment; write the separator `/` literally.
+- Whole-segment `**` matches recursively. In `docker/**/*.txt`, it may
+  match zero directory segments. A trailing `docker/**` matches
+  descendants, not `docker` itself. Mixed forms such as `ab**cd` are
+  invalid. Braces are literal; there is no alternation or ignore-file
+  rule ordering in this API.
+
+`nutria --check` diagnoses invalid literal patterns passed to
+`glob.Compile`. Use `glob.TryCompile` for input from config or a file:
+malformed patterns return an `invalid_pattern` Result. Invalid argument
+types, pattern complexity limits, patterns over 4 KiB, and paths over
+64 KiB fail at the call site with `N3016`. Sizes are in bytes.
+
+```nutria
+pkg main
+import glob
+
+fun Main() {
+    let pattern = glob.Compile("docker/**/[abc]*.txt")
+    Println(glob.Match(pattern, "docker/a.txt")) // true
+    Println(glob.Match(pattern, "docker/sub/b.txt")) // true
+    Println(glob.Match(pattern, "docker/sub/z.txt")) // false
+}
+```
+
+
 ## Read granted environment variables
 
 Use `import os/env` and let the native runner grant each variable by its

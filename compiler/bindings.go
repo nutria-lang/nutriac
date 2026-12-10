@@ -85,7 +85,7 @@ func (m *machine) validateBindingsIn(fn *function, visible map[string]token.Pos)
 				return
 			}
 			if m.check != nil && query == nil {
-				m.checkRegexLiteral(e, fn, visible)
+				m.checkPatternLiteral(e, fn, visible)
 			}
 			if m.check != nil && e.Kind == "member" && len(e.Args) > 0 && e.Args[0].Kind == "identifier" {
 				alias := e.Args[0].Text
