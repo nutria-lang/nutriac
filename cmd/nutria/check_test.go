@@ -43,3 +43,22 @@ func TestCheckCLI(t *testing.T) {
 		}
 	}
 }
+
+func TestCheckRegexCLI(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "main.nutria")
+	program := "pkg main\nimport regex\nfun Main() { Println(\"should not run\"); regex.Compile(\"[\") }\n"
+	if err := os.WriteFile(path, []byte(program), 0600); err != nil {
+		t.Fatal(err)
+	}
+	var out, stderr bytes.Buffer
+	code := runCLI([]string{"--check", "--diagnostic-format=json", path}, &out, &stderr)
+	var d struct {
+		Code string
+		Span [4]int
+	}
+	literalCol := strings.Index(strings.Split(program, "\n")[2], "\"[\"") + 1
+	if err := json.Unmarshal(stderr.Bytes(), &d); code != 1 || out.Len() != 0 || err != nil ||
+		d.Code != "N3009" || d.Span != ([4]int{3, literalCol, 3, literalCol + 3}) {
+		t.Fatalf("wanted a single literal diagnostic without execution, got %d, %q, %q", code, out.String(), stderr.String())
+	}
+}

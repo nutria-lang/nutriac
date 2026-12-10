@@ -102,6 +102,15 @@ func TestUnsavedImportDiagnostics(t *testing.T) {
 	}
 	change(3, good)
 	check(3, 0)
+	badRegex := "pkg report\nimport regex\nfun Report(){ Println(\"😀\", regex.Compile(\"[\")) }"
+	change(4, badRegex)
+	diags = check(4, 1)
+	prefix = strings.Split(strings.Split(badRegex, "\n")[2], "\"[\"")[0]
+	if diags[0].Code != "N3009" || diags[0].Range.Start != (position{2, utf16Length(prefix)}) || diags[0].Range.End.Character-diags[0].Range.Start.Character != 3 {
+		t.Fatalf("incorrect regex literal range: %+v", diags[0])
+	}
+	change(5, good)
+	check(5, 0)
 	data, err := os.ReadFile(path)
 	if err != nil || string(data) != good {
 		t.Fatal("editor overlay changed disk")

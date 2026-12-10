@@ -35,6 +35,7 @@ to classify an error. The JSON omits ANSI, source excerpts, and tracebacks.
 | N3001 | Argument contract mismatch |
 | N3002 | Index out of bounds |
 | N3008 | Invalid random-number call or system entropy unavailable |
+| N3009 | Invalid regular expression, call, or regex resource limit |
 
 | N4001 | Program reported failure with `cli.Fail` |
 | N0000 | Other error without a dedicated code yet |

@@ -63,6 +63,8 @@ func typeName(v any) string {
 		return "range"
 	case *randomGenerator:
 		return "random generator"
+	case *regexPattern:
+		return "compiled regex"
 	case textLines:
 		return "text line stream"
 	case inputResult:
