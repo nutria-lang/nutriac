@@ -27,6 +27,7 @@ const suiteCopyLimit = 16 << 20
 
 type testManifest struct {
 	Fixtures map[string][]string
+	HTTP     map[string]map[string]compiler.HTTPTestFixture
 	Fatal    []fatalFixture
 }
 
@@ -187,15 +188,27 @@ func prepareTestSuite(entry string) ([]suiteCase, error) {
 	}
 	var cases []suiteCase
 	names := make(map[string]bool)
+	httpBodyBytes := 0
 	for _, name := range plan.Cases {
 		n := name
 		files := append(append([]string(nil), plan.Sources...), manifest.Fixtures[n]...)
+		responses, err := compiler.PrepareHTTPTestResponses(manifest.HTTP[n], func(path string) ([]byte, error) {
+			body, err := readTestFile(root, path)
+			httpBodyBytes += len(body)
+			if httpBodyBytes > suiteCopyLimit {
+				return nil, fmt.Errorf("HTTP fixture bodies exceed 16 MiB per suite")
+			}
+			return body, err
+		})
+		if err != nil {
+			return nil, fmt.Errorf("test %q: %w", n, err)
+		}
 		names[n] = true
 		cases = append(cases, suiteCase{name: n, property: plan.Properties[n], run: func(input *int64) (bool, error) {
 			executed := false
 			err := withTestFiles(root, files, func(tmp string) error {
 				executed = true
-				return testDiagnosticPath(compiler.RunTestInput(filepath.Join(tmp, filename), n, io.Discard, input), tmp, root)
+				return testDiagnosticPath(compiler.RunTestInputWithHTTP(filepath.Join(tmp, filename), n, io.Discard, input, responses), tmp, root)
 			})
 			return executed, err
 		}})
@@ -203,6 +216,11 @@ func prepareTestSuite(entry string) ([]suiteCase, error) {
 	for name := range manifest.Fixtures {
 		if !names[name] {
 			return nil, fmt.Errorf("fixtures declared for unknown test %q", name)
+		}
+	}
+	for name := range manifest.HTTP {
+		if !names[name] {
+			return nil, fmt.Errorf("HTTP fixtures declared for unknown test %q", name)
 		}
 	}
 	if len(manifest.Fatal) > 128 {

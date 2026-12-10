@@ -31,3 +31,30 @@ test "the same report works offline with bundled JSON" {
     test.Equal(report["name"], "nutria-lang/nutriac")
     test.Equal(report["public"], true)
 }
+
+fun FetchFixture() {
+    ret http.TryGetJSON("https://api.github.com/repos/nutria-lang/nutriac")
+}
+
+test "HTTPS JSON uses the declared response twice" {
+    test.ExpectError(json.TryLoad("repo.json"), "not_found")
+    match FetchFixture() {
+        ok(repo) {
+            test.Equal(repo["full_name"], "nutria-lang/nutriac")
+            repo["private"] = true
+        }
+        err(code, _) { test.Equal(code, "") }
+    }
+    match FetchFixture() {
+        ok(repo) { test.Equal(repo["private"], false) }
+        err(code, _) { test.Equal(code, "") }
+    }
+}
+
+test "HTTPS JSON parses malformed response bytes" {
+    test.ExpectError(FetchFixture(), "invalid_json")
+}
+
+test "HTTPS JSON simulates a timeout without waiting" {
+    test.ExpectError(FetchFixture(), "timeout")
+}

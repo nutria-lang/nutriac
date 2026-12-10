@@ -47,12 +47,21 @@ func bad(err error) map[string]any {
 func testExample() map[string]any {
 	var manifest struct {
 		Fixtures map[string][]string
-		Fatal    []struct{ Name string }
+		HTTP     map[string]map[string]compiler.HTTPTestFixture
+		Fatal    []struct {
+			Name, Entry, Report string
+			Files               []string
+		}
 	}
 	data, err := os.ReadFile("/lesson/.nutria-tests.json")
 	if err == nil {
-		if err := json.Unmarshal(data, &manifest); err != nil {
+		dec := json.NewDecoder(bytes.NewReader(data))
+		dec.DisallowUnknownFields()
+		if err := dec.Decode(&manifest); err != nil {
 			return bad(fmt.Errorf(".nutria-tests.json: %w", err))
+		}
+		if dec.Decode(new(any)) != io.EOF {
+			return bad(fmt.Errorf(".nutria-tests.json: expected one JSON object"))
 		}
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return bad(err)
@@ -71,6 +80,29 @@ func testExample() map[string]any {
 		}
 	}
 
+	for name := range manifest.HTTP {
+		if !known[name] {
+			return bad(fmt.Errorf("HTTP fixtures declared for unknown test %q", name))
+		}
+	}
+	// Load all response bodies from the original example filesystem before
+	// installing the first test's isolated source and data files.
+	responses := make(map[string]compiler.HTTPTestResponses, len(manifest.HTTP))
+	httpBodyBytes := 0
+	for _, name := range plan.Cases {
+		fixture, err := compiler.PrepareHTTPTestResponses(manifest.HTTP[name], func(path string) ([]byte, error) {
+			body, err := os.ReadFile("/lesson/" + path)
+			httpBodyBytes += len(body)
+			if httpBodyBytes > 16<<20 {
+				return nil, fmt.Errorf("HTTP fixture bodies exceed 16 MiB per suite")
+			}
+			return body, err
+		})
+		if err != nil {
+			return bad(fmt.Errorf("test %q: %w", name, err))
+		}
+		responses[name] = fixture
+	}
 	rows := make([]any, 0, len(plan.Cases)+len(manifest.Fatal))
 	passed, failed := 0, 0
 	for _, name := range plan.Cases {
@@ -86,7 +118,7 @@ func testExample() map[string]any {
 			if message := install.Invoke(paths).String(); message != "" {
 				return errors.New(message)
 			}
-			return compiler.RunTestInput(entry, name, io.Discard, input)
+			return compiler.RunTestInputWithHTTP(entry, name, io.Discard, input, responses[name])
 		}
 		status, message := "pass", ""
 		if plan.Properties[name] {

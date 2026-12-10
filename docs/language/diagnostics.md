@@ -38,6 +38,7 @@ to classify an error. The JSON omits ANSI, source excerpts, and tracebacks.
 | N3008 | Invalid random-number call or system entropy unavailable |
 | N3009 | Invalid regular expression, call, or regex resource limit |
 | N4001 | Program reported failure with `cli.Fail` |
+| N5002 | An HTTP call has no fixture for that exact URL in the current test |
 | N0000 | Other error without a dedicated code yet |
 
 A direct contract mismatch marks the argument expression. An index error

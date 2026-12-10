@@ -57,6 +57,7 @@ type machine struct {
 	out                            io.Writer
 	scriptArgs                     []string
 	network                        networkPolicy
+	httpTests                      HTTPTestResponses
 	callScratch                    *[callScratchDepth][callScratchWidth]any
 	closures                       map[*ast.Expr]*closurePlan
 	loaded                         map[string]*module
@@ -119,7 +120,8 @@ func (m *machine) captureDiagnostic(err *error) {
 		if !ok {
 			panic(v)
 		}
-		if src, found := m.sources[d.At.File]; found {
+		// A literal URL on this line may contain query credentials.
+		if src, found := m.sources[d.At.File]; found && d.Code != token.MissingHTTPFixture {
 			line := d.At.Line
 			if d.Range.Valid() {
 				line = int(d.Range[0])
