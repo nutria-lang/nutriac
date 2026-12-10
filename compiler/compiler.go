@@ -5,6 +5,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -65,6 +66,7 @@ type machine struct {
 	closures                       map[*ast.Expr]*closurePlan
 	loaded                         map[string]*module
 	loading                        map[string]bool
+	stepBudgetDelta                int // Relative to DefaultRunSteps; zero preserves the default.
 	calls, nesting, steps, written int
 }
 type frame struct {
@@ -85,7 +87,13 @@ func RunWithSource(filename string, out io.Writer) error {
 	return RunWithOptions(filename, out, RunOptions{IncludeSource: true})
 }
 
-// RunOptions controls script arguments, host network grants, and diagnostic excerpts.
+// DefaultRunSteps is the step limit used for ordinary runs and other runtime modes.
+const DefaultRunSteps = 1_000_000
+
+// MaxRunSteps is the largest step limit a native host may request.
+const MaxRunSteps = 10_000_000
+
+// RunOptions controls script arguments, host permissions, and runtime options.
 type RunOptions struct {
 	// Args contains only tokens after the program path.
 	Args []string
@@ -97,6 +105,9 @@ type RunOptions struct {
 	IncludeSource bool
 	// TestFixture restricts a subprocess fixture without enabling test assertions.
 	TestFixture bool
+	// MaxSteps overrides the budget for a native script run. Zero means
+	// use DefaultRunSteps. Tests and browser/WASI runs cannot override it.
+	MaxSteps int
 }
 
 // RunWithOptions executes one package with an independent argument snapshot.
@@ -106,6 +117,15 @@ func RunWithOptions(filename string, out io.Writer, options RunOptions) (err err
 		return err
 	}
 	m := machine{network: policy, testFixture: options.TestFixture, input: options.Input}
+	if options.MaxSteps != 0 {
+		if options.MaxSteps < 1 || options.MaxSteps > MaxRunSteps {
+			return fmt.Errorf("max steps must be between 1 and %d", MaxRunSteps)
+		}
+		if options.TestFixture || runtime.GOOS == "js" || runtime.GOOS == "wasip1" {
+			return fmt.Errorf("max steps can only be set for a native script run")
+		}
+		m.stepBudgetDelta = options.MaxSteps - DefaultRunSteps
+	}
 	if len(options.Args) != 0 {
 		if err := checkScriptArgs(options.Args); err != nil {
 			return err
@@ -476,8 +496,9 @@ func exported(s string) bool { r, _ := utf8.DecodeRuneInString(s); return unicod
 
 func (m *machine) step(at token.Pos) { m.charge(at, 1) }
 func (m *machine) charge(at token.Pos, n int) {
-	if n > 1000000-m.steps {
-		m.fail(at, "execution step limit exceeded")
+	limit := DefaultRunSteps + m.stepBudgetDelta
+	if n > limit-m.steps {
+		m.fail(at, "execution step limit exceeded (configured limit: %d)", limit)
 	}
 	m.steps += n
 }
