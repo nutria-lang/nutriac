@@ -753,7 +753,7 @@ func (m *machine) loop(f *frame, s ast.Stmt) (result any, returned bool) {
 	case textLines:
 		if len(s.Names) != 1 {
 			if v.stdin {
-				stdinError(s.At, "iteration takes one binding")
+				stdinError(s.At, "StdinLines", "iteration takes one binding")
 			}
 			m.fail(s.At, "text.Lines iteration takes one binding")
 		}

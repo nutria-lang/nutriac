@@ -38,30 +38,51 @@ func newTextLineReader(r io.Reader) *textLineReader {
 	return &textLineReader{reader: bufio.NewReaderSize(io.LimitReader(r, textStreamLimit+1), textLineLimit+2)}
 }
 
-func stdinError(at token.Pos, message string) {
-	panic(&token.Diagnostic{At: at, Code: token.InvalidStdin, Message: "text.StdinLines: " + message})
+func stdinError(at token.Pos, operation, message string) {
+	panic(&token.Diagnostic{At: at, Code: token.InvalidStdin, Message: "text." + operation + ": " + message})
 }
 
-func (m *machine) requireStdin(at token.Pos) {
+func (m *machine) requireStdin(at token.Pos, operation string) {
 	if runtime.GOOS == "js" || runtime.GOOS == "wasip1" || m.input == nil || m.testing || m.testFixture {
-		stdinError(at, "stdin is available only in a native script run, not in tests, the REPL, or the playground")
+		stdinError(at, operation, "stdin is available only in a native script run, not in tests, the REPL, or the playground")
 	}
 	if m.stdinActive {
-		stdinError(at, "another stdin reader is active")
+		stdinError(at, operation, "another stdin reader is active")
 	}
+}
+
+func (m *machine) walkStdin(at token.Pos, operation string, each func(string) bool) {
+	m.requireStdin(at, operation)
+	if m.stdin == nil {
+		m.stdin = newTextLineReader(m.input)
+	}
+	m.stdinActive = true
+	defer func() { m.stdinActive = false }()
+	m.stdin.walk("stdin", func(format string, args ...any) {
+		stdinError(at, operation, fmt.Sprintf(format, args...))
+	}, each)
+}
+
+func (m *machine) readStdinLine(at token.Pos, args []any) any {
+	const operation = "ReadLine"
+	if len(args) != 0 {
+		stdinError(at, operation, "expected no arguments; use Print for a prompt")
+	}
+	var line string
+	found := false
+	m.walkStdin(at, operation, func(value string) bool {
+		line, found = value, true
+		return true
+	})
+	if !found {
+		stdinError(at, operation, "end of input; expected one line")
+	}
+	return line
 }
 
 func (m *machine) loopTextLines(at token.Pos, lines textLines, each func(string) bool) {
 	if lines.stdin {
-		m.requireStdin(at)
-		if m.stdin == nil {
-			m.stdin = newTextLineReader(m.input)
-		}
-		m.stdinActive = true
-		defer func() { m.stdinActive = false }()
-		m.stdin.walk("stdin", func(format string, args ...any) {
-			stdinError(at, fmt.Sprintf(format, args...))
-		}, each)
+		m.walkStdin(at, "StdinLines", each)
 		return
 	}
 	f := captureInput(func() any {

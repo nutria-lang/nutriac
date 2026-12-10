@@ -22,11 +22,12 @@ func textModule() *module {
 			m.relativeParts(path, at)
 			return textLines{path: path}
 		},
+		"ReadLine": (*machine).readStdinLine,
 		"StdinLines": func(m *machine, at token.Pos, args []any) any {
 			if len(args) != 0 {
-				stdinError(at, "expected no arguments")
+				stdinError(at, "StdinLines", "expected no arguments")
 			}
-			m.requireStdin(at)
+			m.requireStdin(at, "StdinLines")
 			return textLines{stdin: true}
 		},
 		"Load": func(m *machine, at token.Pos, args []any) any {

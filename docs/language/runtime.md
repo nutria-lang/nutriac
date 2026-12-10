@@ -433,18 +433,36 @@ See the [log cleanup example](../../examples/log_cleanup).
 
 ### Standard input
 
+`text.ReadLine()` reads one line from stdin and returns a string without
+its LF or CRLF ending. A blank line returns `""`; EOF before any data
+for that read stops at the call site with `N3013`. A final line without
+a newline is valid. The function takes no arguments and writes nothing.
+Use `Print` separately for a prompt:
+
+```nutria
+pkg main
+import io/text
+
+fun Main() {
+    Print("Enter your age: ")
+    let age = text.ReadLine()
+    Println(age)
+}
+```
+
 In a native CLI script, `text.StdinLines()` is a forward-only text line
 stream. It reads on iteration, not when the handle is created. Sequential
-loops, including separate calls to `StdinLines()`, share one buffered reader:
+loops and `text.ReadLine()` calls share one buffered reader:
 `break` or `ret` leaves the remaining lines for the next loop, and after EOF
-a new loop runs zero times. Starting a nested stdin reader fails with
-`N3013`. Use one loop binding; `text.WordCounts(text.StdinLines())` can
+a new loop runs zero times. For example, read a header with `ReadLine()`
+and then iterate over the remaining records. Starting a nested stdin
+reader, including calling `ReadLine()` from an active stdin loop, fails
+with `N3013`. Use one loop binding; `text.WordCounts(text.StdinLines())` can
 also consume the remainder. The interpreter does not close stdin.
 
 Input uses the same UTF-8, LF/CRLF, and 64 KiB line rules as `text.Lines`.
-The 8 MiB traversal limit counts all stdin bytes consumed across loops,
-not 8 MiB per loop. Read failures, bad UTF-8, and exceeded limits stop the
-run. Tests, the REPL, and WebAssembly do not read host stdin.
+The 8 MiB traversal limit counts all stdin bytes consumed across individual
+reads and loops. Read failures, bad UTF-8, and exceeded limits stop the run. Tests, the REPL, and WebAssembly do not read host stdin.
 
 ```sh
 cat examples/log_sampling/sample.txt | nutria examples/log_sampling/main.nutria - 42
