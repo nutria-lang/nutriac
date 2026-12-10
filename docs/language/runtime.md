@@ -201,6 +201,8 @@ host's secure entropy source. Save the resulting exact integer to replay
 the draws. `SystemSeed()` fails with `N3008` during tests, including
 calls through helpers and process fixtures. The generator is for
 simulations, games, and sampling, **not for secrets or tokens**.
+See the [streaming log sampler](../../examples/log_sampling) for a
+reproducible 1-in-5 sample.
 
 ## Collections and iteration
 

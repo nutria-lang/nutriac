@@ -23,6 +23,7 @@ func source(t *testing.T, root, name, body string) string {
 }
 func TestExamples(t *testing.T) {
 	cases := map[string]string{
+		"log_sampling":        "INFO request GET /items 200\nWARN cache miss item=24\nINFO request POST /items 201\nWARN request GET /items/99 404\nINFO queue job=102 finished\n",
 		"stream_word_counts":  "{\"café\":2,\"tea\":3}\n",
 		"text_word_frequency": "of 3\nwas 2\nabout 1\nage 1\nan 1\nbienvenu 1\nbishop 1\ncharles 1\nd 1\nfive 1\n",
 		"list_preview":        "{\"preview\":[{\"count\":3,\"word\":\"tea\"},{\"count\":2,\"word\":\"café\"},{\"count\":2,\"word\":\"coffee\"},{\"omitted\":1}],\"rows\":4}\n",

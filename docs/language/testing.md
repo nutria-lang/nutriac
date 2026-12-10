@@ -67,8 +67,11 @@ Replaying runs just that input, without requiring the original seed:
 nutria test --match "absolute value is exact unless it overflows" --replay=-9223372036854775808 examples/numeric_bounds/main.nutria
 ```
 
-JSON failure records for properties add `property.input` and `property.seed`
-as exact decimal strings. Ordinary test records are unchanged.
+For a seeded run, a JSON property failure includes `property.input` and
+`property.seed` as exact decimal strings. A failing exact replay instead
+includes `property.input` and `property.mode: "replay"`, with no `seed`
+field. In text, it reports `Replayed input:` followed by the exact integer.
+Ordinary test records are unchanged.
 This version generates only one Int per property; it doesn't shrink failures
 or simulate I/O.
 

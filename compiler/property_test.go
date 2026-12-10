@@ -39,7 +39,7 @@ func TestIntPropertyGenerationAndReplay(t *testing.T) {
 		}
 		return want
 	})
-	if count != 1 || !errors.Is(err, want) || failure == nil || failure.Input != "-9223372036854775808" || failure.Seed != "18446744073709551615" {
+	if count != 1 || !errors.Is(err, want) || failure == nil || failure.Input != "-9223372036854775808" || failure.Seed != "" || failure.Mode != "replay" {
 		t.Fatalf("replay: %d calls, failure=%+v, err=%v", count, failure, err)
 	}
 	count = 0
@@ -47,7 +47,7 @@ func TestIntPropertyGenerationAndReplay(t *testing.T) {
 		count++
 		return want
 	})
-	if count != 1 || !errors.Is(err, want) || failure == nil || failure.Input != "-9223372036854775808" {
+	if count != 1 || !errors.Is(err, want) || failure == nil || failure.Input != "-9223372036854775808" || failure.Seed != "1" || failure.Mode != "" {
 		t.Fatalf("expected failure to stop generation: %d calls, failure=%+v, err=%v", count, failure, err)
 	}
 }

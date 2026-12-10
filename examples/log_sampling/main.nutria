@@ -1,0 +1,50 @@
+pkg main
+
+import (
+    io/text
+    os/cli
+    random
+    strconv
+    core/test
+)
+
+fun Main() {
+    let args = cli.Args()
+    if Len(args) > 2 {
+        cli.Fail("usage: nutria main.nutria [log-file [seed]]")
+    }
+    let path = "sample.txt"
+    let seed = 42
+    if Len(args) >= 1 {
+        path = args[0]
+    }
+    if Len(args) == 2 {
+        seed = strconv.ParseInt(args[1])
+    }
+
+    let rng = random.New(seed)
+    for line := text.Lines(path) {
+        if keepLine(rng) {
+            Println(line)
+        }
+    }
+}
+
+fun keepLine(rng) {
+    ret random.IntN(rng, 5) == 0
+}
+
+test "seed 42 keeps the same lines in input order" {
+    let rng = random.New(42)
+    let index = 0
+    let kept = 0
+    for line := text.Lines("sample.txt") {
+        index += 1
+        if keepLine(rng) {
+            kept += 1
+            test.Equal(index, [5, 7, 9, 14, 16][kept - 1])
+        }
+    }
+    test.Equal(index, 20)
+    test.Equal(kept, 5)
+}

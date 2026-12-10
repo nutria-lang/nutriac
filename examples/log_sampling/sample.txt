@@ -1,0 +1,20 @@
+INFO server started
+INFO cache initialized
+INFO worker ready
+INFO request GET /health 200
+INFO request GET /items 200
+INFO request GET /items/15 200
+WARN cache miss item=24
+INFO request GET /items/24 200
+INFO request POST /items 201
+INFO queue job=101 started
+INFO queue job=101 finished
+INFO request GET /items/30 200
+INFO request GET /health 200
+WARN request GET /items/99 404
+INFO cache refreshed
+INFO queue job=102 finished
+INFO request GET /items/31 200
+INFO request GET /health 200
+INFO worker stopped
+INFO server stopped
