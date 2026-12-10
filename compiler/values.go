@@ -50,7 +50,7 @@ func typeName(v any) string {
 		return "integer"
 	case float64:
 		return "float"
-	case string:
+	case string, *streamBinding:
 		return "string"
 	case *list:
 		return "list"
@@ -75,7 +75,7 @@ func typeName(v any) string {
 		return "result"
 	case *module:
 		return "package"
-	case *function, builtin:
+	case *function, builtin, lineBuiltin:
 		return "function"
 	default:
 		return "unknown value"

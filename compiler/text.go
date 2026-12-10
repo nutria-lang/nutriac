@@ -10,7 +10,7 @@ import (
 )
 
 func textModule() *module {
-	return &module{name: "text", native: map[string]builtin{
+	return &module{name: "text", lineArgs: map[string]bool{"HasPrefix": true, "HasSuffix": true, "Contains": true}, native: map[string]builtin{
 		"Lines": func(m *machine, at token.Pos, args []any) any {
 			if len(args) != 1 {
 				m.fail(at, "text.Lines expects one relative path")
@@ -100,8 +100,8 @@ func matchText(name string, match func(string, string) bool, searches bool) buil
 		if len(args) != 2 {
 			fail("expected two Strings: input and pattern")
 		}
-		s, sok := args[0].(string)
-		pattern, pok := args[1].(string)
+		s, sok := lineArgument(args[0])
+		pattern, pok := lineArgument(args[1])
 		if !sok || !pok {
 			fail(fmt.Sprintf("expected two Strings: input and pattern, got %s and %s", typeName(args[0]), typeName(args[1])))
 		}
