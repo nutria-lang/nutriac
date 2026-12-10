@@ -3,6 +3,23 @@
 Nutria is dynamically typed. These checks catch specific failures; they
 are not a substitute for a static type system or a sandbox for hostile code.
 
+## Native execution step budget
+
+A native script starts with a 1,000,000-step budget for the entire run,
+including imported code. A runner can set a budget from 1 to 10,000,000
+with a decimal CLI argument before the entry file:
+
+```sh
+nutria --max-steps=3000000 script.nutria
+```
+
+Steps count interpreter work, not elapsed time. If the run exceeds the
+budget, it stops with a source diagnostic that reports the chosen limit.
+The flag does not change file, memory, or output limits. Tests (including
+fatal fixtures), check mode, the REPL, and the Playground cannot use
+this override. An argument after the entry file is a script argument,
+not a runtime option.
+
 ## Source, packages, and names
 
 Source is UTF-8. The canonical extension is .nutria. Explicit .nu entry

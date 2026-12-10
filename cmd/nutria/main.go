@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strconv"
 
 	"github.com/nutria-lang/nutriac/compiler"
 	"github.com/nutria-lang/nutriac/internal/lsp"
@@ -39,6 +40,23 @@ func runCLIWithInput(args []string, stdin io.Reader, stdout, stderr io.Writer) i
 		allowNet = append(allowNet, value)
 		return nil
 	})
+	var maxSteps int
+	parser.Func("max-steps", "set a native script's execution step limit", func(value string) error {
+		if maxSteps != 0 {
+			return fmt.Errorf("specify --max-steps only once")
+		}
+		for _, c := range value {
+			if c < '0' || c > '9' {
+				return fmt.Errorf("--max-steps must be a decimal integer from 1 to %d", compiler.MaxRunSteps)
+			}
+		}
+		n, err := strconv.Atoi(value)
+		if err != nil || n < 1 || n > compiler.MaxRunSteps {
+			return fmt.Errorf("--max-steps must be a decimal integer from 1 to %d", compiler.MaxRunSteps)
+		}
+		maxSteps = n
+		return nil
+	})
 	// The test runner starts fatal fixtures in script mode with entropy disabled.
 	testFixture := parser.Bool("test-fixture", false, "run a subprocess test fixture")
 	check := parser.Bool("check", false, "check source without running it")
@@ -46,7 +64,7 @@ func runCLIWithInput(args []string, stdin io.Reader, stdout, stderr io.Writer) i
 	format := parser.String("diagnostic-format", "text", "text or json")
 	color := parser.String("color", "auto", "auto, always, or never")
 	usage := func(out io.Writer) {
-		fmt.Fprintln(out, "usage: nutria [--check] [--allow-net=host|all] [--diagnostic-format=text|json] [--color=auto|always|never] <file.nutria> [arg ...]")
+		fmt.Fprintln(out, "usage: nutria [--check] [--allow-net=host|all] [--max-steps=N] [--diagnostic-format=text|json] [--color=auto|always|never] <file.nutria> [arg ...]")
 		fmt.Fprintln(out, "       nutria test [--diagnostic-format=text|json] [--match name] <file.nutria>")
 		fmt.Fprintln(out, "       nutria fmt [--write] <file.nutria>")
 		fmt.Fprintln(out, "       nutria --repl  # interactive session")
@@ -59,6 +77,10 @@ func runCLIWithInput(args []string, stdin io.Reader, stdout, stderr io.Writer) i
 		}
 		fmt.Fprintln(stderr, safeText(err.Error(), 240))
 		usage(stderr)
+		return 2
+	}
+	if maxSteps != 0 && (*check || *repl || *testFixture) {
+		fmt.Fprintln(stderr, "--max-steps is only available for native script runs")
 		return 2
 	}
 	if (*repl && (parser.NArg() != 0 || *check)) || (!*repl && parser.NArg() == 0) ||
@@ -83,7 +105,7 @@ func runCLIWithInput(args []string, stdin io.Reader, stdout, stderr io.Writer) i
 		return 0
 	}
 	err := compiler.RunWithOptions(parser.Arg(0), stdout, compiler.RunOptions{
-		Args: parser.Args()[1:], Input: stdin, AllowNet: allowNet, IncludeSource: *format == "text", TestFixture: *testFixture,
+		Args: parser.Args()[1:], Input: stdin, AllowNet: allowNet, IncludeSource: *format == "text", TestFixture: *testFixture, MaxSteps: maxSteps,
 	})
 	if err == nil {
 		return 0
