@@ -30,6 +30,7 @@ type function struct {
 	decl             ast.Function
 	pkg              *module
 	imports          map[string]*module
+	importSites      map[string]token.Pos
 	ambiguousImports map[string]bool
 	paramSlots       map[string]int
 	contracts        []parameterContract
@@ -358,6 +359,10 @@ func (m *machine) load(dir string, at token.Pos) *module {
 	}
 	for _, file := range files {
 		imports := map[string]*module{}
+		var importSites map[string]token.Pos
+		if len(file.Imports) != 0 {
+			importSites = make(map[string]token.Pos, len(file.Imports))
+		}
 		var ambiguousImports map[string]bool
 		for _, spec := range file.Imports {
 			a := spec.Alias
@@ -375,6 +380,7 @@ func (m *machine) load(dir string, at token.Pos) *module {
 				m.bindingError(a.At, "duplicate import alias %s", a.Text)
 				continue
 			}
+			importSites[a.Text] = a.At
 			if standard := standardModule(spec.Path); standard != nil {
 				imports[a.Text] = standard
 				continue
@@ -400,7 +406,7 @@ func (m *machine) load(dir string, at token.Pos) *module {
 				if decl.Input != nil {
 					testFunc.Params = []token.Token{*decl.Input}
 				}
-				pkg.tests = append(pkg.tests, m.newFunction(testFunc, pkg, imports, ambiguousImports))
+				pkg.tests = append(pkg.tests, m.newFunction(testFunc, pkg, imports, importSites, ambiguousImports))
 			}
 		}
 		for _, decl := range file.Functions {
@@ -418,7 +424,7 @@ func (m *machine) load(dir string, at token.Pos) *module {
 				m.bindingError(decl.Name.At, "duplicate function %s", decl.Name.Text)
 				continue
 			}
-			fn := m.newFunction(decl, pkg, imports, ambiguousImports)
+			fn := m.newFunction(decl, pkg, imports, importSites, ambiguousImports)
 			pkg.funcs[decl.Name.Text] = fn
 			declarations = append(declarations, fn)
 		}
@@ -429,7 +435,7 @@ func (m *machine) load(dir string, at token.Pos) *module {
 	m.loaded[dir] = pkg
 	return pkg
 }
-func (m *machine) newFunction(decl ast.Function, pkg *module, imports map[string]*module, ambiguousImports map[string]bool) *function {
+func (m *machine) newFunction(decl ast.Function, pkg *module, imports map[string]*module, importSites map[string]token.Pos, ambiguousImports map[string]bool) *function {
 	var contracts []parameterContract
 	if len(decl.Contracts) != 0 {
 		contracts = make([]parameterContract, 0, len(decl.Contracts))
@@ -455,7 +461,7 @@ func (m *machine) newFunction(decl ast.Function, pkg *module, imports map[string
 		}
 		paramSlots[name.Text] = i
 	}
-	return &function{decl: decl, pkg: pkg, imports: imports, ambiguousImports: ambiguousImports, paramSlots: paramSlots, contracts: contracts}
+	return &function{decl: decl, pkg: pkg, imports: imports, importSites: importSites, ambiguousImports: ambiguousImports, paramSlots: paramSlots, contracts: contracts}
 }
 
 func exported(s string) bool { r, _ := utf8.DecodeRuneInString(s); return unicode.IsUpper(r) }

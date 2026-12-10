@@ -35,7 +35,7 @@ func TestRegexCheckLiteralWithOverlay(t *testing.T) {
 	entry := source(t, root, "main.nutria", "pkg main\nimport (regex as rx, local as helper)\n"+
 		"fun Main() { rx.Compile(\"a+\"); rx.TryCompile(\"[\"); helper.Compile(\"[\") }\n"+
 		"fun throughVariable(pattern) { rx.Compile(pattern) }\n"+
-		"fun shadow(rx) { rx.Compile(\"[\") }\n")
+		"fun recoverBadLiteral() { rx.TryCompile(\"[\") }\n")
 	source(t, root, "local/lib.nutria", "pkg local\nfun Compile(p) { ret p }\n")
 	imported := source(t, root, "extra.nutria", "pkg main\nimport regex\nfun extra() { regex.Compile(\"é+\") }\n")
 	if diagnostics := Check(entry, nil).Diagnostics; len(diagnostics) != 0 {

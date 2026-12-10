@@ -31,7 +31,8 @@ func (m *machine) validateBindingsIn(fn *function, visible map[string]token.Pos)
 	}
 	for _, param := range fn.decl.Params {
 		if param.Text != "_" {
-			if _, duplicate := visible[param.Text]; query != nil && duplicate {
+			collision := m.rejectImportShadow(fn, param, visible, fn.decl.Params)
+			if _, duplicate := visible[param.Text]; query != nil && (duplicate || collision) {
 				ambiguous[param.Text]++
 			}
 			visible[param.Text] = param.At
@@ -59,7 +60,7 @@ func (m *machine) validateBindingsIn(fn *function, visible map[string]token.Pos)
 			e := pending[last]
 			pending = pending[:last]
 			if e.Kind == "closure" {
-				template := m.newFunction(*e.Lambda, fn.pkg, fn.imports, fn.ambiguousImports)
+				template := m.newFunction(*e.Lambda, fn.pkg, fn.imports, fn.importSites, fn.ambiguousImports)
 				template.anonymous = true
 				scope := captureScope{}
 				if m.check == nil {
@@ -161,6 +162,12 @@ func (m *machine) validateBindingsIn(fn *function, visible map[string]token.Pos)
 				}
 				m.bindingError(name.At, "binding %q would shadow a visible local (declared at %d:%d); use a different name or assign with =", name.Text, prior.Line, prior.Column)
 				return
+			}
+			// During checking, keep the invalid local in scope to avoid errors
+			// based on treating references to it as uses of the import.
+			if m.rejectImportShadow(fn, name, visible, bindings) && query != nil {
+				ambiguous[name.Text]++
+				invalidated = append(invalidated, name.Text)
 			}
 			visible[name.Text] = name.At
 			if len(scopes) != 0 {
@@ -265,4 +272,41 @@ func unreachableStart(s ast.Stmt) token.Pos {
 		}
 	}
 	return s.At
+}
+
+// Import aliases are visible throughout their source file. They are not
+// reserved in other files, even those belonging to the same package.
+func (m *machine) rejectImportShadow(fn *function, name token.Token, visible map[string]token.Pos, peers []token.Token) bool {
+	prior, exists := fn.importSites[name.Text]
+	if !exists {
+		return false
+	}
+	occupied := func(candidate string) bool {
+		if _, ok := visible[candidate]; ok {
+			return true
+		}
+		if _, ok := fn.imports[candidate]; ok {
+			return true
+		}
+		for _, peer := range peers {
+			if peer.Text == candidate {
+				return true
+			}
+		}
+		return fn.pkg.funcs[candidate] != nil || core[candidate] != nil
+	}
+	replacement := name.Text + "_"
+	for occupied(replacement) {
+		replacement += "_"
+	}
+	where := fmt.Sprintf("imported at %d:%d", prior.Line, prior.Column)
+	if prior.File == replFile {
+		where = "imported earlier in this session"
+	}
+	m.report(&token.Diagnostic{
+		At: name.At, Range: name.Span(), Code: token.ImportShadow,
+		Message: fmt.Sprintf("binding %q would shadow an import alias (%s)", name.Text, where),
+		Hint:    fmt.Sprintf("Rename the binding to %q.", replacement),
+	})
+	return true
 }
