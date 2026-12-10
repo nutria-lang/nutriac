@@ -431,6 +431,27 @@ is reported by its zero-based index; invalid arguments or output over
 1 MiB fail at the call site with `N3012` before allocating the result.
 See the [log cleanup example](../../examples/log_cleanup).
 
+### Checking text
+
+`text.HasPrefix(s, prefix)` checks the beginning of a string,
+`text.HasSuffix(s, suffix)` checks its end, and
+`text.Contains(s, part)` checks anywhere. All take two strings and return
+a boolean. Comparisons are literal and case-sensitive; they do not
+interpret regex syntax or normalize Unicode. An empty pattern always
+matches, even for an empty input. Wrong arguments or strings over 1 MiB
+fail at the call site with `N3014`.
+
+```nutria
+pkg main
+import io/text
+
+fun Main() {
+    Println(text.HasPrefix("WARN|timeout", "WARN|")) // true
+    Println(text.HasSuffix("report.json", ".json")) // true
+    Println(text.Contains("request timed out", "timed out")) // true
+}
+```
+
 ### Standard input
 
 `text.ReadLine()` reads one line from stdin and returns a string without

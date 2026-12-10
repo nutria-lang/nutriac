@@ -51,6 +51,9 @@ func textModule() *module {
 		"Split":      (*machine).splitText,
 		"TrimSpace":  (*machine).trimTextSpace,
 		"Join":       (*machine).joinText,
+		"HasPrefix":  matchText("HasPrefix", strings.HasPrefix, false),
+		"HasSuffix":  matchText("HasSuffix", strings.HasSuffix, false),
+		"Contains":   matchText("Contains", strings.Contains, true),
 		"Words": func(m *machine, at token.Pos, args []any) any {
 			s := m.textArgument(at, "text.Words", args)
 			out := &list{}
@@ -69,6 +72,38 @@ func textModule() *module {
 			return out
 		},
 	}}
+}
+
+// matchText implements literal predicates without allocating or normalizing strings.
+func matchText(name string, match func(string, string) bool, searches bool) builtin {
+	return func(m *machine, at token.Pos, args []any) any {
+		fail := func(message string) {
+			panic(&token.Diagnostic{At: at, Code: token.InvalidTextMatch, Message: "text." + name + ": " + message})
+		}
+		if len(args) != 2 {
+			fail("expected two Strings: input and pattern")
+		}
+		s, sok := args[0].(string)
+		pattern, pok := args[1].(string)
+		if !sok || !pok {
+			fail(fmt.Sprintf("expected two Strings: input and pattern, got %s and %s", typeName(args[0]), typeName(args[1])))
+		}
+		if len(s) > sourceLimit || len(pattern) > sourceLimit {
+			fail("input and pattern must each be at most 1 MiB")
+		}
+		if len(pattern) == 0 {
+			return true
+		}
+		if len(pattern) > len(s) {
+			return false
+		}
+		size := len(pattern)
+		if searches {
+			size = len(s)
+		}
+		m.charge(at, (size+15)/16)
+		return match(s, pattern)
+	}
 }
 
 func (m *machine) textArgument(at token.Pos, name string, args []any) string {
