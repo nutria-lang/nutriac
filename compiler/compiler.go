@@ -970,6 +970,8 @@ func (m *machine) writeValue(at token.Pos, v any, repr bool) {
 			appendText("<function " + x.decl.Name.Text + ">")
 		case builtin:
 			appendText("<builtin>")
+		case *regexPattern:
+			appendText("<compiled regex>")
 		case inputResult:
 			if x.failure == nil {
 				appendText("<result ok>")

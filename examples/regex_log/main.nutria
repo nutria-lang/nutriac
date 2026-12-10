@@ -1,0 +1,49 @@
+pkg main
+
+import (
+    regex
+    core/test
+)
+
+fun Main() {
+    let ticket = regex.Compile("ERR-(?P<id>[0-9]+)")
+    let entry = regex.FindFirst(ticket, "retry ERR-42, then ERR-99")
+    if entry["found"] {
+        Println(entry["text"])
+        Println(entry["groups"][0]["text"])
+    }
+}
+
+test "find the first ticket and keep the capture name" {
+    let ticket = regex.Compile("ERR-(?P<id>[0-9]+)")
+    let hit = regex.FindFirst(ticket, "retry ERR-42, then ERR-99")
+    test.Equal(regex.Match(ticket, "retry ERR-42"), true)
+    test.Equal(regex.Match(ticket, "success"), false)
+    test.Equal(hit["found"], true)
+    test.Equal(hit["text"], "ERR-42")
+    test.Equal(Len(hit["groups"]), 1)
+    test.Equal(hit["groups"][0]["name"], "id")
+    test.Equal(hit["groups"][0]["matched"], true)
+    test.Equal(hit["groups"][0]["text"], "42")
+}
+
+test "no match, an empty match, and an absent group are distinct" {
+    let optional = regex.Compile("^ERR(?:-([0-9]*))?$")
+    let miss = regex.FindFirst(optional, "skip")
+    test.Equal(miss["found"], false)
+    test.Equal(Len(miss["groups"]), 0)
+    let empty = regex.FindFirst(regex.Compile("^"), "")
+    test.Equal(empty["found"], true)
+    test.Equal(empty["text"], "")
+    let absent = regex.FindFirst(optional, "ERR")["groups"][0]
+    let present = regex.FindFirst(optional, "ERR-")["groups"][0]
+    test.Equal(absent["name"], "")
+    test.Equal(absent["matched"], false)
+    test.Equal(absent["text"], "")
+    test.Equal(present["matched"], true)
+    test.Equal(present["text"], "")
+}
+
+test "malformed runtime input can be recovered" {
+    test.ExpectError(regex.TryCompile("["), "invalid_pattern")
+}

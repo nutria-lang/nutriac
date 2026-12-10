@@ -5,7 +5,7 @@ Go-style packages and a small, readable syntax with Python-style dynamic
 execution. The goal is to express ideas quickly with checks that catch
 mistakes, and to make writing and sharing little programs feel good.
 
-This branch is a runnable v0.3 development prototype, not a 1.0 release. It uses a
+Nutria is in active pre-1.0 development. It uses a
 dependency-free Go tree-walking interpreter. Users of a built binary do not
 need a separate language environment. Start with small data utilities;
 the JSON report is the end-to-end example.
@@ -33,6 +33,7 @@ From this checkout, build and test with Go 1.21 or later:
     ./nutria examples/rounding/main.nutria
     ./nutria examples/numeric_bounds/main.nutria
     ./nutria examples/integer_strings/main.nutria
+    ./nutria examples/regex_log/main.nutria
 
 The sales report outputs {"orders":3,"total_cents":1999}. It reads a JSON
 file, calls a sibling file's function, imports a local package, and emits

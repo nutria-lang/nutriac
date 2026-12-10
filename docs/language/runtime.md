@@ -1,4 +1,4 @@
-# Nutria v0.3: behavior on the v1 prototype branch
+# Nutria runtime and language reference
 
 Nutria is dynamically typed. These checks catch specific failures; they
 are not a substitute for a static type system or a sandbox for hostile code.
@@ -18,7 +18,7 @@ Imports come after the package line, before functions. Use import helper,
 import enc/json, import helper as H, a quoted path, or grouped imports in
 parentheses. Import aliases are file-scoped. Named local paths resolve
 below the entry file's directory, not against the caller's working directory.
-enc/json, collections/dict, collections/list, core/result, io/text, os/cli, core/test, math, and strconv are reserved
+enc/json, collections/dict, collections/list, core/result, io/text, os/cli, core/test, math, regex, and strconv are reserved
 built-in packages. Absolute paths, parent
 segments, imports escaping the program root, and cycles are rejected.
 Package-level functions whose names begin with an uppercase Unicode letter
@@ -372,3 +372,33 @@ as arithmetic compound assignment.
 of times. Zero gives an empty string. Negative counts and results larger
 than 1 MiB are rejected before allocation with `N3007`. The limit is in
 UTF-8 bytes. See the [Sierpiński triangle example](../../examples/fractal).
+
+## Regular expressions
+
+Import `regex` to search text with Go's RE2-style engine. Lookaround and
+backreferences are not supported. Patterns use ordinary Nutria strings;
+prefer `[0-9]` for ASCII digits, or write `"\\d"` to use the shorthand.
+
+- `regex.Compile(pattern)` creates an opaque, reusable pattern. An
+  invalid pattern stops at the call site. `nutria --check` and the editor
+  flag invalid string literals passed directly to this function without
+  executing the program.
+- `regex.TryCompile(pattern)` returns a Result with code
+  `invalid_pattern` for malformed or unsupported patterns. Use it for
+  patterns supplied at runtime. Argument errors and Nutria resource
+  limits are fatal.
+- `regex.Match(compiled, text)` checks for a match anywhere. Use explicit
+  anchors for whole-string validation.
+- `regex.FindFirst(compiled, text)` returns `found`, `text` (the complete
+  match), and `groups` in capture order, excluding the complete match.
+  Each group has `name` (empty for unnamed groups), `matched`, and
+  `text`. No match gives false, empty text, and an empty list. An empty
+  match still gives true. An absent optional group has `matched: false`
+  and empty text.
+
+Compile once before a loop and reuse the result. Patterns are limited
+to 4096 bytes and 64 captures, with an additional complexity limit.
+Search input and the total returned text (including the full match)
+are each limited to 1 MiB. Compilation and searching also count against
+the execution budget. This API works in native and WebAssembly builds.
+See [the log example](../../examples/regex_log/main.nutria).
