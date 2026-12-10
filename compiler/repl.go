@@ -219,6 +219,8 @@ func replStateFits(locals map[string]any, imports map[string]*module) bool {
 			budget -= 256 + v.sourceBytes + 64*v.work
 		case textLines:
 			budget -= 16 + len(v.path)
+		case textTryLines:
+			budget -= 64 + len(v.path)
 		case inputResult:
 			budget -= 32
 			if v.failure != nil {

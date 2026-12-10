@@ -25,6 +25,13 @@ type textLines struct {
 	stdin bool
 }
 
+// Separate from textLines so consumers expecting Strings, such as WordCounts,
+// cannot accidentally treat a terminal error as EOF.
+type textTryLines struct {
+	path string
+	at   token.Pos
+}
+
 type textLineReader struct {
 	reader *bufio.Reader
 	total  int
@@ -58,7 +65,7 @@ func (m *machine) walkStdin(at token.Pos, operation string, each func(string) bo
 	}
 	m.stdinActive = true
 	defer func() { m.stdinActive = false }()
-	m.stdin.walk("stdin", func(format string, args ...any) {
+	m.stdin.walk("stdin", func(_ string, format string, args ...any) {
 		stdinError(at, operation, fmt.Sprintf(format, args...))
 	}, each)
 }
@@ -93,29 +100,56 @@ func (m *machine) loopTextLines(at token.Pos, lines textLines, each func(string)
 
 func (m *machine) readTextLines(at token.Pos, path string, f io.ReadCloser, each func(string) bool) {
 	defer f.Close()
-	newTextLineReader(f).walk(strconv.Quote(path), func(format string, args ...any) {
+	newTextLineReader(f).walk(strconv.Quote(path), func(_ string, format string, args ...any) {
 		m.fail(at, "text.Lines: %s", fmt.Sprintf(format, args...))
 	}, each)
 }
 
-func (r *textLineReader) walk(subject string, fail func(string, ...any), each func(string) bool) {
+func (m *machine) loopTryTextLines(lines textTryLines, each func(inputResult) bool) {
+	opened := captureInput(func() any {
+		return m.openInputFile(lines.at, lines.path, 0)
+	})
+	if opened.failure != nil {
+		each(opened)
+		return
+	}
+	m.readTryTextLines(lines, opened.value.(*os.File), each)
+}
+
+func (m *machine) readTryTextLines(lines textTryLines, f io.ReadCloser, each func(inputResult) bool) {
+	defer f.Close()
+	newTextLineReader(f).walk(strconv.Quote(lines.path), func(code, format string, args ...any) {
+		message := fmt.Sprintf(format, args...)
+		if code == "" {
+			m.fail(lines.at, "text.TryLines: %s", message)
+		}
+		each(inputResult{failure: &inputFailure{code: code, message: message}})
+	}, func(line string) bool { return each(inputResult{value: line}) })
+}
+
+// A blank error code marks a fatal runtime limit rather than a recoverable
+// input error. Either kind ends traversal, even if the callback returns.
+func (r *textLineReader) walk(subject string, fail func(string, string, ...any), each func(string) bool) {
 	for !r.eof {
 		raw, err := r.reader.ReadSlice('\n')
 		r.total += len(raw)
 		n := r.line + 1
 		if r.total > textStreamLimit {
-			fail("%s exceeds %d byte traversal limit at line %d", subject, textStreamLimit, n)
+			fail("", "%s exceeds %d byte traversal limit at line %d", subject, textStreamLimit, n)
+			return
 		}
 		switch {
 		case errors.Is(err, bufio.ErrBufferFull):
-			fail("%s line %d exceeds %d byte line limit", subject, n, textLineLimit)
+			fail("", "%s line %d exceeds %d byte line limit", subject, n, textLineLimit)
+			return
 		case errors.Is(err, io.EOF):
 			r.eof = true
 			if len(raw) == 0 {
 				return
 			}
 		case err != nil:
-			fail("cannot read %s at line %d", subject, n)
+			fail("io_error", "cannot read %s at line %d", subject, n)
+			return
 		}
 		line := raw
 		if len(line) > 0 && line[len(line)-1] == '\n' {
@@ -125,10 +159,12 @@ func (r *textLineReader) walk(subject string, fail func(string, ...any), each fu
 			}
 		}
 		if len(line) > textLineLimit {
-			fail("%s line %d exceeds %d byte line limit", subject, n, textLineLimit)
+			fail("", "%s line %d exceeds %d byte line limit", subject, n, textLineLimit)
+			return
 		}
 		if !utf8.Valid(line) {
-			fail("%s line %d is not valid UTF-8", subject, n)
+			fail("invalid_utf8", "%s line %d is not valid UTF-8", subject, n)
+			return
 		}
 		r.line = n
 		if each(string(line)) {

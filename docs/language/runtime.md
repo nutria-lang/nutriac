@@ -452,6 +452,36 @@ fun Main() {
 }
 ```
 
+### Recoverable text reads
+
+`text.TryLoad(path)` reads a bounded UTF-8 file and returns a Result.
+`text.TryLines(path)` returns a lazy file stream for a one-binding `for`
+loop. Each traversal opens its own file and yields `ok(line)` for every
+valid line. Clean EOF ends the loop without an extra item. A recoverable
+failure yields one `err(code, message)` and ends that traversal. Earlier
+lines and any effects from processing them are not rolled back. A
+`break` closes the file without reading the rest.
+
+Both APIs use `not_found` for a missing file, `io_error` for ordinary
+I/O failures, and `invalid_utf8` for invalid text. Wrong argument
+types, path confinement, and resource limits remain fatal. The existing
+size limits still apply. `text.Lines` and `text.Load` remain fail-fast;
+`text.WordCounts` only accepts the plain-string stream.
+
+```nutria
+pkg main
+import io/text
+
+fun Main() {
+    for item := text.TryLines("allowlist.txt") {
+        match item {
+            ok(line) { Println(line) }
+            err(code, message) { Println(code, message) }
+        }
+    }
+}
+```
+
 ### Standard input
 
 `text.ReadLine()` reads one line from stdin and returns a string without
