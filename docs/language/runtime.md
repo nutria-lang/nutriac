@@ -417,6 +417,20 @@ arguments, an empty separator, or a size limit produce `N3010` at the
 call site. No partial list is returned. See the
 [delimited log example](../../examples/text_split).
 
+`text.TrimSpace(s)` removes Unicode whitespace from both ends of a string
+and leaves whitespace inside the string unchanged. It does not remove
+punctuation or zero-width space. Empty and all-whitespace strings return
+`""`. Invalid arguments or inputs larger than 1 MiB fail with `N3011`.
+
+`text.Join(parts, sep)` requires a list containing only strings and places
+the string separator between items. Empty fields stay in place, an empty
+separator concatenates the items, and an empty list returns `""`.
+For example, `text.Join(["a", "", "b", ""], "|")` returns `"a||b|"`.
+It does not convert numbers or other values to strings. An invalid item
+is reported by its zero-based index; invalid arguments or output over
+1 MiB fail at the call site with `N3012` before allocating the result.
+See the [log cleanup example](../../examples/log_cleanup).
+
 ## Regular expressions
 
 Import `regex` to search text with Go's RE2-style engine. Lookaround and

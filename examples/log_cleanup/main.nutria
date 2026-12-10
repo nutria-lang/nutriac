@@ -1,0 +1,32 @@
+pkg main
+
+import (
+    io/text
+    collections/list
+    core/test
+)
+
+fun cleanLine(line: String) {
+    let fields = text.Split(line, "|")
+    let cleaned = []
+    for field := fields {
+        list.Append(cleaned, text.TrimSpace(field))
+    }
+    ret text.Join(cleaned, "|")
+}
+
+fun Main() {
+    Println(cleanLine(" WARN |   | request timed out | "))
+}
+
+test "normalize padding without dropping empty fields" {
+    test.Equal(cleanLine(" WARN |   | request timed out | "), "WARN||request timed out|")
+    test.Equal(cleanLine(" INFO | retry  later "), "INFO|retry  later")
+}
+
+test "trim Unicode edges and permit an empty join separator" {
+    test.Equal(text.TrimSpace("\u00a0café\u2003"), "café")
+    test.Equal(text.TrimSpace("\t \n"), "")
+    test.Equal(text.Join(["Nut", "ria"], ""), "Nutria")
+    test.Equal(text.Join([], "|"), "")
+}

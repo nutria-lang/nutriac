@@ -44,6 +44,8 @@ const (
 	InvalidRandom      = "N3008"
 	InvalidRegex       = "N3009"
 	InvalidSplit       = "N3010"
+	InvalidTrimSpace   = "N3011"
+	InvalidJoin        = "N3012"
 	ProgramFailure     = "N4001"
 	TestAssertion      = "N5001"
 	MissingHTTPFixture = "N5002"

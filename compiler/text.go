@@ -41,6 +41,8 @@ func textModule() *module {
 		"WordCounts": (*machine).textWordCounts,
 		"Repeat":     (*machine).repeatText,
 		"Split":      (*machine).splitText,
+		"TrimSpace":  (*machine).trimTextSpace,
+		"Join":       (*machine).joinText,
 		"Words": func(m *machine, at token.Pos, args []any) any {
 			s := m.textArgument(at, "text.Words", args)
 			out := &list{}
@@ -162,4 +164,69 @@ func (m *machine) splitText(at token.Pos, args []any) any {
 	}
 	items[fields-1] = s
 	return &list{items: items}
+}
+
+func (m *machine) trimTextSpace(at token.Pos, args []any) any {
+	fail := func(message string) {
+		panic(&token.Diagnostic{At: at, Code: token.InvalidTrimSpace, Message: "text.TrimSpace: " + message})
+	}
+	if len(args) != 1 {
+		fail("expected one String")
+	}
+	s, ok := args[0].(string)
+	if !ok {
+		fail("expected a String, got " + typeName(args[0]))
+	}
+	if len(s) > sourceLimit {
+		fail("input exceeds 1 MiB")
+	}
+	m.charge(at, (len(s)+15)/16)
+	return strings.TrimSpace(s)
+}
+
+func (m *machine) joinText(at token.Pos, args []any) any {
+	fail := func(message string) {
+		panic(&token.Diagnostic{At: at, Code: token.InvalidJoin, Message: "text.Join: " + message})
+	}
+	if len(args) != 2 {
+		fail("expected a List and a String separator")
+	}
+	parts, partsOK := args[0].(*list)
+	sep, sepOK := args[1].(string)
+	if !partsOK || !sepOK {
+		fail(fmt.Sprintf("expected a List and a String separator, got %s and %s", typeName(args[0]), typeName(args[1])))
+	}
+	count := len(parts.items)
+	if count == 0 {
+		return ""
+	}
+	m.charge(at, count)
+	// Check before multiplication; on Wasm32 int has only 32 bits.
+	if len(sep) != 0 && count-1 > sourceLimit/len(sep) {
+		fail("output exceeds 1 MiB")
+	}
+	size := (count - 1) * len(sep)
+	for i, item := range parts.items {
+		part, ok := item.(string)
+		if !ok {
+			fail(fmt.Sprintf("item at index %d must be a String, got %s", i, typeName(item)))
+		}
+		if len(part) > sourceLimit-size {
+			fail("output exceeds 1 MiB")
+		}
+		size += len(part)
+	}
+	m.charge(at, (size+15)/16)
+	if count == 1 {
+		return parts.items[0].(string)
+	}
+	var builder strings.Builder
+	builder.Grow(size)
+	for i, item := range parts.items {
+		if i != 0 {
+			builder.WriteString(sep)
+		}
+		builder.WriteString(item.(string))
+	}
+	return builder.String()
 }
