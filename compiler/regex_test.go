@@ -99,3 +99,66 @@ func TestRegexSearchWorkIsBounded(t *testing.T) {
 		}
 	}
 }
+
+func TestRegexFindFirstResultIsolation(t *testing.T) {
+	at := token.Pos{}
+	m := machine{}
+	pattern := regexCompile("regex.Compile", false)(&m, at, []any{"^(?P<prefix>ERR)(?::(?P<detail>[0-9]*))?$"})
+	find := regexSearch("regex.FindFirst", true)
+	first := find(&m, at, []any{pattern, "ERR"}).(*ordered)
+	groups := first.items["groups"].(*list)
+	firstGroup, optionalGroup := groups.items[0].(*ordered), groups.items[1].(*ordered)
+	if fmt.Sprint(first.keys) != "[found text groups]" ||
+		fmt.Sprint(firstGroup.keys) != "[name matched text]" ||
+		fmt.Sprint(optionalGroup.keys) != "[name matched text]" ||
+		firstGroup.items["name"] != "prefix" || firstGroup.items["text"] != "ERR" ||
+		optionalGroup.items["name"] != "detail" || optionalGroup.items["matched"] != false {
+		t.Fatalf("wrong field order or captures: %v %v %v", first.keys, firstGroup.items, optionalGroup.items)
+	}
+	// Mutating one returned result must not touch another result, its
+	// dictionaries, or the compiled regex. Preserve insertion order too.
+	first.put("found", false)
+	firstGroup.put("text", "changed")
+	firstGroup.put("extra", true)
+	groups.items[1] = nil
+	second := find(&m, at, []any{pattern, "ERR:"}).(*ordered)
+	secondGroups := second.items["groups"].(*list)
+	a, b := secondGroups.items[0].(*ordered), secondGroups.items[1].(*ordered)
+	if second.items["found"] != true || fmt.Sprint(a.keys) != "[name matched text]" ||
+		a.items["text"] != "ERR" || b.items["matched"] != true || b.items["text"] != "" {
+		t.Fatalf("changed result leaked into another match: %v %v %v", second.items, a.items, b.items)
+	}
+	miss := find(&m, at, []any{pattern, "OK"}).(*ordered)
+	if fmt.Sprint(miss.keys) != "[found text groups]" || miss.items["found"] != false ||
+		miss.items["text"] != "" || len(miss.items["groups"].(*list).items) != 0 {
+		t.Fatalf("wrong result for miss: %v", miss.items)
+	}
+}
+
+func BenchmarkRegexFindFirst(b *testing.B) {
+	m := machine{}
+	at := token.Pos{}
+	pattern := regexCompile("regex.Compile", false)(&m, at, []any{"ERR-(?P<id>[0-9]+)"})
+	run := benchRunner(b, "pkg main\nimport regex\nfun Work(p, s) { ret regex.FindFirst(p, s) }\n")
+	for _, tc := range []struct {
+		name, text string
+		found      bool
+	}{
+		{"NamedGroup", "2026-12-09 INFO retry ERR-42 then ERR-99", true},
+		{"NoMatch", "2026-12-09 INFO request succeeded", false},
+	} {
+		b.Run(tc.name, func(b *testing.B) {
+			args := []any{pattern, tc.text}
+			var last *ordered
+			b.ReportAllocs()
+			b.ResetTimer()
+			for i := 0; i < b.N; i++ {
+				last = run(args...).(*ordered)
+			}
+			b.StopTimer()
+			if last.items["found"] != tc.found {
+				b.Fatalf("wrong match result: %v", last.items)
+			}
+		})
+	}
+}
