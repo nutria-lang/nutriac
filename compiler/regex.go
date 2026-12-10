@@ -211,7 +211,7 @@ func failRegex(at token.Pos, format string, args ...any) {
 
 // Diagnose only statically resolved calls to Compile on the standard module.
 // TryCompile deliberately handles bad patterns as values, even for literals.
-func (m *machine) checkRegexLiteral(e *ast.Expr, fn *function, visible map[string]token.Pos) {
+func (m *machine) checkPatternLiteral(e *ast.Expr, fn *function, visible map[string]token.Pos) {
 	if e.Kind != "call" || len(e.Args) != 2 || e.Args[1].Kind != "string" {
 		return
 	}
@@ -224,10 +224,19 @@ func (m *machine) checkRegexLiteral(e *ast.Expr, fn *function, visible map[strin
 		return
 	}
 	mod := fn.imports[alias]
-	if mod == nil || mod.name != "regex" || mod.native == nil {
+	if mod == nil || mod.native == nil {
 		return
 	}
-	if _, reason, _ := inspectRegex(arg.Text); reason != "" {
-		m.report(&token.Diagnostic{At: arg.At, Range: arg.Range, Code: token.InvalidRegex, Message: "regex.Compile: " + reason})
+	var reason, code string
+	switch mod.name {
+	case "regex":
+		_, reason, _ = inspectRegex(arg.Text)
+		code = token.InvalidRegex
+	case "glob":
+		_, _, reason, _ = inspectGlob(arg.Text)
+		code = token.InvalidGlob
+	}
+	if reason != "" {
+		m.report(&token.Diagnostic{At: arg.At, Range: arg.Range, Code: code, Message: mod.name + ".Compile: " + reason})
 	}
 }

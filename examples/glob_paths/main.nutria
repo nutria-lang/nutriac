@@ -1,0 +1,18 @@
+pkg main
+import (glob, core/test, core/result)
+
+fun Main() {
+    let rule = glob.Compile("docker/**/[abc]*.txt")
+    for path := ["docker/a.txt", "docker/sub/b.txt", "docker/sub/z.txt", "src/c.txt"] {
+        if glob.Match(rule, path) { Println(path) }
+    }
+}
+
+test "only double star crosses directory boundaries" {
+    test.Equal(glob.Match(glob.Compile("docker/*.txt"), "docker/sub/a.txt"), false)
+    test.Equal(glob.Match(glob.Compile("docker/**/*.txt"), "docker/sub/a.txt"), true)
+}
+
+test "malformed patterns are recoverable" {
+    test.Equal(result.Code(glob.TryCompile("docker/[abc.txt")), "invalid_pattern")
+}

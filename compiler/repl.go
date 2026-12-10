@@ -75,6 +75,8 @@ func standardModule(path string) *module {
 		return regexModule()
 	case "random":
 		return randomModule()
+	case "glob":
+		return globModule()
 	case "strconv":
 		return strconvModule()
 	case "os/cli":
@@ -219,6 +221,8 @@ func replStateFits(locals map[string]any, imports map[string]*module) bool {
 			budget -= 256 + v.sourceBytes + 64*v.work
 		case *randomGenerator:
 			budget -= 16
+		case *globPattern:
+			budget -= 256 + v.sourceBytes + 64*v.work
 		case textLines:
 			budget -= 16 + len(v.path)
 		case textTryLines:

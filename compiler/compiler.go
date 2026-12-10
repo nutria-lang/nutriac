@@ -1027,6 +1027,8 @@ func (m *machine) writeValue(at token.Pos, v any, repr bool) {
 			appendText("<compiled regex>")
 		case *randomGenerator:
 			appendText("<random generator>")
+		case *globPattern:
+			appendText("<compiled glob>")
 		case inputResult:
 			if x.failure == nil {
 				appendText("<result ok>")
