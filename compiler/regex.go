@@ -167,12 +167,8 @@ func regexSearch(op string, find bool) builtin {
 
 func regexFirst(m *machine, at token.Pos, pattern *regexp.Regexp, text string) *ordered {
 	indices := pattern.FindStringSubmatchIndex(text)
-	out := newOrdered(false)
-	out.put("found", indices != nil)
 	if indices == nil {
-		out.put("text", "")
-		out.put("groups", &list{})
-		return out
+		return regexMatchResult(false, "", &list{})
 	}
 	totalBytes := 0
 	for i := 0; i < len(indices); i += 2 {
@@ -185,23 +181,28 @@ func regexFirst(m *machine, at token.Pos, pattern *regexp.Regexp, text string) *
 	}
 	m.charge(at, len(indices)+totalBytes/32)
 	// Copy slices so a small retained match does not retain all its input.
-	out.put("text", strings.Clone(text[indices[0]:indices[1]]))
+	whole := strings.Clone(text[indices[0]:indices[1]])
 	names := pattern.SubexpNames()
 	groups := &list{items: make([]any, 0, len(names)-1)}
 	for i, name := range names[1:] {
 		start, end := indices[2*i+2], indices[2*i+3]
-		group := newOrdered(false)
-		group.put("name", name)
-		group.put("matched", start >= 0)
 		value := ""
 		if start >= 0 {
 			value = strings.Clone(text[start:end])
 		}
-		group.put("text", value)
-		groups.items = append(groups.items, group)
+		groups.items = append(groups.items, &ordered{
+			keys:  []any{"name", "matched", "text"},
+			items: map[any]any{"name": name, "matched": start >= 0, "text": value},
+		})
 	}
-	out.put("groups", groups)
-	return out
+	return regexMatchResult(true, whole, groups)
+}
+
+func regexMatchResult(found bool, text string, groups *list) *ordered {
+	return &ordered{
+		keys:  []any{"found", "text", "groups"},
+		items: map[any]any{"found": found, "text": text, "groups": groups},
+	}
 }
 
 func failRegex(at token.Pos, format string, args ...any) {
