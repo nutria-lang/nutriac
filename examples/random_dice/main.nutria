@@ -1,0 +1,32 @@
+pkg main
+
+import (
+    random
+    core/test
+)
+
+fun Main() {
+    let rng = random.New(42)
+    for _ := 1..5 {
+        Println(roll(rng))
+    }
+}
+
+fun roll(rng) {
+    ret 1 + random.IntN(rng, 6)
+}
+
+test "seeded dice rolls replay exactly" {
+    let rng = random.New(42)
+    let second = random.New(42)
+    for expected := [2, 2, 1, 1, 5] {
+        test.Equal(roll(rng), expected)
+        test.Equal(roll(second), expected)
+    }
+}
+
+test "a random index is always within bounds"(seed: Int) {
+    let rng = random.New(seed)
+    let index = random.IntN(rng, 7)
+    test.Equal(index >= 0 && index < 7, true)
+}

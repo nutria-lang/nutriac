@@ -136,7 +136,9 @@ func runTestSuite(args []string, stdout, stderr io.Writer) int {
 		} else {
 			fmt.Fprintln(stderr, "FAIL", safeText(test.name, 128))
 			writeDiagnostic(stderr, err, "text", useColor(stderr, "auto"))
-			if failure != nil {
+			if failure != nil && exact != nil {
+				fmt.Fprintf(stderr, "Replayed input: %s\n", failure.Input)
+			} else if failure != nil {
 				fmt.Fprintf(stderr, "counterexample: %s (seed %s)\n", failure.Input, failure.Seed)
 				if strings.IndexFunc(test.name+flags.Arg(0), unicode.IsControl) < 0 {
 					fmt.Fprintf(stderr, "replay: nutria test --match %s --replay=%s -- %s\n",
@@ -425,7 +427,7 @@ func runFatalFixture(exe, root string, f fatalFixture) error {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		// Run the same executable in its normal program mode, never a shell.
-		command := exec.CommandContext(ctx, exe, "--diagnostic-format=json", filename)
+		command := exec.CommandContext(ctx, exe, "--test-fixture", "--diagnostic-format=json", filename)
 		command.Dir = dir
 		var output, diagnostics bytes.Buffer
 		command.Stdout, command.Stderr = &output, &diagnostics

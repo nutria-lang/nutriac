@@ -41,6 +41,7 @@ const (
 	InvalidClosure    = "N3005"
 	InvalidBitwise    = "N3006"
 	InvalidRepeat     = "N3007"
+	InvalidRandom     = "N3008"
 	InvalidRegex      = "N3009"
 	ProgramFailure    = "N4001"
 	TestAssertion     = "N5001"

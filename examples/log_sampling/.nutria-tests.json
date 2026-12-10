@@ -1,0 +1,5 @@
+{
+  "fixtures": {
+    "seed 42 keeps the same lines in input order": ["sample.txt"]
+  }
+}

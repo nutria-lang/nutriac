@@ -12,15 +12,22 @@ const PropertySamples = 128
 // These strings can round-trip through browser JSON without losing precision.
 type PropertyFailure struct {
 	Input string `json:"input"`
-	Seed  string `json:"seed"`
+	Seed  string `json:"seed,omitempty"`
+	Mode  string `json:"mode,omitempty"`
 }
 
-// CheckIntProperty checks fixed boundary inputs, then seeded Ints.
+// CheckIntProperty checks one exact replay input, or fixed boundaries then seeded Ints.
 // The caller must provide an isolated test invocation for each input.
 func CheckIntProperty(seed uint64, replay *int64, run func(int64) error) (*PropertyFailure, error) {
 	check := func(n int64) (*PropertyFailure, error) {
 		if err := run(n); err != nil {
-			return &PropertyFailure{Input: strconv.FormatInt(n, 10), Seed: strconv.FormatUint(seed, 10)}, err
+			failure := &PropertyFailure{Input: strconv.FormatInt(n, 10)}
+			if replay != nil {
+				failure.Mode = "replay"
+			} else {
+				failure.Seed = strconv.FormatUint(seed, 10)
+			}
+			return failure, err
 		}
 		return nil, nil
 	}
@@ -33,13 +40,9 @@ func CheckIntProperty(seed uint64, replay *int64, run func(int64) error) (*Prope
 		}
 	}
 	// SplitMix64 specifies the bit sequence independently of Go and JS randomness.
-	state := seed
+	state := splitMix64(seed)
 	for i := 0; i < PropertySamples; i++ {
-		state += 0x9e3779b97f4a7c15
-		z := state
-		z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9
-		z = (z ^ (z >> 27)) * 0x94d049bb133111eb
-		if failure, err := check(int64(z ^ (z >> 31))); err != nil {
+		if failure, err := check(int64(state.next())); err != nil {
 			return failure, err
 		}
 	}

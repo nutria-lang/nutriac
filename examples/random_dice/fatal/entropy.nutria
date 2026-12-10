@@ -1,0 +1,11 @@
+pkg main
+
+import random
+
+fun Main() {
+    Println(seed())
+}
+
+fun seed() {
+    ret random.SystemSeed() // want-error N3008
+}

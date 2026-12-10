@@ -20,6 +20,11 @@ test "exact input"(n: Int) {
         test.Equal(n, 1)
     }
 }
+test "seed provenance"(n: Int) {
+    if n == -4767286540954276203 {
+        test.Equal(n, 0)
+    }
+}
 test "ordinary" { test.Equal(1, 1) }
 `
 	if err := os.WriteFile(path, []byte(source), 0600); err != nil {
@@ -35,16 +40,37 @@ test "ordinary" { test.Equal(1, 1) }
 		!strings.Contains(diag, "--replay=-9007199254740993") || !strings.Contains(diag, "main.nutria:6:") || !strings.Contains(out, "0 passed, 1 failed") {
 		t.Fatalf("rc=%d out=%q diag=%q", rc, out, diag)
 	}
-	rc, out, diag := run("--diagnostic-format=json", "--seed=18446744073709551615", "--match", "exact input", "--replay=-9007199254740993")
-	var row struct {
-		Status     string
-		Property   struct{ Input, Seed string }
-		Diagnostic wireDiagnostic
+	readFailure := func(rc int, out, diag string, line int) map[string]json.RawMessage {
+		t.Helper()
+		var row struct {
+			Status     string
+			Property   map[string]json.RawMessage
+			Diagnostic wireDiagnostic
+		}
+		if rc != 1 || diag != "" || json.Unmarshal([]byte(out), &row) != nil || row.Status != "fail" ||
+			row.Diagnostic.Code != "N5001" || row.Diagnostic.Span == nil || int((*row.Diagnostic.Span)[0]) != line {
+			t.Fatalf("rc=%d out=%q diag=%q", rc, out, diag)
+		}
+		return row.Property
 	}
-	if rc != 1 || diag != "" || json.Unmarshal([]byte(out), &row) != nil || row.Status != "fail" ||
-		row.Property.Input != "-9007199254740993" || row.Property.Seed != "18446744073709551615" ||
-		row.Diagnostic.Code != "N5001" || row.Diagnostic.Span == nil || (*row.Diagnostic.Span)[0] != 6 {
-		t.Fatalf("rc=%d out=%q diag=%q", rc, out, diag)
+	const input = "-4767286540954276203"
+	rc, out, diag := run("--diagnostic-format=json", "--seed=42", "--match", "seed provenance")
+	if got := readFailure(rc, out, diag, 11); len(got) != 2 ||
+		string(got["input"]) != `"`+input+`"` || string(got["seed"]) != `"42"` {
+		t.Fatalf("seeded failure must retain the exact input and seed: %s", out)
+	}
+	for _, options := range [][]string{nil, {"--seed=18446744073709551615"}} {
+		args := append([]string{"--diagnostic-format=json", "--match", "seed provenance", "--replay=" + input}, options...)
+		rc, out, diag := run(args...)
+		if got := readFailure(rc, out, diag, 11); len(got) != 2 ||
+			string(got["input"]) != `"`+input+`"` || string(got["mode"]) != `"replay"` {
+			t.Fatalf("exact replay must report the input and mode without any seed: %s", out)
+		}
+	}
+	if rc, out, diag := run("--match", "seed provenance", "--replay="+input); rc != 1 ||
+		!strings.Contains(diag, "Replayed input: "+input+"\n") || strings.Contains(diag, "(seed ") ||
+		!strings.Contains(diag, "main.nutria:11:") || !strings.Contains(out, "0 passed, 1 failed") {
+		t.Fatalf("exact replay diagnostic: rc=%d out=%q diag=%q", rc, out, diag)
 	}
 	if rc, out, diag := run("--match", "exact input", "--replay=-9223372036854775808"); rc != 0 || diag != "" || !strings.Contains(out, "1 passed, 0 failed") {
 		t.Fatalf("replay must skip other inputs: rc=%d out=%q diag=%q", rc, out, diag)

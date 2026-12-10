@@ -1,0 +1,5 @@
+{
+  "fatal": [
+    {"name": "process fixture cannot draw system entropy", "entry": "fatal/entropy.nutria"}
+  ]
+}
