@@ -46,6 +46,7 @@ const (
 	InvalidSplit       = "N3010"
 	InvalidTrimSpace   = "N3011"
 	InvalidJoin        = "N3012"
+	InvalidStdin       = "N3013"
 	ProgramFailure     = "N4001"
 	TestAssertion      = "N5001"
 	MissingHTTPFixture = "N5002"

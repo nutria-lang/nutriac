@@ -22,6 +22,13 @@ func textModule() *module {
 			m.relativeParts(path, at)
 			return textLines{path: path}
 		},
+		"StdinLines": func(m *machine, at token.Pos, args []any) any {
+			if len(args) != 0 {
+				stdinError(at, "expected no arguments")
+			}
+			m.requireStdin(at)
+			return textLines{stdin: true}
+		},
 		"Load": func(m *machine, at token.Pos, args []any) any {
 			if len(args) != 1 {
 				m.fail(at, "text.Load expects one relative path")

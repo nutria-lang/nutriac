@@ -56,6 +56,9 @@ type machine struct {
 	root                           string
 	out                            io.Writer
 	scriptArgs                     []string
+	input                          io.Reader
+	stdin                          *textLineReader
+	stdinActive                    bool
 	network                        networkPolicy
 	httpTests                      HTTPTestResponses
 	callScratch                    *[callScratchDepth][callScratchWidth]any
@@ -86,6 +89,9 @@ func RunWithSource(filename string, out io.Writer) error {
 type RunOptions struct {
 	// Args contains only tokens after the program path.
 	Args []string
+	// Input supplies stdin for a native script run. A nil Input disables it.
+	// The runtime does not close this reader.
+	Input io.Reader
 	// AllowNet contains exact HTTPS hosts or the reserved grant "all".
 	AllowNet      []string
 	IncludeSource bool
@@ -99,7 +105,7 @@ func RunWithOptions(filename string, out io.Writer, options RunOptions) (err err
 	if err != nil {
 		return err
 	}
-	m := machine{network: policy, testFixture: options.TestFixture}
+	m := machine{network: policy, testFixture: options.TestFixture, input: options.Input}
 	if len(options.Args) != 0 {
 		if err := checkScriptArgs(options.Args); err != nil {
 			return err
@@ -746,6 +752,9 @@ func (m *machine) loop(f *frame, s ast.Stmt) (result any, returned bool) {
 		}
 	case textLines:
 		if len(s.Names) != 1 {
+			if v.stdin {
+				stdinError(s.At, "iteration takes one binding")
+			}
 			m.fail(s.At, "text.Lines iteration takes one binding")
 		}
 		m.loopTextLines(s.At, v, func(line string) bool { return each(nil, line) })

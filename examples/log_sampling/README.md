@@ -22,3 +22,13 @@ INFO queue job=102 finished
 The script reads one line at a time and prints picks immediately. To sample
 your own log, put it beside the script and pass its relative path. Nutria's
 line-length and execution limits still apply.
+
+
+From a native shell, use `-` as this script's argument to sample stdin:
+
+```sh
+cat examples/log_sampling/sample.txt | nutria examples/log_sampling/main.nutria - 42
+```
+
+The same seed and lines yield the same output. The playground still uses
+the bundled file.

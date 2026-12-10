@@ -431,6 +431,28 @@ is reported by its zero-based index; invalid arguments or output over
 1 MiB fail at the call site with `N3012` before allocating the result.
 See the [log cleanup example](../../examples/log_cleanup).
 
+### Standard input
+
+In a native CLI script, `text.StdinLines()` is a forward-only text line
+stream. It reads on iteration, not when the handle is created. Sequential
+loops, including separate calls to `StdinLines()`, share one buffered reader:
+`break` or `ret` leaves the remaining lines for the next loop, and after EOF
+a new loop runs zero times. Starting a nested stdin reader fails with
+`N3013`. Use one loop binding; `text.WordCounts(text.StdinLines())` can
+also consume the remainder. The interpreter does not close stdin.
+
+Input uses the same UTF-8, LF/CRLF, and 64 KiB line rules as `text.Lines`.
+The 8 MiB traversal limit counts all stdin bytes consumed across loops,
+not 8 MiB per loop. Read failures, bad UTF-8, and exceeded limits stop the
+run. Tests, the REPL, and WebAssembly do not read host stdin.
+
+```sh
+cat examples/log_sampling/sample.txt | nutria examples/log_sampling/main.nutria - 42
+```
+
+In this example, the script explicitly treats a `-` argument as stdin.
+`text.Lines("-")` itself still means a file named `-`.
+
 ## Regular expressions
 
 Import `regex` to search text with Go's RE2-style engine. Lookaround and

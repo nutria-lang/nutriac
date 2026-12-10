@@ -23,11 +23,18 @@ fun Main() {
     }
 
     let rng = random.New(seed)
-    for line := text.Lines(path) {
+    for line := logLines(path) {
         if keepLine(rng) {
             Println(line)
         }
     }
+}
+
+fun logLines(path: String) {
+    if path == "-" {
+        ret text.StdinLines()
+    }
+    ret text.Lines(path)
 }
 
 fun keepLine(rng) {
