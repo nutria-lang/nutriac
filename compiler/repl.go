@@ -79,6 +79,8 @@ func standardModule(path string) *module {
 		return strconvModule()
 	case "os/cli":
 		return cliModule()
+	case "os/env":
+		return envModule()
 	}
 	return nil
 }

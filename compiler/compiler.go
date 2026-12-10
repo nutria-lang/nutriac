@@ -61,6 +61,7 @@ type machine struct {
 	stdin                          *textLineReader
 	stdinActive                    bool
 	network                        networkPolicy
+	env                            map[string]envValue
 	httpTests                      HTTPTestResponses
 	callScratch                    *[callScratchDepth][callScratchWidth]any
 	closures                       map[*ast.Expr]*closurePlan
@@ -101,7 +102,9 @@ type RunOptions struct {
 	// The runtime does not close this reader.
 	Input io.Reader
 	// AllowNet contains exact HTTPS hosts or the reserved grant "all".
-	AllowNet      []string
+	AllowNet []string
+	// AllowEnv contains exact environment names to snapshot before a native run.
+	AllowEnv      []string
 	IncludeSource bool
 	// TestFixture restricts a subprocess fixture without enabling test assertions.
 	TestFixture bool
@@ -131,6 +134,10 @@ func RunWithOptions(filename string, out io.Writer, options RunOptions) (err err
 			return err
 		}
 		m.scriptArgs = append([]string(nil), options.Args...)
+	}
+	m.env, err = prepareEnvSnapshot(options.AllowEnv, options.TestFixture)
+	if err != nil {
+		return err
 	}
 	defer m.captureDiagnostic(&err)
 	entry := m.prepare(filename, out, options.IncludeSource)

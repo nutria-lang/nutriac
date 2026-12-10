@@ -3,6 +3,31 @@
 Nutria is dynamically typed. These checks catch specific failures; they
 are not a substitute for a static type system or a sandbox for hostile code.
 
+## Read granted environment variables
+
+Use `import os/env` and let the native runner grant each variable by its
+exact name:
+
+```sh
+nutria --allow-env=DOCKER_INCLUDE --allow-env=BUILD_MODE scan.nutria
+```
+
+`env.Lookup(name)` returns a Result. A set value, including an empty
+string, returns `ok(value)`. A granted but unset variable returns
+`err("not_found", message)`. An ungranted or invalid lookup is fatal
+at the call site (`N3015`). Grants are case-sensitive as written.
+Only granted names are read, once at startup; later changes in the
+hosting process are not visible during that run.
+
+Names use ASCII letters or underscore first, then letters, digits, or
+underscore (up to 128 bytes). A run can grant up to 64 names and snapshot
+at most 64 KiB of UTF-8 values in total. Values are never included in
+environment-access diagnostics. A script can still expose a value it
+chooses to print, so grant only values it needs.
+
+Tests, the REPL, and the Playground cannot read the host environment.
+There is no wildcard grant, enumeration, or write API.
+
 ## Native execution step budget
 
 A native script starts with a 1,000,000-step budget for the entire run,
