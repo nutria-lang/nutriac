@@ -1,0 +1,23 @@
+pkg main
+
+import (
+    io/text
+    enc/json
+    core/test
+)
+
+fun Main() {
+    let fields = text.Split("WARN||request timed out|", "|")
+    Println(json.Dumps(fields))
+}
+
+test "split keeps empty fields and handles a multi-character separator" {
+    test.Equal(json.Dumps(text.Split("a||b|", "|")), "[\"a\",\"\",\"b\",\"\"]")
+    test.Equal(json.Dumps(text.Split("a -> b -> c", " -> ")), "[\"a\",\"b\",\"c\"]")
+}
+
+test "split uses literal Unicode separators and preserves missing delimiters" {
+    test.Equal(json.Dumps(text.Split("café🌱tea", "🌱")), "[\"café\",\"tea\"]")
+    test.Equal(json.Dumps(text.Split("café", "|")), "[\"café\"]")
+    test.Equal(json.Dumps(text.Split("", "|")), "[\"\"]")
+}

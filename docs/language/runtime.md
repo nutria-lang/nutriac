@@ -404,6 +404,33 @@ of times. Zero gives an empty string. Negative counts and results larger
 than 1 MiB are rejected before allocation with `N3007`. The limit is in
 UTF-8 bytes. See the [Sierpiński triangle example](../../examples/fractal).
 
+With `import io/text`, `text.Split(s, sep)` requires two strings and a
+nonempty literal separator. It splits from left to right at every
+non-overlapping match and returns a new list. It preserves empty fields:
+`text.Split("a||b|", "|")` returns `["a", "", "b", ""]`.
+If the separator is absent, the result contains the original string; an
+empty input returns `[""]`. It does not trim fields or interpret escapes,
+regular expressions, or CSV quotes.
+
+Each argument is limited to 1 MiB and the result to 16,384 fields. Wrong
+arguments, an empty separator, or a size limit produce `N3010` at the
+call site. No partial list is returned. See the
+[delimited log example](../../examples/text_split).
+
+`text.TrimSpace(s)` removes Unicode whitespace from both ends of a string
+and leaves whitespace inside the string unchanged. It does not remove
+punctuation or zero-width space. Empty and all-whitespace strings return
+`""`. Invalid arguments or inputs larger than 1 MiB fail with `N3011`.
+
+`text.Join(parts, sep)` requires a list containing only strings and places
+the string separator between items. Empty fields stay in place, an empty
+separator concatenates the items, and an empty list returns `""`.
+For example, `text.Join(["a", "", "b", ""], "|")` returns `"a||b|"`.
+It does not convert numbers or other values to strings. An invalid item
+is reported by its zero-based index; invalid arguments or output over
+1 MiB fail at the call site with `N3012` before allocating the result.
+See the [log cleanup example](../../examples/log_cleanup).
+
 ## Regular expressions
 
 Import `regex` to search text with Go's RE2-style engine. Lookaround and
