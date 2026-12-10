@@ -23,6 +23,7 @@ type module struct {
 	name      string
 	funcs     map[string]*function
 	native    map[string]builtin
+	lineArgs  map[string]bool // Only builtins that never retain stream bindings.
 	tests     []*function
 	partial   bool
 	ambiguous map[string]bool // populated only for navigation in invalid programs
@@ -41,6 +42,23 @@ type function struct {
 
 // A builtin may use individual arguments, but must not retain the argument slice.
 type builtin func(*machine, token.Pos, []any) any
+
+// lineBuiltin may read transient stream bindings via lineArgument, but never
+// retain them or return them as language values.
+type lineBuiltin builtin
+
+type streamBinding struct {
+	line  string
+	boxed any
+}
+
+func lineArgument(v any) (string, bool) {
+	if line, ok := v.(*streamBinding); ok {
+		return line.line, true
+	}
+	s, ok := v.(string)
+	return s, ok
+}
 
 const (
 	callScratchDepth = 32
@@ -531,12 +549,18 @@ func (m *machine) call(fn *function, at token.Pos, args []any, argExprs ...*ast.
 	value, _ := m.block(&f, fn.decl.Body, nil)
 	return value
 }
-func (f *frame) find(name string) (any, bool) {
+func (f *frame) find(name string, borrowLine bool) (any, bool) {
 	if name == "_" {
 		return nil, false
 	}
 	for i := len(f.scopes) - 1; i >= 0; i-- {
 		if v, ok := f.scopes[i][name]; ok {
+			if b, isLine := v.(*streamBinding); isLine && !borrowLine {
+				if b.boxed == nil {
+					b.boxed = b.line
+				}
+				return b.boxed, true
+			}
 			return v, true
 		}
 	}
@@ -641,7 +665,7 @@ func (m *machine) blockWhen(f *frame, stmts []ast.Stmt, scope map[string]any, gu
 				value = m.eval(f, s.Value)
 			} else {
 				// Lexical validation restricts this to existing locals.
-				current, _ := f.find(name.Text)
+				current, _ := f.find(name.Text, false)
 				m.step(s.At)
 				value = m.binary(s.At, s.Op, current, m.eval(f, s.Value))
 			}
@@ -708,6 +732,14 @@ func (m *machine) loop(f *frame, s ast.Stmt) (result any, returned bool) {
 	// Each invocation owns its storage. After block pops the scope, clear
 	// all bindings before the next iteration; closures only retain scalars.
 	var scope map[string]any
+	runBody := func() bool {
+		resultValue, signal := m.block(f, s.Body, scope)
+		clear(scope)
+		if signal == flowReturn {
+			result, returned = resultValue, true
+		}
+		return signal == flowReturn || signal == flowBreak
+	}
 	each := func(key, value any) bool {
 		m.step(s.At)
 		if scope == nil {
@@ -720,12 +752,7 @@ func (m *machine) loop(f *frame, s ast.Stmt) (result any, returned bool) {
 			scope[s.Names[0].Text] = value
 		}
 		delete(scope, "_")
-		resultValue, signal := m.block(f, s.Body, scope)
-		clear(scope)
-		if signal == flowReturn {
-			result, returned = resultValue, true
-		}
-		return signal == flowReturn || signal == flowBreak
+		return runBody()
 	}
 	switch v := iterable.(type) {
 	case interval:
@@ -785,7 +812,21 @@ func (m *machine) loop(f *frame, s ast.Stmt) (result any, returned bool) {
 			}
 			m.fail(s.At, "text.Lines iteration takes one binding")
 		}
-		m.loopTextLines(s.At, v, func(line string) bool { return each(nil, line) })
+		name := s.Names[0].Text
+		var binding streamBinding
+		m.loopTextLines(s.At, v, func(line string) bool {
+			m.step(s.At)
+			if scope == nil {
+				scope = make(map[string]any)
+			}
+			if name != "_" {
+				// The reader already copied the line out of its reusable buffer.
+				// Only reuse the holder, never the bytes of any retained String.
+				binding.line, binding.boxed = line, nil
+				scope[name] = &binding
+			}
+			return runBody()
+		})
 	case textTryLines:
 		if len(s.Names) != 1 {
 			m.fail(s.At, "text.TryLines iteration takes one binding")
@@ -797,6 +838,10 @@ func (m *machine) loop(f *frame, s ast.Stmt) (result any, returned bool) {
 	return result, returned
 }
 func (m *machine) eval(f *frame, e *ast.Expr) any {
+	return m.evalArg(f, e, false)
+}
+
+func (m *machine) evalArg(f *frame, e *ast.Expr, borrowLine bool) any {
 	m.step(e.At)
 	m.nesting++
 	defer func() { m.nesting-- }()
@@ -819,7 +864,7 @@ func (m *machine) eval(f *frame, e *ast.Expr) any {
 	case "null":
 		return nil
 	case "identifier":
-		if v, ok := f.find(e.Text); ok {
+		if v, ok := f.find(e.Text, borrowLine); ok {
 			return v
 		}
 		m.fail(e.At, "undefined name %s", e.Text)
@@ -846,6 +891,9 @@ func (m *machine) eval(f *frame, e *ast.Expr) any {
 			return v
 		}
 		if v, ok := mod.native[e.Text]; ok {
+			if mod.lineArgs[e.Text] {
+				return lineBuiltin(v)
+			}
 			return v
 		}
 		m.fail(e.At, "package %s does not export %s", mod.name, e.Text)
@@ -866,13 +914,16 @@ func (m *machine) eval(f *frame, e *ast.Expr) any {
 				args = make([]any, n)
 			}
 		}
+		_, acceptsLine := target.(lineBuiltin)
 		for i, x := range e.Args[1:] {
-			args[i] = m.eval(f, x)
+			args[i] = m.evalArg(f, x, acceptsLine)
 		}
 		switch v := target.(type) {
 		case *function:
 			return m.call(v, e.At, args, e.Args[1:]...)
 		case builtin:
+			return v(m, e.At, args)
+		case lineBuiltin:
 			return v(m, e.At, args)
 		}
 		m.fail(e.At, "cannot call %s", typeName(target))
@@ -1021,7 +1072,7 @@ func (m *machine) writeValue(at token.Pos, v any, repr bool) {
 			appendText("<package " + x.name + ">")
 		case *function:
 			appendText("<function " + x.decl.Name.Text + ">")
-		case builtin:
+		case builtin, lineBuiltin:
 			appendText("<builtin>")
 		case *randomGenerator:
 			appendText("<random generator>")

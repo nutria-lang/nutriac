@@ -22,7 +22,7 @@ type globPattern struct {
 }
 
 func globModule() *module {
-	return &module{name: "glob", native: map[string]builtin{
+	return &module{name: "glob", lineArgs: map[string]bool{"Match": true}, native: map[string]builtin{
 		"Compile":    globCompile("glob.Compile", false),
 		"TryCompile": globCompile("glob.TryCompile", true),
 		"Match":      (*machine).matchGlob,
@@ -70,7 +70,7 @@ func (m *machine) matchGlob(at token.Pos, args []any) any {
 		failGlob(at, "glob.Match: expected a compiled glob and a String path")
 	}
 	pattern, pok := args[0].(*globPattern)
-	path, sok := args[1].(string)
+	path, sok := lineArgument(args[1])
 	if !pok || !sok {
 		failGlob(at, "glob.Match: expected a compiled glob and a String path")
 	}

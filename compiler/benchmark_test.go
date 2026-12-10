@@ -20,6 +20,7 @@ func BenchmarkNutria(b *testing.B) {
 	b.Run("EvalLoopCalls", benchEvalLoopCalls)
 	b.Run("EvalFractal128", benchEvalFractal)
 	b.Run("EvalWordCount1001", benchEvalWordCount)
+	b.Run("StreamGlobFilter25000", benchStreamGlobFilter)
 	b.Run("EvalRankRows1024", benchEvalRankRows)
 	b.Run("RunSalesReport", benchRunSalesReport)
 	b.Run("CLIHello", benchCLIHello)

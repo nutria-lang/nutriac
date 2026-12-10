@@ -29,7 +29,7 @@ func (m *machine) closeFunction(f *frame, expr *ast.Expr) *function {
 		m.charge(expr.At, len(plan.names))
 		fn.captured = make(map[string]any, len(plan.names))
 		for _, name := range plan.names {
-			value, ok := f.find(name.name)
+			value, ok := f.find(name.name, false)
 			if !ok {
 				m.closureError(name.at, "capture is unavailable: "+name.name)
 			}
