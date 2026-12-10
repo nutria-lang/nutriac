@@ -431,20 +431,89 @@ is reported by its zero-based index; invalid arguments or output over
 1 MiB fail at the call site with `N3012` before allocating the result.
 See the [log cleanup example](../../examples/log_cleanup).
 
+### Checking text
+
+`text.HasPrefix(s, prefix)` checks the beginning of a string,
+`text.HasSuffix(s, suffix)` checks its end, and
+`text.Contains(s, part)` checks anywhere. All take two strings and return
+a boolean. Comparisons are literal and case-sensitive; they do not
+interpret regex syntax or normalize Unicode. An empty pattern always
+matches, even for an empty input. Wrong arguments or strings over 1 MiB
+fail at the call site with `N3014`.
+
+```nutria
+pkg main
+import io/text
+
+fun Main() {
+    Println(text.HasPrefix("WARN|timeout", "WARN|")) // true
+    Println(text.HasSuffix("report.json", ".json")) // true
+    Println(text.Contains("request timed out", "timed out")) // true
+}
+```
+
+### Recoverable text reads
+
+`text.TryLoad(path)` reads a bounded UTF-8 file and returns a Result.
+`text.TryLines(path)` returns a lazy file stream for a one-binding `for`
+loop. Each traversal opens its own file and yields `ok(line)` for every
+valid line. Clean EOF ends the loop without an extra item. A recoverable
+failure yields one `err(code, message)` and ends that traversal. Earlier
+lines and any effects from processing them are not rolled back. A
+`break` closes the file without reading the rest.
+
+Both APIs use `not_found` for a missing file, `io_error` for ordinary
+I/O failures, and `invalid_utf8` for invalid text. Wrong argument
+types, path confinement, and resource limits remain fatal. The existing
+size limits still apply. `text.Lines` and `text.Load` remain fail-fast;
+`text.WordCounts` only accepts the plain-string stream.
+
+```nutria
+pkg main
+import io/text
+
+fun Main() {
+    for item := text.TryLines("allowlist.txt") {
+        match item {
+            ok(line) { Println(line) }
+            err(code, message) { Println(code, message) }
+        }
+    }
+}
+```
+
 ### Standard input
+
+`text.ReadLine()` reads one line from stdin and returns a string without
+its LF or CRLF ending. A blank line returns `""`; EOF before any data
+for that read stops at the call site with `N3013`. A final line without
+a newline is valid. The function takes no arguments and writes nothing.
+Use `Print` separately for a prompt:
+
+```nutria
+pkg main
+import io/text
+
+fun Main() {
+    Print("Enter your age: ")
+    let age = text.ReadLine()
+    Println(age)
+}
+```
 
 In a native CLI script, `text.StdinLines()` is a forward-only text line
 stream. It reads on iteration, not when the handle is created. Sequential
-loops, including separate calls to `StdinLines()`, share one buffered reader:
+loops and `text.ReadLine()` calls share one buffered reader:
 `break` or `ret` leaves the remaining lines for the next loop, and after EOF
-a new loop runs zero times. Starting a nested stdin reader fails with
-`N3013`. Use one loop binding; `text.WordCounts(text.StdinLines())` can
+a new loop runs zero times. For example, read a header with `ReadLine()`
+and then iterate over the remaining records. Starting a nested stdin
+reader, including calling `ReadLine()` from an active stdin loop, fails
+with `N3013`. Use one loop binding; `text.WordCounts(text.StdinLines())` can
 also consume the remainder. The interpreter does not close stdin.
 
 Input uses the same UTF-8, LF/CRLF, and 64 KiB line rules as `text.Lines`.
-The 8 MiB traversal limit counts all stdin bytes consumed across loops,
-not 8 MiB per loop. Read failures, bad UTF-8, and exceeded limits stop the
-run. Tests, the REPL, and WebAssembly do not read host stdin.
+The 8 MiB traversal limit counts all stdin bytes consumed across individual
+reads and loops. Read failures, bad UTF-8, and exceeded limits stop the run. Tests, the REPL, and WebAssembly do not read host stdin.
 
 ```sh
 cat examples/log_sampling/sample.txt | nutria examples/log_sampling/main.nutria - 42

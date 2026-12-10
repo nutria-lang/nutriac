@@ -1,0 +1,4 @@
+INFO|starting
+WARN|request timed out
+INFO|retrying
+WARN|retry failed

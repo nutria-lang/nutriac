@@ -67,6 +67,8 @@ func typeName(v any) string {
 		return "random generator"
 	case textLines:
 		return "text line stream"
+	case textTryLines:
+		return "text result stream"
 	case inputResult:
 		return "result"
 	case *module:

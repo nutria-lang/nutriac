@@ -1,0 +1,44 @@
+pkg main
+import (io/text, core/test, os/cli)
+
+fun warnings(path) {
+    let count = 0
+    for item := text.TryLines(path) {
+        match item {
+            ok(line) {
+                if text.HasPrefix(line, "WARN|") {
+                    count += 1
+                }
+            }
+            err(code, message) {
+                cli.Fail(code + ": " + message)
+            }
+        }
+    }
+    ret count
+}
+
+fun Main() {
+    Println("Warnings:", warnings("sample.txt"))
+    match text.TryLoad("local-note.txt") {
+        ok(note) { Println(note) }
+        err(code, message) {
+            if code == "not_found" {
+                Println("No optional note.")
+            } else {
+                cli.Fail(message)
+            }
+        }
+    }
+}
+
+test "count matching lines in a bounded stream" {
+    test.Equal(warnings("sample.txt"), 2)
+}
+
+test "missing optional note is recoverable" {
+    match text.TryLoad("local-note.txt") {
+        ok(_) { cli.Fail("unexpected optional note") }
+        err(code, _) { test.Equal(code, "not_found") }
+    }
+}

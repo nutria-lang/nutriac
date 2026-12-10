@@ -753,11 +753,16 @@ func (m *machine) loop(f *frame, s ast.Stmt) (result any, returned bool) {
 	case textLines:
 		if len(s.Names) != 1 {
 			if v.stdin {
-				stdinError(s.At, "iteration takes one binding")
+				stdinError(s.At, "StdinLines", "iteration takes one binding")
 			}
 			m.fail(s.At, "text.Lines iteration takes one binding")
 		}
 		m.loopTextLines(s.At, v, func(line string) bool { return each(nil, line) })
+	case textTryLines:
+		if len(s.Names) != 1 {
+			m.fail(s.At, "text.TryLines iteration takes one binding")
+		}
+		m.loopTryTextLines(v, func(line inputResult) bool { return each(nil, line) })
 	default:
 		m.fail(s.At, "for expected a range, string, list, dictionary, set, or text line stream; got %s", typeName(iterable))
 	}

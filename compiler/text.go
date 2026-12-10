@@ -22,34 +22,33 @@ func textModule() *module {
 			m.relativeParts(path, at)
 			return textLines{path: path}
 		},
+		"ReadLine": (*machine).readStdinLine,
 		"StdinLines": func(m *machine, at token.Pos, args []any) any {
 			if len(args) != 0 {
-				stdinError(at, "expected no arguments")
+				stdinError(at, "StdinLines", "expected no arguments")
 			}
-			m.requireStdin(at)
+			m.requireStdin(at, "StdinLines")
 			return textLines{stdin: true}
 		},
 		"Load": func(m *machine, at token.Pos, args []any) any {
-			if len(args) != 1 {
-				m.fail(at, "text.Load expects one relative path")
-			}
-			path, ok := args[0].(string)
-			if !ok {
-				m.fail(at, "text.Load expects a string path")
-			}
-			return captureInput(func() any {
-				data := m.readInputFile(at, path)
-				if !utf8.Valid(data) {
-					m.fail(at, "text input must be valid UTF-8")
-				}
-				return string(data)
-			}).requireValue(m, at)
+			return m.loadTextResult(at, args, "text.Load").requireValue(m, at)
+		},
+		"TryLoad": func(m *machine, at token.Pos, args []any) any {
+			return m.loadTextResult(at, args, "text.TryLoad")
+		},
+		"TryLines": func(m *machine, at token.Pos, args []any) any {
+			path := m.textPathArgument(at, args, "text.TryLines")
+			m.relativeParts(path, at)
+			return textTryLines{path: path, at: at}
 		},
 		"WordCounts": (*machine).textWordCounts,
 		"Repeat":     (*machine).repeatText,
 		"Split":      (*machine).splitText,
 		"TrimSpace":  (*machine).trimTextSpace,
 		"Join":       (*machine).joinText,
+		"HasPrefix":  matchText("HasPrefix", strings.HasPrefix, false),
+		"HasSuffix":  matchText("HasSuffix", strings.HasSuffix, false),
+		"Contains":   matchText("Contains", strings.Contains, true),
 		"Words": func(m *machine, at token.Pos, args []any) any {
 			s := m.textArgument(at, "text.Words", args)
 			out := &list{}
@@ -68,6 +67,60 @@ func textModule() *module {
 			return out
 		},
 	}}
+}
+
+func (m *machine) textPathArgument(at token.Pos, args []any, name string) string {
+	if len(args) != 1 {
+		m.fail(at, "%s expects one relative path", name)
+	}
+	path, ok := args[0].(string)
+	if !ok {
+		m.fail(at, "%s expects a string path", name)
+	}
+	return path
+}
+
+func (m *machine) loadTextResult(at token.Pos, args []any, name string) inputResult {
+	path := m.textPathArgument(at, args, name)
+	return captureInput(func() any {
+		data := m.readInputFile(at, path)
+		if !utf8.Valid(data) {
+			failInput("invalid_utf8", "text input must be valid UTF-8")
+		}
+		return string(data)
+	})
+}
+
+// matchText implements literal predicates without allocating or normalizing strings.
+func matchText(name string, match func(string, string) bool, searches bool) builtin {
+	return func(m *machine, at token.Pos, args []any) any {
+		fail := func(message string) {
+			panic(&token.Diagnostic{At: at, Code: token.InvalidTextMatch, Message: "text." + name + ": " + message})
+		}
+		if len(args) != 2 {
+			fail("expected two Strings: input and pattern")
+		}
+		s, sok := args[0].(string)
+		pattern, pok := args[1].(string)
+		if !sok || !pok {
+			fail(fmt.Sprintf("expected two Strings: input and pattern, got %s and %s", typeName(args[0]), typeName(args[1])))
+		}
+		if len(s) > sourceLimit || len(pattern) > sourceLimit {
+			fail("input and pattern must each be at most 1 MiB")
+		}
+		if len(pattern) == 0 {
+			return true
+		}
+		if len(pattern) > len(s) {
+			return false
+		}
+		size := len(pattern)
+		if searches {
+			size = len(s)
+		}
+		m.charge(at, (size+15)/16)
+		return match(s, pattern)
+	}
 }
 
 func (m *machine) textArgument(at token.Pos, name string, args []any) string {
