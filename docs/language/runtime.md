@@ -255,6 +255,24 @@ or `out_of_range` for well-formed text outside the Int range. Wrong argument
 types, wrong argument counts, and execution limits still stop the run.
 Neither form trims or modifies the input.
 
+### Decimal floats and strings
+
+`strconv.ParseFloat(s)` and `strconv.TryParseFloat(s)` accept an optional
+ASCII sign, one or more ASCII decimal digits, an optional fraction, and an
+optional `e` or `E` exponent. A fraction requires digits after the dot. An
+exponent accepts an optional sign and requires at least one digit. Integer
+spellings such as `"9"` are accepted and still produce a `Float`.
+
+Both APIs round like Nutria's binary64 literals, preserving signed zero,
+including when tiny values round to zero. They do not trim input. Whitespace,
+underscores, hexadecimal, `NaN`, `Inf`, `.5`, and `5.` are invalid.
+
+`TryParseFloat` returns `invalid_float` for malformed text (including trailing
+junk after an overflowing prefix), or `out_of_range` for overflow to infinity.
+`ParseFloat` reports those failures as `N3003` at the call site. Wrong argument
+counts, wrong types, input over 1 MiB, and execution limits stay fatal even
+with `TryParseFloat`.
+
 ## Random numbers
 
 Import `random` and create a generator with `random.New(seed)`, where
