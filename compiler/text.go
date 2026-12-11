@@ -49,6 +49,7 @@ func textModule() *module {
 		"NewReplacer":    newTextReplacer("text.NewReplacer", false),
 		"TryNewReplacer": newTextReplacer("text.TryNewReplacer", true),
 		"Replace":        (*machine).replaceText,
+		"Format":         (*machine).formatText,
 		"HasPrefix":      matchText("HasPrefix", strings.HasPrefix, false),
 		"HasSuffix":      matchText("HasSuffix", strings.HasSuffix, false),
 		"Contains":       matchText("Contains", strings.Contains, true),
