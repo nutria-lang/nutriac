@@ -305,12 +305,22 @@ reproducible 1-in-5 sample.
 Lists are ordered; indices start at zero. Negative and out-of-bounds indices
 are errors. With `import collections/list`, `list.Append(xs, item)` adds
 one item in place and returns null. List bindings and arguments share the
-same object. Appending to the list currently being iterated is an error,
+same object. Changing the length of a list while it is being iterated is an error,
 including through an alias. `list.Slice(xs, start, end)` makes an
 independent, shallow copy using integer bounds
 `0 <= start <= end <= Len(xs)`. The end is excluded; equal bounds
 yield an empty list. Nested objects stay shared. Copying entries counts
 against the execution budget. Indexed writes still apply only to dictionaries.
+
+`list.Pop(xs)` removes and returns the last item in place. It takes one
+list, does not shift or copy the remaining items, and stops at the call
+site if the list is empty. `list.TryPop(xs)` does the same removal and
+returns a Result: `ok(item)` on success (including `ok(null)`) or
+`err("empty_list", message)` if empty. Incorrect arguments, attempts to
+pop the list being iterated or sorted, and execution-budget violations
+remain fatal for both APIs. Aliases see the removal. A condition loop
+such as `for Len(stack) > 0 { ... }` can pop from and append to its worklist.
+See the [depth-first stack example](../../examples/list_stack).
 
 `list.Reverse(xs)` returns a new shallow copy in reverse order without
 changing `xs`. For example, `list.Reverse([1, 2, 3])` yields `[3, 2, 1]`.
@@ -325,8 +335,8 @@ when the first value should precede the second. Equal items (neither
 comes before the other) keep their input order. The runtime checks the
 callback's arity and each returned value, but assumes a consistent ordering.
 Do not change the values being compared or depend on callback order or count.
-Appending to the input list during the sort, including through aliases, is
-an error. Other callback effects are not rolled back. Copying entries,
+Appending to or popping from the input list during the sort is an error,
+including through aliases. Other callback effects are not rolled back. Copying entries,
 comparisons, and callback execution count against the execution budget.
 
 Strings index by Unicode code point. `for ch := s` yields each code point as
