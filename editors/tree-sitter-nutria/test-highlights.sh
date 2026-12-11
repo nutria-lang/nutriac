@@ -57,3 +57,9 @@ tree-sitter query ../zed/languages/nutria/highlights.scm "$fixture/guard.nutria"
 test "$(grep -c 'keyword.*text: `case`' "$fixture/guard-captures")" = 2
 test "$(grep -c 'keyword.*text: `if`' "$fixture/guard-captures")" = 1
 printf '%s\n' 'PASS: a guard preserves highlighting for its case and following arms'
+
+cp ../../examples/multiline_prompt/main.nutria "$fixture/multiline.nutria"
+tree-sitter parse --quiet "$fixture/multiline.nutria"
+tree-sitter query ../zed/languages/nutria/highlights.scm "$fixture/multiline.nutria" > "$fixture/multiline-captures"
+test "$(grep -c 'capture: string, start:' "$fixture/multiline-captures")" = 2
+printf '%s\n' 'PASS: triple-quoted prompts and inline call arguments each have one string capture'

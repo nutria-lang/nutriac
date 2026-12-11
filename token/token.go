@@ -27,6 +27,8 @@ func WordSpan(at Pos, word string) Span {
 }
 func (s Span) Valid() bool { return s[0] > 0 && s[1] > 0 && s[2] > 0 && s[3] > 0 }
 
+const InvalidMultilineString = "N1002"
+
 const (
 	Unexpected         = "N1001"
 	UndefinedName      = "N2001"

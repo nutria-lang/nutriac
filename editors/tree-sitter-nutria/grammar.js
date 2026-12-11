@@ -46,7 +46,10 @@ module.exports = grammar({
     result_arm: $ => seq($.identifier, $.paren_group, $.brace_group),
     fallback_arm: $ => seq(alias('else', $.keyword), $.brace_group),
     comment: _ => token(choice(/\/\/[^\r\n]*/, /\/\*[^*]*\*+([^/*][^*]*\*+)*\//)),
-    string: _ => token(seq('"', repeat(choice(/[^"\\\r\n]+/, /\\[^\r\n]/)), optional('"'))),
+    string: _ => token(choice(
+      seq('"""', /[ \t]*\r?\n/, repeat(/[ \t]*(?:[^" \t\r\n][^\r\n]*|"[^"\r\n][^\r\n]*|""[^"\r\n][^\r\n]*|"{1,2})?\r?\n/), optional(seq(/[ \t]*/, '"""'))),
+      seq('"', repeat(choice(/[^"\\\r\n]+/, /\\[^\r\n]/)), optional('"')),
+    )),
     number: _ => token(/[0-9]+(\.[0-9]+)?([eE][+-]?[0-9]+)?/),
     keyword: _ => token(choice(
       'pkg', 'fun', 'import', 'as', 'let', 'if', 'elseif', 'else',
