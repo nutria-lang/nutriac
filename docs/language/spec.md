@@ -1,6 +1,6 @@
 # The Nutria Language Specification
 
-**Language version: v0.20.0.** This reference describes the released language, not planned features. The [Quickstart](https://nutrialang.org/quickstart/) teaches the first program, and [Effective Nutria](https://nutrialang.org/effective-nutria/) covers idioms. The [runtime reference](runtime.md) covers library functions and resource limits. The organization of this page is inspired by the [Go language specification](https://go.dev/ref/spec).
+**Language version: v0.23.0.** This reference describes the released language, not planned features. The [Quickstart](https://nutrialang.org/quickstart/) teaches the first program, and [Effective Nutria](https://nutrialang.org/effective-nutria/) covers idioms. The [runtime reference](runtime.md) covers library functions and resource limits. The organization of this page is inspired by the [Go language specification](https://go.dev/ref/spec).
 
 ## Notation
 
@@ -22,7 +22,24 @@ The lexer reserves these **19 words**:
 
 `case` and `test` are contextual. `ok` and `err` are labels inside a Result match, not reserved names.
 
-Numeric literals use ASCII decimal digits. Floats have a fractional part, a decimal exponent, or both. A fractional part requires digits on both sides of the dot. A leading sign is an operator, not part of the numeric token. Strings use double quotes with Go-style escapes; literal newlines are not allowed. There are no single-quoted character literals.
+Numeric literals use ASCII decimal digits. Floats have a fractional part, a decimal exponent, or both. A fractional part requires digits on both sides of the dot. A leading sign is an operator, not part of the numeric token. There are no single-quoted character literals.
+
+### String literals
+
+An ordinary string uses double quotes with Go-style escapes; physical line breaks are not allowed in that form. A raw multiline string uses three double quotes and consumes whole content lines until the closing delimiter.
+
+```ebnf
+RawMultiline = TripleQuote { HorizontalSpace } LF
+               { ContentLine LF }
+               { HorizontalSpace } TripleQuote .
+TripleQuote  = U+0022 U+0022 U+0022 .
+```
+
+`HorizontalSpace` is a space or tab. A content line cannot begin with a triple quote after optional horizontal space: that sequence closes the literal. Characters after the closing delimiter on the same line are ordinary source. The literal counts as one string token, so internal newlines do not separate statements.
+
+The spaces and tabs before the closing delimiter define a prefix removed from every content line. A nonblank line lacking exactly that prefix is invalid. An all-whitespace line lacking the full prefix contributes an empty line. If a line has the full prefix, whitespace after it is kept. The line breaks adjacent to either delimiter are excluded; adding an empty content line can include an initial or final LF. Physical CRLF and CR are normalized before this rule applies.
+
+Backslashes and braces are literal. There is no escape processing, interpolation, or line continuation in this form. Both forms produce a `String` and can be passed to library calls such as `text.Format`. See the [raw multiline string guide](runtime.md#raw-multiline-strings) and the [runnable prompt](https://play.nutrialang.org/?example=multiline_prompt).
 
 ## Packages and imports
 
@@ -131,6 +148,6 @@ fun Main() {
 
 A package may declare `test "description" { … }` blocks. A test may take one generated `Int` input for property testing. An ordinary run parses but does not execute tests. `nutria test` discovers tests in the entry package, not its imports. See [testing](testing.md) for isolation, declared fixtures, and exact replay.
 
-`nutria --check` parses and checks names without running the program. Dynamic errors are checked when their operations are evaluated. Ordinary bad input can be returned by a `Try` API; exceeding a resource or permission boundary can still be fatal. See [diagnostics](diagnostics.md) for formats and source locations.
+`nutria --check` parses and checks names without running the program. It also checks statically resolved `text.Format` calls with literal templates for malformed placeholders and the wrong number of values. Dynamic errors are checked when their operations are evaluated. Ordinary bad input can be returned by a `Try` API; exceeding a resource or permission boundary can still be fatal. See [diagnostics](diagnostics.md) for formats and source locations.
 
 Native network access and host environment reads require explicit runner grants. Filesystem reads are confined to the program root. Host stdin is exposed through dedicated native APIs, not through the Playground. Execution and input limits remain in force even when a capability is granted. These controls are not a sandbox for hostile code. See [network access](network.md) and the [runtime reference](runtime.md) for the capability and limit details.
