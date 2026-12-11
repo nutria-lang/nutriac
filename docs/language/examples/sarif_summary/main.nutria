@@ -1,0 +1,25 @@
+pkg main
+
+import (
+    collections/dict
+    enc/json
+    os/cli
+)
+
+fun Main() {
+    let counts = {}
+    let total = 0
+    for item := json.TryStdinItems("runs[].results[]") {
+        match item {
+            ok(finding) {
+                let rule = dict.Get(finding, "ruleId", "(unknown rule)")
+                counts[rule] = dict.Get(counts, rule, 0) + 1
+                total += 1
+            }
+            err(code, message) {
+                cli.Fail(code + ": " + message)
+            }
+        }
+    }
+    Println(json.Dumps({"findings": total, "by_rule": counts}))
+}

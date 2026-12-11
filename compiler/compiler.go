@@ -78,6 +78,7 @@ type machine struct {
 	input                          io.Reader
 	stdin                          *textLineReader
 	stdinActive                    bool
+	stdinJSONUsed                  bool
 	network                        networkPolicy
 	env                            map[string]envValue
 	httpTests                      HTTPTestResponses
@@ -827,13 +828,18 @@ func (m *machine) loop(f *frame, s ast.Stmt) (result any, returned bool) {
 			}
 			return runBody()
 		})
+	case jsonStdinItems:
+		if len(s.Names) != 1 {
+			m.fail(s.At, "json.TryStdinItems iteration takes one binding")
+		}
+		m.loopStdinJSONItems(v, func(item inputResult) bool { return each(nil, item) })
 	case textTryLines:
 		if len(s.Names) != 1 {
 			m.fail(s.At, "text.TryLines iteration takes one binding")
 		}
 		m.loopTryTextLines(v, func(line inputResult) bool { return each(nil, line) })
 	default:
-		m.fail(s.At, "for expected a range, string, list, dictionary, set, or text line stream; got %s", typeName(iterable))
+		m.fail(s.At, "for expected a range, string, list, dictionary, set, or input stream; got %s", typeName(iterable))
 	}
 	return result, returned
 }

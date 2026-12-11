@@ -639,3 +639,27 @@ Search input and the total returned text (including the full match)
 are each limited to 1 MiB. Compilation and searching also count against
 the execution budget. This API works in native and WebAssembly builds.
 See [the log example](../../examples/regex_log/main.nutria).
+
+
+### Streaming JSON from stdin
+
+In a native script, `json.TryStdinItems("runs[].results[]")` (from `enc/json`)
+yields one `Result` per finding, in input order. `[]` alone selects a top-level
+array's elements. Use dots between literal object field names and `[]` to
+descend through array elements. A missing field or empty array yields no items;
+a value of the wrong container type ends iteration with `invalid_json_shape`.
+There are no filters, indexes, recursive descent, or escapes for dots or brackets
+in keys. Paths are limited to 256 bytes and 32 field/array steps.
+
+Handle the stream in a one-binding `for` loop with `match`, just like
+`text.TryLines`. Bad JSON or bad UTF-8 yields a terminal error result, and clean
+end of input yields no extra item. If you stop the loop early, the unread tail
+is not validated. A completed traversal checks for trailing content. Accumulating
+a summary and emitting it only after traversal avoids publishing a partial
+summary on malformed input.
+
+The reader owns stdin for one traversal; do not mix it with text stdin readers
+or start a second JSON stdin loop. It is unavailable in tests, the REPL, and
+the Playground. The input is capped at 8 MiB, selected values at 1 MiB of input
+bytes, and JSON nesting and execution still have limits. Exceeding a limit is
+fatal. The ordinary text line and JSON loading limits are unchanged.
