@@ -12,6 +12,7 @@ import (
 
 func jsonModule() *module {
 	return &module{name: "json", native: map[string]builtin{
+		"TryStdinItems": (*machine).tryStdinJSONItems,
 		"Load": func(m *machine, at token.Pos, args []any) any {
 			return m.loadJSONResult(at, args, "json.Load").requireValue(m, at)
 		},

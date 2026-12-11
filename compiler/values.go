@@ -69,6 +69,8 @@ func typeName(v any) string {
 		return "compiled glob"
 	case textLines:
 		return "text line stream"
+	case jsonStdinItems:
+		return "JSON item result stream"
 	case textTryLines:
 		return "text result stream"
 	case inputResult:
