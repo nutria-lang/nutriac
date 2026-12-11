@@ -170,6 +170,9 @@ func (s *scanner) next() error {
 		}
 		s.emit(k, string(s.runes[i:s.i]), p)
 	case r == '"':
+		if s.peek(0) == '"' && s.peek(1) == '"' {
+			return s.multiline(p)
+		}
 		for s.i < len(s.runes) && s.peek(0) != '\n' {
 			if s.take() == '"' {
 				value, err := strconv.Unquote(string(s.runes[i:s.i]))

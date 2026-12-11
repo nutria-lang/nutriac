@@ -1,0 +1,33 @@
+pkg main
+
+import (io/text, core/test)
+
+fun systemPrompt() {
+    ret """
+    You summarize security findings for engineers.
+
+    Return JSON: {"summary": "..."}
+    If evidence is missing, say so.
+    """
+}
+
+fun report(count) {
+    ret text.Format("""
+    # Scan summary
+
+    Findings: {}
+    """, count)
+}
+
+fun Main() {
+    Println(systemPrompt())
+    Println(report(12))
+}
+
+test "prompt keeps the JSON braces and blank line" {
+    test.Equal(systemPrompt(), "You summarize security findings for engineers.\n\nReturn JSON: {\"summary\": \"...\"}\nIf evidence is missing, say so.")
+}
+
+test "multiline template preserves line breaks" {
+    test.Equal(report(12), "# Scan summary\n\nFindings: 12")
+}

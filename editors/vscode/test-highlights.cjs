@@ -68,7 +68,22 @@ async function main() {
     assert(byScope(extra, "identifier.nutria").some(t => t.text === "ok"));
     const partial = tokens('pkg main\nfun Main() {\n let incomplete = "oops\n let recovery = 42\n}');
     assert(byScope(partial, "keyword.control.nutria").some(t => t.row === 4 && t.text === "let"));
-    console.log("PASS: exact contextual scopes, all 11 bitwise operators, closures, and edit recovery");
+    const multiline = tokens([
+        'pkg main',
+        'fun Main() {',
+        '    Println("""',
+        '    case Int(n) // still raw \\n',
+        '    Uses """ inside the line.',
+        '    """)',
+        '    let recovery = 42',
+        '}',
+    ].join("\n"));
+    const raw = byScope(multiline, "string.quoted.triple.nutria");
+    assert(raw.some(t => t.row === 4 && t.text.includes("still raw")));
+    assert(raw.some(t => t.row === 5 && t.text.includes('""" inside')));
+    assert(!raw.some(t => t.scopes.includes("constant.character.escape.nutria")));
+    assert(byScope(multiline, "keyword.control.nutria").some(t => t.row === 7 && t.text === "let"));
+    console.log("PASS: contextual scopes, 11 bitwise operators, multiline strings, and edit recovery");
 }
 
 main().catch(err => {

@@ -58,27 +58,46 @@
       ]
     },
     "strings": {
-      "name": "string.quoted.double.nutria",
-      "begin": "\"",
-      "end": "\"|$",
-      "beginCaptures": {
-        "0": {
-          "name": "punctuation.definition.string.begin.nutria"
-        }
-      },
-      "endCaptures": {
-        "0": {
-          "name": "punctuation.definition.string.end.nutria"
-        }
-      },
       "patterns": [
         {
-          "name": "constant.character.escape.nutria",
-          "match": "\\\\(?:x[0-9A-Fa-f]{2}|u[0-9A-Fa-f]{4}|U[0-9A-Fa-f]{8}|[0-7]{3}|[abfnrtv\\\\\"])"
+          "name": "string.quoted.triple.nutria",
+          "begin": "\"\"\"[ \\t]*$",
+          "end": "^[ \\t]*\"\"\"",
+          "beginCaptures": {
+            "0": {
+              "name": "punctuation.definition.string.begin.nutria"
+            }
+          },
+          "endCaptures": {
+            "0": {
+              "name": "punctuation.definition.string.end.nutria"
+            }
+          }
         },
         {
-          "name": "invalid.illegal.escape.nutria",
-          "match": "\\\\[^\\r\\n]?"
+          "name": "string.quoted.double.nutria",
+          "begin": "\"",
+          "end": "\"|$",
+          "beginCaptures": {
+            "0": {
+              "name": "punctuation.definition.string.begin.nutria"
+            }
+          },
+          "endCaptures": {
+            "0": {
+              "name": "punctuation.definition.string.end.nutria"
+            }
+          },
+          "patterns": [
+            {
+              "name": "constant.character.escape.nutria",
+              "match": "\\\\(?:x[0-9A-Fa-f]{2}|u[0-9A-Fa-f]{4}|U[0-9A-Fa-f]{8}|[0-7]{3}|[abfnrtv\\\\\"])"
+            },
+            {
+              "name": "invalid.illegal.escape.nutria",
+              "match": "\\\\[^\\r\\n]?"
+            }
+          ]
         }
       ]
     },

@@ -110,3 +110,16 @@ func TestCompoundAssignmentFormatting(t *testing.T) {
 		t.Fatalf("got %q, err=%v, want %q", got, err, want)
 	}
 }
+
+func TestFormatPreservesMultilineValue(t *testing.T) {
+	src := "pkg main\r\nfun Main(){\r\nlet prompt=\"\"\"\r\n  # Heading  \r\n\r\n    indented\r\n  \"\"\"\r\nPrint(prompt)\r\n}\r\n"
+	want := "pkg main\r\nfun Main() {\r\n    let prompt = \"\"\"\r\n  # Heading  \r\n\r\n    indented\r\n  \"\"\"\r\n    Print(prompt)\r\n}\r\n"
+	got, err := Format("main.nutria", src)
+	if err != nil || got != want {
+		t.Fatalf("got %q, %v; want %q", got, err, want)
+	}
+	again, err := Format("main.nutria", got)
+	if err != nil || again != got {
+		t.Fatalf("not idempotent: %q, %v", again, err)
+	}
+}

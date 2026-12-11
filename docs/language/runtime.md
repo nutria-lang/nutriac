@@ -527,6 +527,52 @@ is reported by its zero-based index; invalid arguments or output over
 1 MiB fail at the call site with `N3012` before allocating the result.
 See the [log cleanup example](../../examples/log_cleanup).
 
+### Raw multiline strings
+
+Start a raw String with three double quotes followed by a physical line
+break. The closing triple quote begins a line after optional spaces or tabs.
+Characters such as `)` or `,` can follow the closing delimiter as ordinary
+source. For example:
+
+```nutria
+pkg main
+import io/text
+
+fun Main() {
+    let prompt = """
+    Summarize findings for engineers.
+
+    Return JSON: {"summary": "..."}
+    """
+    Println(prompt)
+    Println(text.Format("""
+    # Scan summary
+
+    Findings: {}
+    """, 12))
+}
+```
+
+The closing delimiter's exact spaces and tabs are removed from each content
+line. A nonblank line without that prefix is an error. Blank lines without
+the full prefix contribute an empty line; extra spaces or tabs after a
+matched prefix are retained. The line breaks adjacent to the delimiters are
+not included. Add an empty content line to include an initial or final
+newline. As elsewhere in source, CRLF and CR line endings become LF.
+
+Backslashes and braces are ordinary characters. There is no interpolation,
+escape processing, or backslash continuation. A triple quote inside a line
+is content unless it is the first non-indentation text on that line.
+Editor soft wrap does not insert line breaks. Use `text.Join` with an explicit
+separator if the source should wrap without adding a newline. If you pass
+the String to `text.Format`, double braces in the template when you want
+literal braces in the formatted result.
+
+The formatter preserves the literal body and its closing margin. Malformed
+multiline delimiters or indentation produce `N1002`. Multiline literals work
+in source files; the single-line REPL does not accept them. See the
+[runnable prompt example](../../examples/multiline_prompt).
+
 ### Formatting values as text
 
 `text.Format(template, values...)` returns a String without printing. Each
