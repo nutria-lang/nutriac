@@ -24,6 +24,8 @@ func listModule() *module {
 			xs.items = append(xs.items, args[1])
 			return nil
 		},
+		"Pop":    popList("list.Pop", false),
+		"TryPop": popList("list.TryPop", true),
 		"Reverse": func(m *machine, at token.Pos, args []any) any {
 			if len(args) != 1 {
 				m.fail(at, "list.Reverse expects one list")
@@ -79,6 +81,38 @@ func listModule() *module {
 			return &list{items: items}
 		},
 	}}
+}
+
+func popList(name string, recoverEmpty bool) builtin {
+	return func(m *machine, at token.Pos, args []any) any {
+		if len(args) != 1 {
+			m.fail(at, "%s expects one list", name)
+		}
+		xs := m.requireList(at, name, args[0])
+		if xs.iterating != 0 {
+			m.fail(at, "cannot pop from a list during iteration")
+		}
+		if xs.sorting != 0 {
+			m.fail(at, "cannot pop from the input list during sorting")
+		}
+		m.step(at)
+		last := len(xs.items) - 1
+		if last < 0 {
+			const message = "cannot pop from an empty list"
+			if recoverEmpty {
+				return inputResult{failure: &inputFailure{code: "empty_list", message: message}}
+			}
+			m.fail(at, "%s: %s", name, message)
+		}
+		item := xs.items[last]
+		// The list retains its backing array; release the removed reference.
+		xs.items[last] = nil
+		xs.items = xs.items[:last]
+		if recoverEmpty {
+			return inputResult{value: item}
+		}
+		return item
+	}
 }
 
 func (m *machine) requireList(at token.Pos, name string, value any) *list {
