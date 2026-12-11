@@ -16,6 +16,7 @@ import (
 	"syscall/js"
 
 	"github.com/nutria-lang/nutriac/compiler"
+	"github.com/nutria-lang/nutriac/internal/formatter"
 	"github.com/nutria-lang/nutriac/token"
 )
 
@@ -23,21 +24,40 @@ const entry = "/lesson/main.nutria"
 
 func main() {
 	receive := js.Global().Get("receiveNutriaResult")
-	if js.Global().Get("nutriaMode").String() == "test" {
+	switch js.Global().Get("nutriaMode").String() {
+	case "test":
 		receive.Invoke(testExample())
+		return
+	case "format":
+		name := js.Global().Get("nutriaFormatName").String()
+		source := js.Global().Get("nutriaFormatSource").String()
+		if name != filepath.Base(name) || (filepath.Ext(name) != ".nutria" && filepath.Ext(name) != ".nu") {
+			receive.Invoke(bad(errors.New("Format requires a Nutria source file.")))
+			return
+		}
+		formatted, err := formatter.Format(name, source)
+		if err != nil {
+			receive.Invoke(browserDiagnostic(err))
+			return
+		}
+		receive.Invoke(map[string]any{"ok": true, "formatted": formatted})
 		return
 	}
 	var out bytes.Buffer
 	if err := compiler.RunWithSource(entry, &out); err != nil {
-		r := bad(err)
-		var diag *token.Diagnostic
-		if errors.As(err, &diag) {
-			r["code"], r["source"], r["hint"] = diag.Code, diag.SourceLine, diag.Hint
-		}
-		receive.Invoke(r)
+		receive.Invoke(browserDiagnostic(err))
 		return
 	}
 	receive.Invoke(map[string]any{"ok": true, "output": out.String()})
+}
+
+func browserDiagnostic(err error) map[string]any {
+	r := bad(err)
+	var diag *token.Diagnostic
+	if errors.As(err, &diag) {
+		r["code"], r["source"], r["hint"] = diag.Code, diag.SourceLine, diag.Hint
+	}
+	return r
 }
 
 func bad(err error) map[string]any {
