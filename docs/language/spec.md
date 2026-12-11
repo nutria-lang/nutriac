@@ -1,0 +1,136 @@
+# The Nutria Language Specification
+
+**Language version: v0.20.0.** This reference describes the released language, not planned features. The [Quickstart](https://nutrialang.org/quickstart/) teaches the first program, and [Effective Nutria](https://nutrialang.org/effective-nutria/) covers idioms. The [runtime reference](runtime.md) covers library functions and resource limits. The organization of this page is inspired by the [Go language specification](https://go.dev/ref/spec).
+
+## Notation
+
+Selected productions use EBNF: quoted strings are literal tokens, `|` separates alternatives, `[ X ]` means optional, and `{ X }` means zero or more occurrences. These productions describe the forms discussed here; they are not a complete grammar. Newline rules and restrictions on names and values are stated in prose.
+
+## Source text and tokens
+
+Source is UTF-8. The scanner ignores an initial byte-order mark and normalizes CRLF and CR to LF. Identifiers start with a Unicode letter or underscore, followed by Unicode letters, Unicode decimal digits, or underscores. Names are case-sensitive. The single name `_` discards a value and cannot be read.
+
+A newline or semicolon separates statements. A closing brace or end of file can also end a statement. Newlines are allowed after binary operators, inside delimited lists when the grammar expects another item or delimiter, and before a block's opening brace. Line comments start with `//`. Block comments use `/* … */`, cannot nest, and preserve newlines for statement separation.
+
+The lexer reserves these **19 words**:
+
+| Kind | Words |
+|---|---|
+| Active syntax | `pkg`, `import`, `as`, `fun`, `let`, `ret`, `if`, `elseif`, `else`, `for`, `break`, `continue`, `match` |
+| Literal values | `true`, `false`, `null` |
+| Reserved, not implemented | `pub`, `class`, `assert` |
+
+`case` and `test` are contextual. `ok` and `err` are labels inside a Result match, not reserved names.
+
+Numeric literals use ASCII decimal digits. Floats have a fractional part, a decimal exponent, or both. A fractional part requires digits on both sides of the dot. A leading sign is an operator, not part of the numeric token. Strings use double quotes with Go-style escapes; literal newlines are not allowed. There are no single-quoted character literals.
+
+## Packages and imports
+
+A source file starts with `pkg name`. The package name matches `[a-z][a-z0-9_]*`. A directory is one package. Running a `.nutria` entry loads sibling `.nutria` files in lexical filename order; explicitly running a legacy `.nu` entry instead selects sibling `.nu` files. An executable package is named `main` and declares one zero-parameter `Main`.
+
+Imports follow the package clause and precede functions and tests. A path is written as identifiers separated by slashes (such as `enc/json`), or as a quoted string. The default alias is the last path component; `as Name` overrides it. Grouped imports accept commas, newlines, or semicolons between entries. Aliases are file-scoped. Local path resolution stays below the entry program's root; absolute paths, parent segments, escaping imports, and import cycles are rejected.
+
+Package-level functions whose names begin with an uppercase Unicode letter are exported. Other functions are package-private. There are no global variable declarations or initializers, and importing a package does not call its functions.
+
+## Values and collections
+
+Values have runtime types. `Int` is a checked signed 64-bit integer; `Float` is finite IEEE 754 binary64; `Bool` is `true` or `false`; `String` is text indexed by Unicode code point. `null` is a distinct scalar. `List`, `Dict`, and `Set` are collection types. Result values, functions, ranges and library handles are not interchangeable with any of those types.
+
+Lists use `[a, b]`. Dictionaries use `{key: value}`, sets use `{a, b}`, and `{}` denotes an empty dictionary. Dictionary keys and set members are integers, Booleans, or strings. Dictionaries and sets iterate in insertion order. Duplicate dictionary literal keys are errors; duplicate set members collapse.
+
+String and list indices are zero-based; an invalid index is an error. String indexing returns a one-code-point string without normalization. A missing dictionary key is an error on indexed read; use `dict.Get` for an explicit fallback. List and dictionary assignments and arguments share the underlying collection. Indexed writes update dictionaries only. Inserting a new dictionary key or appending to the list currently being iterated is an error, including through an alias; updating an existing dictionary entry is allowed.
+
+## Declarations, scope, and functions
+
+```ebnf
+LetDecl      = "let" identifier "=" Expression .
+FunctionDecl = "fun" identifier Parameters Block .
+Parameters   = "(" [ Parameter { "," Parameter } [ "," ] ] ")" .
+Parameter    = identifier [ ":" identifier ] .
+```
+
+A `let` requires an initializer. Its binding is visible after the initializer, through the end of its lexical block. Parameters, loop bindings, and match bindings are local to their scopes. Each loop iteration has a fresh block scope. A local declaration must not shadow a visible local or an import alias in that file; disjoint blocks can reuse names. Reads and writes of unresolved local names are rejected before ordinary execution.
+
+Plain `=` updates an existing local binding or inserts or replaces a dictionary entry. Compound assignments (`+=`, `-=`, `*=`, `/=`, `%=`, `&=`, `^=`, `|=`, `<<=`, `>>=`) require an existing target. For an indexed compound assignment, the dictionary and key are evaluated once, in that order. The old value is read before evaluating the right-hand side. If the operation fails, it writes no replacement; prior effects are not undone.
+
+Calls require the declared arity. Optional parameter contracts accept exactly `Int`, `Float`, `Bool`, `String`, `List`, `Dict`, or `Set`. The contract applies to the incoming argument, before the body runs; it does not restrict later reassignment. Collection contracts check only the outer type. There is no implicit conversion, return contract, or generic element contract.
+
+An anonymous `fun(parameters) { … }` can be called locally or used as a callback. It snapshots the surrounding local scalar values it uses when it is created. Captured names are read-only. Non-scalar captures fail when the closure is created. A closure cannot be returned or stored inside a collection.
+
+## Expressions and operators
+
+From tightest to loosest:
+
+| Level | Operators |
+|---|---|
+| Postfix | Call, member selection, subscript |
+| Unary | `!`, `+`, `-`, `~` |
+| Multiplicative | `*`, `/`, `%` |
+| Additive | `+`, `-` |
+| Shift | `<<`, `>>` |
+| Bitwise | `&`, then `^`, then `\|` |
+| Range | `..` |
+| Ordering | `<`, `<=`, `>`, `>=` |
+| Equality | `==`, `!=` |
+| Boolean | `&&`, then `\|\|` |
+
+Binary operators at the same level associate left to right. An expression of the form `start..end..step` specifies the step explicitly. Numeric operations do not promote integers to floats. Integer division truncates toward zero; overflow and division by zero fail. Scalar equality does not coerce types, and collections have no implicit deep equality. Boolean operators short-circuit and require Boolean values when their operands are evaluated.
+
+Bitwise operators act on `Int`. Shift counts must be between 0 and 63 inclusive. Right shift preserves the sign; left shift reports overflow rather than wrapping.
+
+## Control flow
+
+```ebnf
+IfStmt  = "if" Expression Block { "elseif" Expression Block }
+          [ "else" Block ] .
+ForStmt = "for" ( Expression
+          | identifier [ "," identifier ] ":=" Expression ) Block .
+RetStmt = "ret" [ Expression ] .
+```
+
+Conditions must be Boolean. A conditional loop reevaluates its condition before each iteration; a collection loop evaluates its input once. A list or string can yield a value or an index and value; a dictionary yields its key or key and value. Sets, ranges, and stream loops take one binding. Integer ranges default to a step of 1 or −1 toward the endpoint and include it when the step lands on it. An explicit step must be nonzero and point toward the endpoint.
+
+`break` ends the innermost loop in the current function; `continue` advances it. Neither is legal outside a loop. `ret` returns from the current function; a bare `ret` or falling off the end returns `null`. The checker rejects provably unreachable statements, for example a statement after an unconditional `ret` in the same block.
+
+### Ordinary match
+
+The subject is evaluated once. Arms are considered in the written order, without fallthrough. Ordinary matches require a final `else`. Literal cases use scalar equality. Type cases check the outer type, can bind the value locally, and can have a Boolean `if` guard evaluated only after that type matches. Provably unreachable cases are rejected. A match is a statement, not an expression.
+
+```nutria
+pkg main
+
+fun Main() {
+    let value = 7
+    match value {
+        case 0 { Println("zero") }
+        case Int(n) if n < 10 { Println("small integer") }
+        case Int { Println("integer") }
+        else { Println("other") }
+    }
+}
+```
+
+### Result match
+
+A Result match requires exactly one `ok(value)` arm and one `err(code, message)` arm, in either order. It cannot mix Result arms with ordinary arms. A successful Result may contain `null`. A fatal diagnostic is not a Result and does not enter the error arm.
+
+```nutria
+pkg main
+
+import strconv
+
+fun Main() {
+    match strconv.TryParseInt("42") {
+        ok(n) { Println(n) }
+        err(code, message) { Println(code, message) }
+    }
+}
+```
+
+## Tests, diagnostics, and host effects
+
+A package may declare `test "description" { … }` blocks. A test may take one generated `Int` input for property testing. An ordinary run parses but does not execute tests. `nutria test` discovers tests in the entry package, not its imports. See [testing](testing.md) for isolation, declared fixtures, and exact replay.
+
+`nutria --check` parses and checks names without running the program. Dynamic errors are checked when their operations are evaluated. Ordinary bad input can be returned by a `Try` API; exceeding a resource or permission boundary can still be fatal. See [diagnostics](diagnostics.md) for formats and source locations.
+
+Native network access and host environment reads require explicit runner grants. Filesystem reads are confined to the program root. Host stdin is exposed through dedicated native APIs, not through the Playground. Execution and input limits remain in force even when a capability is granted. These controls are not a sandbox for hostile code. See [network access](network.md) and the [runtime reference](runtime.md) for the capability and limit details.

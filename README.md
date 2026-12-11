@@ -126,7 +126,8 @@ startup. See the [pinned baseline and comparison method](docs/performance/README
 
 [The v0.2 charter update and migration guide](docs/language/v0.2.md)
 explain the declaration rules and changes from v0.1.
-[The runtime specification](docs/language/runtime.md) records the choices
+[The language specification](docs/language/spec.md) describes syntax and semantics.
+[The runtime reference](docs/language/runtime.md) records the choices
 made in this branch. The old external documentation is aspirational where
 it disagrees. Classes, static typing, assert-based typing, code
 generation, third-party package management, and network access are deferred.
