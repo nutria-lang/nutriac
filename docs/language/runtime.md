@@ -527,6 +527,40 @@ is reported by its zero-based index; invalid arguments or output over
 1 MiB fail at the call site with `N3012` before allocating the result.
 See the [log cleanup example](../../examples/log_cleanup).
 
+### Formatting values as text
+
+`text.Format(template, values...)` returns a String without printing. Each
+`{}` uses the next argument, in order. Strings are inserted as-is; Int,
+Float, Bool, and `null` use their ordinary printed form. Lists and dictionaries
+are not formatted implicitly. Use `text.Join` or `json.Dumps` explicitly.
+
+`{:.Nf}` takes a Float and displays exactly N decimal places (0 through 16,
+written with one or two ASCII digits). It rounds the stored binary64 value
+to nearest, with exact ties to even, and preserves the sign of zero. It does
+not change the numeric value or convert Int to Float.
+
+```nutria
+pkg main
+import io/text
+
+fun Main() {
+    let report = text.Format("Findings: {}\nTop score: {:.1f}", 12, 9.84)
+    Println(report)
+}
+```
+
+Double braces `{{` and `}}` produce one literal brace. Argument strings aren't
+interpreted as templates. Format preserves all other template whitespace,
+including line endings, and adds no final newline. A template can be a
+literal or a String loaded with `text.Load`.
+
+Wrong argument counts and invalid placeholders in literal templates are
+reported before the script runs, including by `nutria --check`. Dynamic
+templates and argument types are checked at the call site. Format errors
+use `N3018`, and positions in error messages refer to one-based bytes in the
+decoded template. The template and result are each limited to 1 MiB; failures
+never return a partial String.
+
 ### Replacing several literals
 
 Use `text.NewReplacer(rules)` to prepare an ordered list of

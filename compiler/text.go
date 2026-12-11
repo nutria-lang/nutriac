@@ -46,6 +46,7 @@ func textModule() *module {
 		"Split":          (*machine).splitText,
 		"TrimSpace":      (*machine).trimTextSpace,
 		"Join":           (*machine).joinText,
+		"Format":         (*machine).formatText,
 		"HasPrefix":      matchText("HasPrefix", strings.HasPrefix, false),
 		"HasAnySuffix":   (*machine).hasAnySuffix,
 		"IsBlank":        (*machine).isBlankText,

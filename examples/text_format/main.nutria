@@ -1,0 +1,19 @@
+pkg main
+
+import (io/text, strconv, core/test)
+
+fun report(count, score) {
+    ret text.Format("# Scan summary\n\nFindings: {}\nTop score: {:.1f}", count, score)
+}
+
+fun Main() {
+    Println(report(12, strconv.ParseFloat("9.84")))
+}
+
+test "report has two fields and preserves line breaks" {
+    test.Equal(report(12, 9.84), "# Scan summary\n\nFindings: 12\nTop score: 9.8")
+}
+
+test "display precision rounds ties to even" {
+    test.Equal(text.Format("{:.1f} {:.1f}", 1.25, 1.75), "1.2 1.8")
+}
