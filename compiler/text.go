@@ -10,7 +10,7 @@ import (
 )
 
 func textModule() *module {
-	return &module{name: "text", lineArgs: map[string]bool{"HasPrefix": true, "HasSuffix": true, "Contains": true}, native: map[string]builtin{
+	return &module{name: "text", lineArgs: map[string]bool{"HasPrefix": true, "HasSuffix": true, "Contains": true, "HasAnySuffix": true, "IsBlank": true}, native: map[string]builtin{
 		"Lines": func(m *machine, at token.Pos, args []any) any {
 			if len(args) != 1 {
 				m.fail(at, "text.Lines expects one relative path")
@@ -41,14 +41,16 @@ func textModule() *module {
 			m.relativeParts(path, at)
 			return textTryLines{path: path, at: at}
 		},
-		"WordCounts": (*machine).textWordCounts,
-		"Repeat":     (*machine).repeatText,
-		"Split":      (*machine).splitText,
-		"TrimSpace":  (*machine).trimTextSpace,
-		"Join":       (*machine).joinText,
-		"HasPrefix":  matchText("HasPrefix", strings.HasPrefix, false),
-		"HasSuffix":  matchText("HasSuffix", strings.HasSuffix, false),
-		"Contains":   matchText("Contains", strings.Contains, true),
+		"WordCounts":   (*machine).textWordCounts,
+		"Repeat":       (*machine).repeatText,
+		"Split":        (*machine).splitText,
+		"TrimSpace":    (*machine).trimTextSpace,
+		"Join":         (*machine).joinText,
+		"HasPrefix":    matchText("HasPrefix", strings.HasPrefix, false),
+		"HasAnySuffix": (*machine).hasAnySuffix,
+		"IsBlank":      (*machine).isBlankText,
+		"HasSuffix":    matchText("HasSuffix", strings.HasSuffix, false),
+		"Contains":     matchText("Contains", strings.Contains, true),
 		"Words": func(m *machine, at token.Pos, args []any) any {
 			s := m.textArgument(at, "text.Words", args)
 			out := &list{}
@@ -121,6 +123,66 @@ func matchText(name string, match func(string, string) bool, searches bool) buil
 		m.charge(at, (size+15)/16)
 		return match(s, pattern)
 	}
+}
+
+// hasAnySuffix meters each candidate and validates the entire list.
+func (m *machine) hasAnySuffix(at token.Pos, args []any) any {
+	fail := func(msg string) {
+		panic(&token.Diagnostic{At: at, Code: token.InvalidTextMatch, Message: "text.HasAnySuffix: " + msg})
+	}
+	if len(args) != 2 {
+		fail("expected a String and a List of Strings")
+	}
+	in, sok := lineArgument(args[0])
+	suffixes, lok := args[1].(*list)
+	if !sok || !lok {
+		fail("expected a String and a List of Strings")
+	}
+	if len(in) > sourceLimit || len(suffixes.items) > 64 {
+		fail("input must be at most 1 MiB and the list at most 64 suffixes")
+	}
+	matched := false
+	for _, item := range suffixes.items {
+		suffix, ok := item.(string)
+		if !ok || len(suffix) > sourceLimit {
+			fail("each suffix must be a String of at most 1 MiB")
+		}
+		if matched || len(suffix) == 0 || len(suffix) > len(in) {
+			m.step(at)
+		} else {
+			m.charge(at, (len(suffix)+15)/16)
+		}
+		matched = matched || strings.HasSuffix(in, suffix)
+	}
+	return matched
+}
+
+// isBlankText uses the same Unicode whitespace rule as TrimSpace, but
+// charges for the bytes examined and stops at the first non-space rune.
+func (m *machine) isBlankText(at token.Pos, args []any) any {
+	fail := func(msg string) {
+		panic(&token.Diagnostic{At: at, Code: token.InvalidTextMatch, Message: "text.IsBlank: " + msg})
+	}
+	if len(args) != 1 {
+		fail("expected one String")
+	}
+	in, ok := lineArgument(args[0])
+	if !ok {
+		fail("expected one String")
+	}
+	if len(in) > sourceLimit {
+		fail("input must be at most 1 MiB")
+	}
+	for i := 0; i < len(in); {
+		r, width := utf8.DecodeRuneInString(in[i:])
+		i += width
+		if !unicode.IsSpace(r) {
+			m.charge(at, (i+15)/16)
+			return false
+		}
+	}
+	m.charge(at, (len(in)+15)/16)
+	return true
 }
 
 func (m *machine) textArgument(at token.Pos, name string, args []any) string {

@@ -530,6 +530,16 @@ fun Main() {
 }
 ```
 
+Use `text.HasAnySuffix(s, [".json", ".yaml"])` to check several literal,
+case-sensitive suffixes in one call. An empty list returns false; an empty
+suffix matches any string. The list may contain up to 64 strings. The input and
+each suffix may be at most 1 MiB. All suffixes are validated, even after a match.
+
+Use `text.IsBlank(s)` to test for an empty string or one made entirely of Unicode
+whitespace. It uses the same whitespace rule as `text.TrimSpace(s) == ""`, but
+stops at the first non-whitespace character. Its input may be at most 1 MiB.
+
+
 ### Recoverable text reads
 
 `text.TryLoad(path)` reads a bounded UTF-8 file and returns a Result.
