@@ -50,6 +50,7 @@ const (
 	InvalidTextMatch   = "N3014"
 	InvalidEnvLookup   = "N3015"
 	InvalidGlob        = "N3016"
+	InvalidTextReplace = "N3017"
 	ProgramFailure     = "N4001"
 	TestAssertion      = "N5001"
 	MissingHTTPFixture = "N5002"

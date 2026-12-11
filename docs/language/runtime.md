@@ -527,6 +527,39 @@ is reported by its zero-based index; invalid arguments or output over
 1 MiB fail at the call site with `N3012` before allocating the result.
 See the [log cleanup example](../../examples/log_cleanup).
 
+### Replacing several literals
+
+Use `text.NewReplacer(rules)` to prepare an ordered list of
+`[search, replacement]` String pairs, then reuse it with
+`text.Replace(replacer, s)`. The replacer is immutable: changing the
+original list does not change its rules.
+
+```nutria
+pkg main
+import io/text
+
+fun Main() {
+    let escape = text.NewReplacer([["&", "&amp;"], ["<", "&lt;"], [";", "&#59;"]])
+    Println(text.Replace(escape, "a < b;")) // a &lt; b&#59;
+}
+```
+
+Matches are literal and case-sensitive, with no Unicode normalization.
+The scan uses only the original input, left to right, and never matches
+overlapping spans. When two rules can match at the same position, the
+first listed rule wins. An empty replacement deletes its match; an empty
+rule list leaves the input unchanged.
+
+An empty or duplicate search String gives `N3017` at the
+`text.NewReplacer` call site. For rules supplied by external input,
+`text.TryNewReplacer(rules)` returns `ok(replacer)` or
+`err("invalid_rule", message)` for those two cases. Diagnostics use
+zero-based rule positions. Wrong argument types or malformed pairs, more
+than 64 rules, and more than 1 MiB of combined rule text still stop at the
+call site with `N3017`. Replacement input and output are each capped at
+1 MiB, and all limits count bytes. Step-budget failures remain fatal.
+A failed replacement never returns a partial string.
+
 ### Checking text
 
 `text.HasPrefix(s, prefix)` checks the beginning of a string,

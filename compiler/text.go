@@ -41,14 +41,17 @@ func textModule() *module {
 			m.relativeParts(path, at)
 			return textTryLines{path: path, at: at}
 		},
-		"WordCounts": (*machine).textWordCounts,
-		"Repeat":     (*machine).repeatText,
-		"Split":      (*machine).splitText,
-		"TrimSpace":  (*machine).trimTextSpace,
-		"Join":       (*machine).joinText,
-		"HasPrefix":  matchText("HasPrefix", strings.HasPrefix, false),
-		"HasSuffix":  matchText("HasSuffix", strings.HasSuffix, false),
-		"Contains":   matchText("Contains", strings.Contains, true),
+		"WordCounts":     (*machine).textWordCounts,
+		"Repeat":         (*machine).repeatText,
+		"Split":          (*machine).splitText,
+		"TrimSpace":      (*machine).trimTextSpace,
+		"Join":           (*machine).joinText,
+		"NewReplacer":    newTextReplacer("text.NewReplacer", false),
+		"TryNewReplacer": newTextReplacer("text.TryNewReplacer", true),
+		"Replace":        (*machine).replaceText,
+		"HasPrefix":      matchText("HasPrefix", strings.HasPrefix, false),
+		"HasSuffix":      matchText("HasSuffix", strings.HasSuffix, false),
+		"Contains":       matchText("Contains", strings.Contains, true),
 		"Words": func(m *machine, at token.Pos, args []any) any {
 			s := m.textArgument(at, "text.Words", args)
 			out := &list{}

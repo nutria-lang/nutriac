@@ -67,6 +67,8 @@ func typeName(v any) string {
 		return "compiled regex"
 	case *globPattern:
 		return "compiled glob"
+	case *textReplacer:
+		return "text replacer"
 	case textLines:
 		return "text line stream"
 	case jsonStdinItems:
