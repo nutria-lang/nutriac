@@ -223,6 +223,8 @@ func replStateFits(locals map[string]any, imports map[string]*module) bool {
 			budget -= 16
 		case *globPattern:
 			budget -= 256 + v.sourceBytes + 64*v.work
+		case *textReplacer:
+			budget -= 2100 + 40*len(v.rules) + v.ruleBytes
 		case textLines:
 			budget -= 16 + len(v.path)
 		case textTryLines:
