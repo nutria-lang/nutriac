@@ -63,6 +63,8 @@ func standardModule(path string) *module {
 		return dictModule()
 	case "collections/list":
 		return listModule()
+	case "collections/set":
+		return setModule()
 	case "io/text":
 		return textModule()
 	case "core/test":

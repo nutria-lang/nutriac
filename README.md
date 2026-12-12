@@ -79,6 +79,7 @@ go build -o ./nutria ./cmd/nutria
 | --- | --- |
 | [Sales report](examples/sales_report) | Read JSON, use a local package, and emit a summary you can pipe to another tool. |
 | [Depth-first stack](examples/list_stack) | Use `list.Pop` and handle an empty stack with `list.TryPop`. |
+| [Deduplicate paths](examples/set_dedup) | Use `set.Add` to keep the first occurrence of each path. |
 | [SARIF summary](docs/language/examples/sarif_summary) | Stream findings from a large JSON report on the native CLI. |
 
 Read [Effective Nutria](https://nutrialang.org/effective-nutria/) for idioms,

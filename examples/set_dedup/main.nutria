@@ -1,0 +1,24 @@
+pkg main
+
+import (collections/set, collections/list, core/test)
+
+fun Main() {
+    Println(UniquePaths(["src/main.nu", "README.md", "src/main.nu", "LICENSE"]))
+}
+
+fun UniquePaths(paths: List) {
+    let seen = set.New()
+    let unique = []
+    for path := paths {
+        if set.Add(seen, path) { list.Append(unique, path) }
+    }
+    ret unique
+}
+
+test "first appearances keep their order" {
+    let paths = UniquePaths(["b", "a", "b", "c", "a"])
+    test.Equal(Len(paths), 3)
+    test.Equal(paths[0], "b")
+    test.Equal(paths[1], "a")
+    test.Equal(paths[2], "c")
+}

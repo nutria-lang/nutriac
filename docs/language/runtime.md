@@ -96,7 +96,7 @@ Imports come after the package line, before functions. Use import helper,
 import enc/json, import helper as H, a quoted path, or grouped imports in
 parentheses. Import aliases are file-scoped. Named local paths resolve
 below the entry file's directory, not against the caller's working directory.
-enc/json, collections/dict, collections/list, core/result, io/text, os/cli, core/test, math, random, regex, and strconv are reserved
+enc/json, collections/dict, collections/list, collections/set, core/result, io/text, os/cli, core/test, math, random, regex, and strconv are reserved
 built-in packages. Absolute paths, parent
 segments, imports escaping the program root, and cycles are rejected.
 Package-level functions whose names begin with an uppercase Unicode letter
@@ -363,6 +363,16 @@ a key or key/value; set iteration yields a member.
 the fallback only if the key is absent, not if its value is null, false, or
 zero. Like any ordinary call, its arguments are evaluated before the call.
 A missing indexed read remains an error.
+
+With `import collections/set`, `set.New()` creates an independent empty set.
+`set.Add(s, member)` inserts in place and returns true for a new member or
+false if it was already present. A duplicate keeps its original position.
+`set.Contains(s, member)` reports membership without changing the set.
+Keys of different types are distinct (for example, `1`, `"1"`, and `true`).
+Assignments and function calls share the same set. Any `Add` during
+iteration over that set is an error, even for a duplicate or through an
+alias; `Contains` remains allowed. Each API call charges one builtin step.
+See the [path deduplication example](../../examples/set_dedup).
 
 Ranges are inclusive when the step lands on the endpoint. For example,
 1..3 yields 1, 2, 3; 3..1 yields 3, 2, 1; and 1..6..2 yields 1, 3, 5.

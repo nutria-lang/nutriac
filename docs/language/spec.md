@@ -1,6 +1,6 @@
 # The Nutria Language Specification
 
-**Language version: v0.24.0.** This reference describes the released language, not planned features. The [Quickstart](https://nutrialang.org/quickstart/) teaches the first program, and [Effective Nutria](https://nutrialang.org/effective-nutria/) covers idioms. The [runtime reference](runtime.md) covers library functions and resource limits. The organization of this page is inspired by the [Go language specification](https://go.dev/ref/spec).
+**Language version: v0.25.0.** This reference describes the released language, not planned features. The [Quickstart](https://nutrialang.org/quickstart/) teaches the first program, and [Effective Nutria](https://nutrialang.org/effective-nutria/) covers idioms. The [runtime reference](runtime.md) covers library functions and resource limits. The organization of this page is inspired by the [Go language specification](https://go.dev/ref/spec).
 
 ## Notation
 
@@ -58,6 +58,8 @@ Lists use `[a, b]`. Dictionaries use `{key: value}`, sets use `{a, b}`, and `{}`
 String and list indices are zero-based; an invalid index is an error. String indexing returns a one-code-point string without normalization. A missing dictionary key is an error on indexed read; use `dict.Get` for an explicit fallback. List and dictionary assignments and arguments share the underlying collection. Indexed writes update dictionaries only. Inserting a new dictionary key or changing a list's length during iteration over that collection is an error, including through an alias; updating an existing dictionary entry is allowed.
 
 With `import collections/list`, `list.Pop(xs)` removes and returns the last item in place. It stops at the call site if the list is empty. `list.TryPop(xs)` makes the same change but returns a Result: `ok(item)` on success or `err("empty_list", message)` if empty. A removed null is `ok(null)`. Both operations reject popping from a list currently being iterated or sorted, including through an alias. See the [stack example](../../examples/list_stack) or [run it in the Playground](https://play.nutrialang.org/?example=list_stack).
+
+With `import collections/set`, `set.New()` creates an empty set. `set.Add(s, member)` updates the shared set and returns true if inserted, false if already present. Any `Add` during iteration over the same set is an error, including duplicate adds and calls through aliases. `set.Contains(s, member)` is read-only and allowed during iteration.
 
 ## Declarations, scope, and functions
 
