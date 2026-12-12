@@ -11,6 +11,7 @@ func setModule() *module {
 			m.step(at)
 			return newOrdered(true)
 		},
+		"FromList": setFromList,
 		"Add": func(m *machine, at token.Pos, args []any) any {
 			s := m.setReceiver(at, "set.Add", args)
 			if s.iterating != 0 {
@@ -68,4 +69,25 @@ func (m *machine) setReceiver(at token.Pos, name string, args []any) *ordered {
 		m.fail(at, "%s expects a set, got %s", name, typeName(args[0]))
 	}
 	return s
+}
+
+func setFromList(m *machine, at token.Pos, args []any) any {
+	if len(args) != 1 {
+		m.fail(at, "set.FromList expects one list")
+	}
+	xs := m.requireList(at, "set.FromList", args[0])
+	// Charge for all input items, including duplicates, before allocating.
+	m.charge(at, len(xs.items))
+	out := newOrdered(true)
+	for i, member := range xs.items {
+		switch member.(type) {
+		case string, int64, bool:
+		default:
+			m.fail(at, "set.FromList item at index %d must be a string, integer, or boolean; got %s", i, typeName(member))
+		}
+		if _, exists := out.items[member]; !exists {
+			out.insertSetMember(member)
+		}
+	}
+	return out
 }

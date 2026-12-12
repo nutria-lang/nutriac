@@ -22,3 +22,15 @@ test "first appearances keep their order" {
     test.Equal(paths[1], "a")
     test.Equal(paths[2], "c")
 }
+
+test "FromList keeps first-seen order without changing the list" {
+    let paths = ["b", "a", "b", "c"]
+    let seen = set.FromList(paths)
+    let ordered = []
+    for path := seen { list.Append(ordered, path) }
+    test.Equal(Len(paths), 4)
+    test.Equal(Len(seen), 3)
+    test.Equal(ordered[0], "b")
+    test.Equal(ordered[1], "a")
+    test.Equal(ordered[2], "c")
+}

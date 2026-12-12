@@ -371,7 +371,14 @@ false if it was already present. A duplicate keeps its original position.
 Keys of different types are distinct (for example, `1`, `"1"`, and `true`).
 Assignments and function calls share the same set. Any `Add` during
 iteration over that set is an error, even for a duplicate or through an
-alias; `Contains` remains allowed. Each API call charges one builtin step.
+alias; `Contains` remains allowed. `New`, `Add`, and `Contains` each charge
+one builtin step.
+
+`set.FromList(xs)` creates an independent set from a list without changing
+the list. It walks the list once, keeps first-seen order, and grows the set
+only for distinct members. It charges one step per input item up front,
+including duplicates. An unsupported member stops at the call site and
+reports its zero-based index; no partially built set is returned.
 See the [path deduplication example](../../examples/set_dedup).
 
 Ranges are inclusive when the step lands on the endpoint. For example,

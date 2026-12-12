@@ -1,6 +1,6 @@
 # The Nutria Language Specification
 
-**Language version: v0.25.0.** This reference describes the released language, not planned features. The [Quickstart](https://nutrialang.org/quickstart/) teaches the first program, and [Effective Nutria](https://nutrialang.org/effective-nutria/) covers idioms. The [runtime reference](runtime.md) covers library functions and resource limits. The organization of this page is inspired by the [Go language specification](https://go.dev/ref/spec).
+**Language version: v0.26.0.** This reference describes the released language, not planned features. The [Quickstart](https://nutrialang.org/quickstart/) teaches the first program, and [Effective Nutria](https://nutrialang.org/effective-nutria/) covers idioms. The [runtime reference](runtime.md) covers library functions and resource limits. The organization of this page is inspired by the [Go language specification](https://go.dev/ref/spec).
 
 ## Notation
 
@@ -60,6 +60,8 @@ String and list indices are zero-based; an invalid index is an error. String ind
 With `import collections/list`, `list.Pop(xs)` removes and returns the last item in place. It stops at the call site if the list is empty. `list.TryPop(xs)` makes the same change but returns a Result: `ok(item)` on success or `err("empty_list", message)` if empty. A removed null is `ok(null)`. Both operations reject popping from a list currently being iterated or sorted, including through an alias. See the [stack example](../../examples/list_stack) or [run it in the Playground](https://play.nutrialang.org/?example=list_stack).
 
 With `import collections/set`, `set.New()` creates an empty set. `set.Add(s, member)` updates the shared set and returns true if inserted, false if already present. Any `Add` during iteration over the same set is an error, including duplicate adds and calls through aliases. `set.Contains(s, member)` is read-only and allowed during iteration.
+
+`set.FromList(xs)` builds a new set without changing the list. The first occurrence of each value determines its position. It charges one execution step per list item before scanning, including duplicates. An unsupported member is an error at the call site and its zero-based index is reported.
 
 ## Declarations, scope, and functions
 
