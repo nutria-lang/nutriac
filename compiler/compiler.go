@@ -84,6 +84,7 @@ type machine struct {
 	httpTests                      HTTPTestResponses
 	callScratch                    *[callScratchDepth][callScratchWidth]any
 	closures                       map[*ast.Expr]*closurePlan
+	knownCalls                     map[*ast.Expr]any
 	loaded                         map[string]*module
 	loading                        map[string]bool
 	stepBudgetDelta                int // Relative to DefaultRunSteps; zero preserves the default.
@@ -904,7 +905,26 @@ func (m *machine) evalArg(f *frame, e *ast.Expr, borrowLine bool) any {
 		}
 		m.fail(e.At, "package %s does not export %s", mod.name, e.Text)
 	case "call":
-		target := m.eval(f, e.Args[0])
+		callee := e.Args[0]
+		var target any
+		if m.knownCalls != nil {
+			target = m.knownCalls[e]
+		}
+		if target == nil {
+			target = m.eval(f, callee)
+		} else {
+			// Preserve the skipped member and alias steps, including the
+			// diagnostic locations for exact budget and nesting boundaries.
+			m.step(callee.At)
+			if m.nesting >= 512 {
+				m.fail(callee.At, "expression evaluation limit exceeded")
+			}
+			alias := callee.Args[0]
+			m.step(alias.At)
+			if m.nesting >= 511 {
+				m.fail(alias.At, "expression evaluation limit exceeded")
+			}
+		}
 		n := len(e.Args) - 1
 		var args []any
 		if n != 0 {

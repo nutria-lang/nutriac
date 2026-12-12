@@ -84,6 +84,28 @@ func (m *machine) validateBindingsIn(fn *function, visible map[string]token.Pos)
 				query.completion.capture(e, fn, visible, ambiguous)
 				return
 			}
+			if m.check == nil && e.Kind == "call" {
+				callee := e.Args[0]
+				if callee.Kind == "member" && callee.Args[0].Kind == "identifier" {
+					alias := callee.Args[0].Text
+					if _, local := visible[alias]; !local {
+						if mod := fn.imports[alias]; mod != nil {
+							if (mod.name == "set" && callee.Text == "Add") || (mod.name == "list" && callee.Text == "Append") {
+								if native := mod.native[callee.Text]; native != nil && mod.funcs[callee.Text] == nil {
+									if m.knownCalls == nil {
+										m.knownCalls = make(map[*ast.Expr]any)
+									}
+									if mod.lineArgs[callee.Text] {
+										m.knownCalls[e] = lineBuiltin(native)
+									} else {
+										m.knownCalls[e] = native
+									}
+								}
+							}
+						}
+					}
+				}
+			}
 			if query == nil {
 				m.checkFormatLiteral(e, fn, visible)
 				if m.check != nil {
