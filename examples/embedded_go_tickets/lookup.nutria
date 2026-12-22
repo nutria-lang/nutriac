@@ -1,0 +1,14 @@
+pkg main
+
+import host/tickets
+
+fun Main() {
+    match tickets.Lookup(42) {
+        ok(ticket) {
+            Println(ticket.number, ticket.title)
+        }
+        err(code, _) {
+            Println(code)
+        }
+    }
+}

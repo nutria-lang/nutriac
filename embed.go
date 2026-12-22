@@ -14,6 +14,18 @@ type RunOptions = compiler.EmbeddedOptions
 // CreateFS is the trusted create-only output adapter supplied by the Go host.
 type CreateFS = compiler.CreateFS
 
+// EmbeddedTickets is the experimental per-run host/tickets adapter.
+type EmbeddedTickets = compiler.EmbeddedTickets
+
+// EmbeddedTicketStatus classifies the trusted adapter's result.
+type EmbeddedTicketStatus = compiler.EmbeddedTicketStatus
+
+const (
+	EmbeddedTicketFound       = compiler.EmbeddedTicketFound
+	EmbeddedTicketNotFound    = compiler.EmbeddedTicketNotFound
+	EmbeddedTicketUnavailable = compiler.EmbeddedTicketUnavailable
+)
+
 // Diagnostic describes a Nutria failure. Use errors.As to read its stable Code
 // and its At position, if present. A zero position indicates a host option
 // error. Cancellation and deadlines are reported via the context errors.

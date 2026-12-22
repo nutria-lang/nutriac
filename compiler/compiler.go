@@ -546,7 +546,11 @@ func (m *machine) linkPackage(pkg *module, files []*ast.Program, dir string) {
 				continue
 			}
 			if m.embedded != nil {
-				m.fail(a.At, "embedded runs accept only standard-library imports; %q is not available", spec.Path)
+				if spec.Path == "host/tickets" && m.embedded.tickets.Lookup != nil {
+					imports[a.Text] = m.embeddedTicketModule()
+					continue
+				}
+				m.fail(a.At, "embedded runs accept only standard-library imports and registered host adapters; %q is not available", spec.Path)
 			}
 			if !m.tryCheck(func() { imports[a.Text] = m.load(m.inside(m.root, spec.Path, a.At), a.At) }) {
 				imports[a.Text] = &module{partial: true}

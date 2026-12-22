@@ -40,21 +40,27 @@ type EmbeddedOptions struct {
 	// Use a fixed function for replay or a trusted, nonblocking host clock.
 	// The runtime cannot interrupt a blocked callback.
 	Clock func() time.Time
+	// Tickets exposes the experimental host/tickets adapter for this run.
+	// A nil adapter grants no import. A registered adapter can still deny lookups.
+	Tickets *EmbeddedTickets
 }
 
 type embeddedRun struct {
-	ctx            context.Context
-	done           <-chan struct{}
-	read           fs.FS
-	create         CreateFS
-	createAttempts int
+	ctx             context.Context
+	done            <-chan struct{}
+	read            fs.FS
+	create          CreateFS
+	createAttempts  int
+	tickets         EmbeddedTickets
+	ticketModule    *module
+	ticketAttempted bool
 }
 
 type embeddedCancellation struct{ err error }
 
 const maxEmbeddedCreateAttempts = 128
 
-// RunEmbedded executes a single source string, with only standard imports.
+// RunEmbedded executes a single source string with standard imports and explicitly registered host adapters.
 // Context cancellation is checked during execution and passed to HTTPS and
 // CreateFS. It cannot interrupt a blocked ReadFS or Stdout implementation.
 func RunEmbedded(ctx context.Context, options EmbeddedOptions) (err error) {
@@ -85,6 +91,12 @@ func RunEmbedded(ctx context.Context, options EmbeddedOptions) (err error) {
 		network:    policy,
 		clock:      options.Clock,
 		embedded:   &embeddedRun{ctx: ctx, done: ctx.Done(), read: options.ReadFS, create: options.CreateFS},
+	}
+	if options.Tickets != nil {
+		m.embedded.tickets = *options.Tickets
+		if m.embedded.tickets.Lookup == nil || m.embedded.tickets.AllowedNumber < 0 {
+			return embeddedConfigError("invalid host/tickets configuration")
+		}
 	}
 	if m.out == nil {
 		m.out = io.Discard
