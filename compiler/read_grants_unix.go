@@ -15,7 +15,7 @@ import (
 // Never validate a link by name and then reopen that name without O_NOFOLLOW.
 func (m *machine) openGrantedInput(at token.Pos, name string, parts []string, limit int64) io.ReadCloser {
 	const dirFlags = unix.O_RDONLY | unix.O_DIRECTORY | unix.O_CLOEXEC | unix.O_NOFOLLOW
-	parent, err := unix.Open(m.root, dirFlags, 0)
+	parent, err := unix.Open(m.runtimeDataRoot(), dirFlags, 0)
 	if err != nil {
 		readDenied(at, "cannot open the script directory for granted reads")
 	}

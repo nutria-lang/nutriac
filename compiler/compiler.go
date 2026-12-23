@@ -77,6 +77,7 @@ const (
 )
 
 type machine struct {
+	packageSourceState
 	typedLoopState
 	parallelState
 	stringIndex                    stringIndexCursor
@@ -394,6 +395,12 @@ func packageName(s string) bool {
 	}
 	return true
 }
+
+type sourceFile struct {
+	name    string
+	regular bool
+}
+
 func (m *machine) load(dir string, at token.Pos) *module {
 	if m.loading[dir] {
 		m.fail(at, "import cycle involving %s", filepath.Base(dir))
@@ -419,22 +426,21 @@ func (m *machine) load(dir string, at token.Pos) *module {
 	}
 	m.loading[dir] = true
 	defer delete(m.loading, dir)
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		m.fail(at, "cannot read package directory: %v", err)
+	inputs, bundled := m.bundledInputs(dir)
+	if !bundled {
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			m.fail(at, "cannot read package directory: %v", err)
+		}
+		inputs = make([]sourceFile, 0, len(entries))
+		for _, e := range entries {
+			if filepath.Ext(e.Name()) == m.extension {
+				inputs = append(inputs, sourceFile{e.Name(), e.Type().IsRegular()})
+			}
+		}
 	}
 	var files []*ast.Program
 	pkg := &module{funcs: map[string]*function{}}
-	type sourceFile struct {
-		name    string
-		regular bool
-	}
-	inputs := make([]sourceFile, 0, len(entries))
-	for _, e := range entries {
-		if filepath.Ext(e.Name()) == m.extension {
-			inputs = append(inputs, sourceFile{e.Name(), e.Type().IsRegular()})
-		}
-	}
 	if m.check != nil {
 		exists := make(map[string]bool, len(inputs))
 		for _, input := range inputs {
@@ -461,7 +467,7 @@ func (m *machine) load(dir string, at token.Pos) *module {
 				m.fail(where, "package source must be a regular file")
 			}
 			if !inOverlay {
-				code = string(m.boundedRead(path, sourceLimit, where))
+				code = m.packageSource(path, where)
 			}
 			if len(code) > sourceLimit {
 				m.fail(where, "file exceeds %d byte limit: %s", sourceLimit, name)
@@ -554,7 +560,7 @@ func (m *machine) linkPackage(pkg *module, files []*ast.Program, dir string) {
 				}
 				m.fail(a.At, "embedded runs accept only standard-library imports and registered host modules; %q is not available", spec.Path)
 			}
-			if !m.tryCheck(func() { imports[a.Text] = m.load(m.inside(m.root, spec.Path, a.At), a.At) }) {
+			if !m.tryCheck(func() { imports[a.Text] = m.load(m.packageImport(spec.Path, a.At), a.At) }) {
 				imports[a.Text] = &module{partial: true}
 			}
 		}

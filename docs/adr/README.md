@@ -43,6 +43,7 @@ They are not new language requirements or guarantees of universal speedups.
 | [0030](0030-exact-filter-result-allocation.md) | Exact Filter allocation using an ordered predicate mask | Accepted (v0.50.0, PR #89) |
 | [0031](0031-parallel-crossover-and-platform-fallback.md) | Private crossover policy and guarded serial platform fallback | Accepted (v0.50.0, PR #89) |
 | [0032](0032-graduate-collection-transforms.md) | Regular typed collection APIs, isolated loop research, 7% fixed size tolerance | Accepted (v0.50.0, PR #89) |
+| [0033](0033-package-to-wasi.md) | Source-only package to WASI command | Experimental, separate branch |
 
 ## How to maintain these records
 

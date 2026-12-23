@@ -1,0 +1,13 @@
+pkg main
+
+import (
+    enc/json
+    os/cli
+    policy
+)
+
+fun Main() {
+    let args = cli.Args()
+    if Len(args) != 1 { cli.Fail("expected one receipt path") }
+    Println(policy.Decide(json.Load(args[0])))
+}

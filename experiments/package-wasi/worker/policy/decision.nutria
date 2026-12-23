@@ -1,0 +1,15 @@
+pkg policy
+
+// Evidence from an agent is data: a verdict never grants itself authority.
+fun Decide(receipt: Dict) String {
+    if receipt["revision"] != receipt["tested_revision"] {
+        return "hold:stale_test_evidence"
+    }
+    if receipt["total"] <= 0 || receipt["passed"] != receipt["total"] {
+        return "hold:failed_or_incomplete_tests"
+    }
+    if receipt["review"] != "pass" {
+        return "hold:review_finding"
+    }
+    return "ready:human_review"
+}

@@ -1,4 +1,4 @@
-//go:build !darwin && !linux
+//go:build !darwin && !linux && (!wasip1 || !nutria_package_wasi)
 
 package compiler
 

@@ -25,7 +25,7 @@ type jsonStdinItems struct {
 func (m *machine) requireJSONStdin(at token.Pos) {
 	const op = "json.TryStdinItems: "
 	switch {
-	case runtime.GOOS == "js" || runtime.GOOS == "wasip1" || m.input == nil || m.testing || m.testFixture:
+	case runtime.GOOS == "js" || (runtime.GOOS == "wasip1" && !m.packagedCommand()) || m.input == nil || m.testing || m.testFixture:
 		panic(&token.Diagnostic{At: at, Code: token.InvalidStdin, Message: op + "stdin is available only in a native script run"})
 	case m.stdinActive || m.stdin != nil || m.stdinJSONUsed:
 		panic(&token.Diagnostic{At: at, Code: token.InvalidStdin, Message: op + "stdin already has a reader; JSON streaming owns stdin for the run"})

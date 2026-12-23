@@ -50,7 +50,7 @@ func stdinError(at token.Pos, operation, message string) {
 }
 
 func (m *machine) requireStdin(at token.Pos, operation string) {
-	if runtime.GOOS == "js" || runtime.GOOS == "wasip1" || m.input == nil || m.testing || m.testFixture {
+	if runtime.GOOS == "js" || (runtime.GOOS == "wasip1" && !m.packagedCommand()) || m.input == nil || m.testing || m.testFixture {
 		stdinError(at, operation, "stdin is available only in a native script run, not in tests, the REPL, or the playground")
 	}
 	if m.stdinJSONUsed {
