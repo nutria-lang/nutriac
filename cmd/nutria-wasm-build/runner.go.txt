@@ -1,0 +1,108 @@
+package main
+
+import (
+	_ "embed"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"strconv"
+
+	"github.com/nutria-lang/nutriac/compiler"
+	"github.com/nutria-lang/nutriac/token"
+)
+
+//go:embed bundle.json
+var payload []byte
+
+func main() { os.Exit(runPackagedCLI(os.Args[1:], os.Stdin, os.Stdout, os.Stderr)) }
+func runPackagedCLI(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
+	opts := compiler.PackageRunOptions{Input: stdin, AllowRead: []string{}}
+	flags := flag.NewFlagSet("nutria packaged command", flag.ContinueOnError)
+	flags.SetOutput(io.Discard)
+	var policyPaths []string
+	add := func(s string) error { policyPaths = append(policyPaths, s); return nil }
+	flags.Func("caps", "", add)
+	flags.Func("capabilities", "", add)
+	flags.Func("allow-read", "", func(s string) error { opts.AllowRead = append(opts.AllowRead, s); return nil })
+	flags.StringVar(&opts.DataRoot, "data-root", ".", "guest runtime data root")
+	flags.Func("max-steps", "", func(s string) error {
+		if opts.MaxSteps != 0 {
+			return fmt.Errorf("specify --max-steps only once")
+		}
+		for _, c := range s {
+			if c < '0' || c > '9' {
+				return fmt.Errorf("invalid step budget")
+			}
+		}
+		n, err := strconv.Atoi(s)
+		if err != nil || n < 1 || n > compiler.MaxRunSteps {
+			return fmt.Errorf("invalid step budget")
+		}
+		opts.MaxSteps = n
+		return nil
+	})
+	format := flags.String("diagnostic-format", "text", "")
+	report := flags.Bool("report-steps", false, "experimental benchmark output")
+	split := len(args)
+	for i, a := range args {
+		if a == "--" {
+			split = i
+			opts.Args = args[i+1:]
+			break
+		}
+	}
+	if err := flags.Parse(args[:split]); err != nil || flags.NArg() != 0 || (*format != "text" && *format != "json") {
+		if err == flag.ErrHelp {
+			fmt.Fprintln(stdout, "Usage: worker.wasm [--data-root=DIR] [--allow-read=FILE | --caps=POLICY] [--max-steps=N] [-- ARGS...]")
+			return 0
+		}
+		fmt.Fprintln(stderr, "invalid launch options; guest arguments require --")
+		return 2
+	}
+	badPolicy := func(path, msg string) int {
+		writeDiagnostic(stderr, &token.Diagnostic{At: token.Pos{File: path}, Code: token.InvalidCapabilities, Message: msg}, *format, false)
+		return 2
+	}
+	if len(policyPaths) != 0 {
+		if len(policyPaths) != 1 || policyPaths[0] == "" || len(opts.AllowRead) != 0 {
+			return badPolicy("", "specify exactly one policy file and do not mix grant sources")
+		}
+		p, err := loadCapabilities(policyPaths[0])
+		if err != nil {
+			return badPolicy(policyPaths[0], err.Error())
+		}
+		if p.clock || len(p.env) != 0 || len(p.httpsGet) != 0 {
+			return badPolicy(policyPaths[0], "WASI prototype supports only fs.read grants")
+		}
+		opts.AllowRead = append(opts.AllowRead, p.read...)
+	}
+	if err := compiler.ValidateReadGrants(opts.AllowRead); err != nil {
+		return badPolicy("", err.Error())
+	}
+	var bundle compiler.PackageSnapshot
+	if err := json.Unmarshal(payload, &bundle); err != nil {
+		fmt.Fprintln(stderr, "invalid packaged source")
+		return 2
+	}
+	steps, err := compiler.RunPackaged(bundle, stdout, opts)
+	if *report {
+		fmt.Fprintf(stderr, "steps=%d\n", steps)
+	}
+	if err != nil {
+		var d *token.Diagnostic
+		if errors.As(err, &d) && d.MissingGrant && d.Code == token.FileReadDenied {
+			next := *d
+			next.Hint = "Pass --allow-read=PATH with the exact data-root-relative path shown above."
+			if len(policyPaths) != 0 {
+				next.Hint = "Add the exact data-root-relative path shown above to fs.read in the policy."
+			}
+			err = &next
+		}
+		writeDiagnostic(stderr, err, *format, false)
+		return 1
+	}
+	return 0
+}
