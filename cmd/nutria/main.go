@@ -223,7 +223,7 @@ func runCLIWithInput(args []string, stdin io.Reader, stdout, stderr io.Writer) i
 		return failCapabilities(policyPath, d.Message)
 	}
 	if !*testFixture {
-		err = withCLIMissingGrantHint(err, len(capabilities) != 0)
+		err = withCLIRunHint(err, len(capabilities) != 0, maxSteps)
 	}
 	writeDiagnostic(stderr, err, *format, useColor(stderr, *color))
 	return 1

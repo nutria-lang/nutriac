@@ -132,3 +132,143 @@ func TestConditionColonPointsToOperatorInBothFormats(t *testing.T) {
 		t.Fatalf("unexpected machine diagnostic: %q, %v", agent.String(), err)
 	}
 }
+
+func TestRuntimeDiagnosticCodes(t *testing.T) {
+	for _, tc := range []struct{ body, code, message string }{
+		{"for true {}", "N3034", "configured limit: 100"},
+		{"Println(1 / 0)", "N3035", "division by zero"},
+		{"Println(1.0 / -0.0)", "N3035", "division by zero"},
+		{"let n = 1; n /= 0", "N3035", "division by zero"},
+		{"let xs = [1]; xs[0] %= 0", "N3035", "division by zero"},
+		{`let _ = text.TryCreate("out", "hi")`, "N3036", "did not grant filesystem create access"},
+	} {
+		t.Run(tc.body, func(t *testing.T) {
+			path := writeFixture(t, "pkg main\nimport io/text\nfun Main() { "+tc.body+" }\n")
+			var out, stderr bytes.Buffer
+			status := runCLI([]string{"--diagnostic-format=json", "--max-steps=100", path}, &out, &stderr)
+			var d wireDiagnostic
+			if status != 1 || out.Len() != 0 || json.Unmarshal(stderr.Bytes(), &d) != nil ||
+				d.Code != tc.code || !strings.Contains(d.Message, tc.message) {
+				t.Fatalf("exit %d, stdout %q, stderr %q", status, out.String(), stderr.String())
+			}
+			if tc.code == "N3034" && (!strings.Contains(d.Hint, "--max-steps") || !strings.Contains(d.Hint, "10000000")) {
+				t.Fatalf("missing step limit hint in %q", stderr.String())
+			}
+		})
+	}
+}
+
+func TestUnresolvedImportDiagnostics(t *testing.T) {
+	path := writeFixture(t, "pkg main\nimport lib\nfun Main() { lib.Do() }\n")
+	root := filepath.Dir(path)
+	if err := os.Mkdir(filepath.Join(root, "lib"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(root, "deps", "empty"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "deps", "file"), nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	child := filepath.Join(root, "lib", "lib.nutria")
+	for _, target := range []string{"missing", "empty", "file"} {
+		t.Run(target, func(t *testing.T) {
+			src := "pkg lib\nimport deps/" + target + " as x\nfun Do() { x.Bad() }\n"
+			if err := os.WriteFile(child, []byte(src), 0600); err != nil {
+				t.Fatal(err)
+			}
+			for _, args := range [][]string{{"--check"}, nil} {
+				var out, stderr bytes.Buffer
+				status := runCLI(append(args, "--diagnostic-format=json", path), &out, &stderr)
+				var d wireDiagnostic
+				if status != 1 || out.Len() != 0 || json.Unmarshal(stderr.Bytes(), &d) != nil ||
+					d.Code != "N2012" || filepath.Base(d.File) != "lib.nutria" || d.Span == nil || (*d.Span)[0] != 2 {
+					t.Fatalf("%v exit %d, stdout %q, stderr %q", args, status, out.String(), stderr.String())
+				}
+			}
+		})
+	}
+}
+
+func TestStepLimitInTestHasNoScriptFlagHint(t *testing.T) {
+	path := writeFixture(t, "pkg main\ntest \"limit\" { for true {} }\n")
+	var out, stderr bytes.Buffer
+	status := runCLI([]string{"test", "--diagnostic-format=json", path}, &out, &stderr)
+	var row struct{ Diagnostic wireDiagnostic }
+	if status != 1 || stderr.Len() != 0 || json.Unmarshal(out.Bytes(), &row) != nil ||
+		row.Diagnostic.Code != "N3034" || strings.Contains(row.Diagnostic.Hint, "--max-steps") {
+		t.Fatalf("exit %d, stdout %q, stderr %q", status, out.String(), stderr.String())
+	}
+}
+
+func TestStepLimitHints(t *testing.T) {
+	path := writeFixture(t, "pkg main\nfun Main() { for true {} }\n")
+	const raise = "Set --max-steps=N before the script path (maximum 10000000)."
+	for _, tc := range []struct{ name, flag, hint string }{
+		{"default", "", raise},
+		{"below maximum", "--max-steps=9999999", raise},
+		{"maximum", "--max-steps=10000000", "--max-steps is already at the maximum of 10000000."},
+		{"fatal fixture", "--test-fixture", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			args := []string{"--diagnostic-format=json"}
+			if tc.flag != "" {
+				args = append(args, tc.flag)
+			}
+			var out, stderr bytes.Buffer
+			status := runCLI(append(args, path), &out, &stderr)
+			var d wireDiagnostic
+			if status != 1 || out.Len() != 0 || json.Unmarshal(stderr.Bytes(), &d) != nil ||
+				d.Code != token.StepLimit || d.Hint != tc.hint {
+				t.Fatalf("exit %d, stdout %q, stderr %q, want hint %q", status, out.String(), stderr.String(), tc.hint)
+			}
+		})
+	}
+}
+
+func TestPackageErrorsAreNotUnresolvedImports(t *testing.T) {
+	verify := func(t *testing.T, path, message string) {
+		t.Helper()
+		for _, args := range [][]string{{"--check"}, nil} {
+			var out, stderr bytes.Buffer
+			status := runCLI(append(args, "--diagnostic-format=json", path), &out, &stderr)
+			var d wireDiagnostic
+			if status != 1 || out.Len() != 0 || json.Unmarshal(stderr.Bytes(), &d) != nil ||
+				d.Code == token.UnresolvedImport || !strings.Contains(d.Message, message) {
+				t.Fatalf("%v exit %d, stdout %q, stderr %q", args, status, out.String(), stderr.String())
+			}
+		}
+	}
+	const main = "pkg main\nimport lib\nfun Main() {}\n"
+	t.Run("cycle", func(t *testing.T) {
+		path := writeFixture(t, main)
+		lib := filepath.Join(filepath.Dir(path), "lib")
+		if err := os.Mkdir(lib, 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(lib, "lib.nutria"), []byte("pkg lib\nimport lib\n"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		verify(t, path, "import cycle")
+	})
+	t.Run("escaping symlink", func(t *testing.T) {
+		path := writeFixture(t, main)
+		if err := os.Symlink(t.TempDir(), filepath.Join(filepath.Dir(path), "lib")); err != nil {
+			t.Skipf("symlinks unavailable: %v", err)
+		}
+		verify(t, path, "escapes the program directory")
+	})
+	t.Run("unreadable entry directory", func(t *testing.T) {
+		path := writeFixture(t, "pkg main\nfun Main() {}\n")
+		root := filepath.Dir(path)
+		// Allow lookup of the entry file but deny listing its directory.
+		if err := os.Chmod(root, 0100); err != nil {
+			t.Fatal(err)
+		}
+		defer os.Chmod(root, 0700)
+		if _, err := os.ReadDir(root); err == nil {
+			t.Skip("directory permissions are not enforced for this user")
+		}
+		verify(t, path, "cannot read package directory")
+	})
+}
