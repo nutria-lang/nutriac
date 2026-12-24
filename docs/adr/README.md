@@ -45,7 +45,8 @@ They are not new language requirements or guarantees of universal speedups.
 | [0032](0032-graduate-collection-transforms.md) | Regular typed collection APIs, isolated loop research, 7% fixed size tolerance | Accepted (v0.50.0, PR #89) |
 | [0034](0034-hybrid-executor-selection.md) | Hybrid executor selection at guarded range boundaries | Experimental (merged PRs #98, #100) |
 | [0035](0035-referenced-slot-bridge.md) | Referenced-slot transfer and transactional write-back | Experimental (merged PR #100) |
-| [0036](0036-borrowed-typed-lowering-frame.md) | Borrow the runtime frame explicitly during typed lowering | Proposed experimental fix |
+| [0036](0036-borrowed-typed-lowering-frame.md) | Borrow the runtime frame explicitly during typed lowering | Experimental (merged PR #102) |
+| [0038](0038-specialized-numeric-list-storage.md) | Investigate homogeneous numeric backing for mutable Lists | Proposed; isolated feasibility |
 
 ## How to maintain these records
 
