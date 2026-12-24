@@ -105,6 +105,8 @@ func (m *replStateMeter) visit(value any) {
 				value = v.value
 				continue
 			}
+		default:
+			m.budget -= jpRetained(value)
 		}
 		return
 	}
