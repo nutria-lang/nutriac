@@ -1,0 +1,142 @@
+# ADR 0037: Specialize complete scalar conditional returns in collection transforms
+
+**Status:** Experimental (opt-in build prototype, not a regular release change).
+
+**Source:** [Issue #92](https://github.com/nutria-lang/nutriac/issues/92);
+baseline [f0260d2](https://github.com/nutria-lang/nutriac/commit/f0260d2a4197b0e08f45b319a47759a5b7f941da).
+
+## Context
+
+A callback with conditional returns could not enter the straight-line typed
+Map/Filter kernel. Real Diamonds prices expose that gap in a normal script:
+tiered price discounts dispatch through the reference evaluator even though
+their inputs, comparison and arithmetic are scalar.
+
+## Decision
+
+Behind the opt-in `nutria_experimental_conditional_transform` build tag,
+reuse the existing typed scalar lowerer and fused branch machinery. A named,
+uncaptured callback with one numeric parameter may use nested `if` and
+scalar `return` statements, with complete return paths and a single
+consistent result kind. Prove both sides of every conditional, including
+potentially unselected branches. Exclude calls, captures, mutation,
+unknown/mixed result kinds and incomplete returns. A return copies its
+result to a register shared by all paths and jumps to the common end.
+There are no back edges. Existing parameter and return contracts and
+Filter's required Bool result remain checked.
+
+```mermaid
+flowchart TD
+    A[Scalar collection callback] --> B{Supported complete return paths?}
+    B -->|No| C[Reference transform]
+    B -->|Yes| D[Typed forward-only branches and return slot]
+    D --> E[Prove min/max path cost]
+    E --> F{Guard and conservative budget permit?}
+    F -->|No| C
+    F -->|Yes| G[Checked scalar kernel by chunk]
+    G -->|All succeed| H[Charge actual path steps and publish ordered result]
+    G -->|Any fails| I[Discard and replay reference in source order]
+```
+
+The fused IR's acyclic control flow computes the minimum and maximum
+logical cost of a complete path. Gate speculative work by the maximum
+per-input cost against the remaining budget, using division to avoid
+overflow; conservatively fall back to the serial reference if the upper
+bound doesn't fit, even when actual paths might fit. The minimum proved
+cost feeds the existing crossover policy rather than assuming expensive
+branches always execute. Each item uses the existing checked fused
+executor for exactly one scalar input; accumulate the steps of the
+executed blocks, not the maximum bound or a branch average. Publish only
+after every worker succeeds. On failure discard output and speculative
+steps, replay in source order with existing purity, cancellation,
+worker-isolation and diagnostics. No new syntax, user-visible plan type
+or parallel scheduling controls.
+
+Ordinary straight-line Map/Filter remains on its existing fast path.
+Small, mixed/unsupported inputs, embedded contexts and worker replay retain
+the existing guards. JS/WASM and WASI use the existing serial worker policy.
+The tagged feature remains opt-in until correctness, real-data results,
+binary footprint and representative workloads support graduation.
+
+## Alternatives considered
+
+- Fixed estimated step charge per callback: rejected; executed path costs
+  differ and exact logical budget/first-error semantics are required.
+- JIT or new branch interpreter: unnecessary; the checked, fused range
+  executor already implements forward branches and metering.
+- Speculate under an uncertain remaining budget without a conservative
+  bound: may overrun the logical work limit; serial fallback is safer.
+- Automatically widen numeric storage or result type to optimize boxing:
+  separate representation problem, not part of this specialization.
+
+## Evidence
+
+Public [Kaggle Diamonds](https://www.kaggle.com/datasets/shivam2503/diamonds),
+53,940 prices, original CSV row order, no replication, compact JSON
+260,425 bytes, SHA256
+`b52c9c8b3d68b12665c08401990b4c2445ca2edd548a180c7eca0e089294f8b3`.
+The discount in cents is 10% for prices at least $10,000, 5% for
+$5,000–$9,999, otherwise zero. The branching Filter keeps prices at least
+$10,000, or even prices at least $5,000 below that threshold.
+Preloaded input; same M1/Go 1.27.4 toolchain, five randomized paired
+100-ms benchmark blocks. Both prior version and current main have conditional
+specialization disabled. Parallel columns use the listed GOMAXPROCS scheduler
+slots, not guaranteed distinct physical cores. Complete transforms include
+cold callback plan construction and materialized result, not JSON input
+parsing or CLI startup.
+
+| Workload | v0.50.0 | Current main | Conditional prototype |
+| --- | ---: | ---: | ---: |
+| Tier Map | 18.498 ms | 18.578 ms | 2.903 ms |
+| Tier ParallelMap, 1 slot | 20.404 ms | 19.818 ms | 2.993 ms |
+| Tier ParallelMap, 2 slots | 10.305 ms | 10.744 ms | 1.617 ms |
+| Tier ParallelMap, 4 slots | 5.934 ms | 5.513 ms | 0.965 ms |
+| Tier ParallelMap, 8 slots | 4.716 ms | 4.484 ms | 0.778 ms |
+| Branch Filter | 17.431 ms | 17.407 ms | 2.391 ms |
+| Branch ParallelFilter, 1 slot | 19.406 ms | 18.964 ms | 2.356 ms |
+| Branch ParallelFilter, 2 slots | 9.855 ms | 9.822 ms | 1.283 ms |
+| Branch ParallelFilter, 4 slots | 4.861 ms | 4.852 ms | 0.751 ms |
+| Branch ParallelFilter, 8 slots | 3.527 ms | 3.549 ms | 0.655 ms |
+
+Tier Map improves 6.40× and four-slot ParallelMap 5.72× versus current
+main. Branch Filter improves 7.28× and four-slot ParallelFilter 6.46×.
+Tier Map cumulative allocations 1,807,472 → 993,360 B and
+117,386 → 14,761 allocations; branching Filter 1,042,490 → 228,376 B and
+102,660 → 35 allocations. Steps unchanged in every measured profile:
+655,842 for Tier and 664,404 for BranchFilter, one typed hit per candidate
+transform, no replays. Four-slot straight-line tax control 0.673 →
+0.675 ms; cheap price filter 0.293 → 0.291 ms, with only one additional
+64-byte worker-step counter allocation in the enabled experiment.
+Cold Tier planning 5.136 µs, 7,096 B, 30 allocations; complete single-slot
+prelowered chunk 2.902 ms, 986,169 B, 14,728 allocations.
+
+CPython 3.14.5 on the same machine and price projection, 15 randomized
+samples: tier comprehension 1.822 ms, prewarmed four-process pool
+2.798 ms; conditional filter comprehension 2.002 ms, pool 4.343 ms.
+Python excludes input loading and pool startup, and pool timings include
+per-run dispatch and result transfer. Nutria's single-slot Map still trails
+the comprehension; four-slot candidate is faster on this workload.
+Do not extrapolate these timings across machines or general programs.
+
+Actual native CLI (15 randomized blocks, GOMAXPROCS=4), process startup,
+JSON load, transform, serialization and stdout included, byte-identical
+output: Hello World 8.649 → 8.739 ms (default builds), tagged 8.682 ms;
+Tier Map 35.052 → 21.085 ms, ParallelMap 23.936 → 19.555 ms, branching
+Filter 33.101 → 19.937 ms, ParallelFilter 22.359 → 18.489 ms (current
+default build versus tagged candidate). JSON and process work dominate
+more of end-to-end execution than the preloaded kernel benchmark.
+
+The unrelated negative/error tests preserve exact source diagnostic,
+billing and ordered results in Map/Filter and explicit parallel modes,
+including conditional budget boundaries, branch-local overflow/divide
+failure, mixed kinds, all-path effect rejection and float signed zero.
+The raw benchmark harness and dataset remain outside this implementation
+change.
+
+## References
+
+[ADR 0029](0029-typed-parallel-kernels.md),
+[ADR 0031](0031-parallel-crossover-and-platform-fallback.md),
+[ADR 0034](0034-hybrid-executor-selection.md),
+[conditional lowering and execution](../../compiler/typed_transform_conditional.go),
+[parity tests](../../compiler/typed_transform_conditional_test.go).

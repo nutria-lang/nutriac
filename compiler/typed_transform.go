@@ -17,6 +17,8 @@ type typedTransformPlan struct {
 	fast          loopFastPlan
 	input, output loopType
 	result        uint8
+	conditional   bool
+	minSteps      uint16
 	steps         int
 }
 
@@ -33,11 +35,12 @@ func typedTransformContract(kind loopType) string {
 }
 
 func lowerTypedTransform(fn *function, first any, filter bool) *typedTransformPlan {
-	if fn.anonymous || len(fn.captured) != 0 || len(fn.decl.Params) != 1 || fn.decl.Receiver.Text != "" || len(fn.decl.Body) != 1 {
+	if fn.anonymous || len(fn.captured) != 0 || len(fn.decl.Params) != 1 || fn.decl.Receiver.Text != "" || len(fn.decl.Body) == 0 {
 		return nil
 	}
 	ret := fn.decl.Body[0]
-	if ret.Kind != "ret" || ret.Value == nil || fn.decl.Params[0].Text == "_" {
+	straight := len(fn.decl.Body) == 1 && ret.Kind == "ret" && ret.Value != nil
+	if fn.decl.Params[0].Text == "_" || !straight && !typedConditionalTransformEnabled {
 		return nil
 	}
 	kind, _ := loopScalar(first)
@@ -55,6 +58,9 @@ func lowerTypedTransform(fn *function, first any, filter bool) *typedTransformPl
 	l := loopLowerer{plan: p, names: map[string]int{}, kinds: map[int]loopType{}, iterator: fn.decl.Params[0].Text}
 	p.index = l.register(kind)
 	l.names[l.iterator] = p.index
+	if typedConditionalTransformEnabled && !straight {
+		return lowerConditionalTypedTransform(fn, &f, &l, p, filter)
+	}
 	// transformItem and the return statement each charge a step, then
 	// every expression node charges one as in the ordinary evaluator.
 	l.tick()
@@ -151,8 +157,10 @@ func (m *machine) tryTypedTransform(at token.Pos, xs *list, fn *function, filter
 		return nil, false
 	}
 	remaining := DefaultRunSteps + m.stepBudgetDelta - m.steps
-	// All supported callbacks have a fixed cost. Check the entire logical
-	// budget first (division avoids overflow), then charge once on success.
+	// Straight-line callbacks have fixed cost; conditional callbacks use
+	// the maximum proved path. Check the conservative entire logical
+	// budget first (division avoids overflow), then charge actual steps
+	// once on success.
 	// A known insufficient budget must not start another speculative
 	// (interpreted) parallel execution. Preserve precise source diagnostics
 	// and billed steps by entering the guarded sequential oracle directly.
@@ -170,20 +178,34 @@ func (m *machine) tryTypedTransform(at token.Pos, xs *list, fn *function, filter
 		out = make([]any, len(xs.items))
 	}
 	count, ok := 0, true
+	var actualSteps int
 	workers := 0
 	if parallel {
-		workers = m.parallelWorkerCount(len(xs.items), p.steps, filter)
+		work := p.steps
+		if typedConditionalTransformEnabled && p.conditional {
+			work = int(p.minSteps)
+		}
+		workers = m.parallelWorkerCount(len(xs.items), work, filter)
 	}
 	if workers != 0 {
 		m.parallelRuns++
 		var wg sync.WaitGroup
 		var success [8]bool
 		var counts [8]int
+		var stepCounts [8]int
 		for i := 0; i < workers; i++ {
 			start, end := len(xs.items)*i/workers, len(xs.items)*(i+1)/workers
 			wg.Add(1)
 			go func(i, start, end int) {
 				defer wg.Done()
+				if typedConditionalTransformEnabled && p.conditional {
+					if filter {
+						counts[i], stepCounts[i], success[i] = p.conditionalChunk(xs.items[start:end], nil, selected[start:end])
+					} else {
+						counts[i], stepCounts[i], success[i] = p.conditionalChunk(xs.items[start:end], out[start:end], nil)
+					}
+					return
+				}
 				if filter {
 					counts[i], success[i] = p.chunk(xs.items[start:end], nil, selected[start:end])
 				} else {
@@ -195,7 +217,12 @@ func (m *machine) tryTypedTransform(at token.Pos, xs *list, fn *function, filter
 		for i := 0; i < workers; i++ {
 			ok = ok && success[i]
 			count += counts[i]
+			if typedConditionalTransformEnabled && p.conditional {
+				actualSteps += stepCounts[i]
+			}
 		}
+	} else if typedConditionalTransformEnabled && p.conditional {
+		count, actualSteps, ok = p.conditionalChunk(xs.items, out, selected)
 	} else {
 		count, ok = p.chunk(xs.items, out, selected)
 	}
@@ -209,7 +236,11 @@ func (m *machine) tryTypedTransform(at token.Pos, xs *list, fn *function, filter
 		}
 		return m.seqTransform(at, xs, fn, filter, false), true
 	}
-	m.charge(at, len(xs.items)*p.steps)
+	if typedConditionalTransformEnabled && p.conditional {
+		m.charge(at, actualSteps)
+	} else {
+		m.charge(at, len(xs.items)*p.steps)
+	}
 	m.typedTransformHits++
 	if filter {
 		return filterResult(xs.items, selected, count), true
