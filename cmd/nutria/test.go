@@ -190,17 +190,22 @@ func testShellQuote(s string) string {
 // body, after a check that already reported some source diagnostics. It loads
 // each test's isolated copy of the sources, since a package can load in place
 // but not from the copy.
-func checkTestSetup(entry string, reported int) []error {
+func checkTestSetup(entry string, reported int, prepare func(string) ([]suiteCase, error)) []error {
+	// A full source diagnostic quota leaves no observable setup result.
+	remaining := compiler.DiagnosticLimit - reported
+	if remaining <= 0 {
+		return nil
+	}
 	var failures []error
-	cases, err := prepareTestSuite(entry)
+	cases, err := prepare(entry)
 	// Test discovery stops at a source error that the check has reported.
 	var source *token.Diagnostic
 	if err != nil && (reported == 0 || !errors.As(err, &source)) {
 		failures = append(failures, err)
 	}
 	for _, test := range cases {
-		if test.stage == nil {
-			break // Fatal fixtures come last and are programs of their own.
+		if len(failures) >= remaining || test.stage == nil {
+			break // Quota exhausted, or remaining cases are separate fatal programs.
 		}
 		if err := test.stage(func(entry string) error {
 			_, err := compiler.DiscoverTests(entry)
@@ -209,7 +214,7 @@ func checkTestSetup(entry string, reported int) []error {
 			failures = append(failures, err)
 		}
 	}
-	return failures[:min(len(failures), compiler.DiagnosticLimit-reported)]
+	return failures
 }
 
 func prepareTestSuite(entry string) ([]suiteCase, error) {

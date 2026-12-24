@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -10,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/nutria-lang/nutriac/compiler"
 	"github.com/nutria-lang/nutriac/token"
 )
 
@@ -360,6 +362,57 @@ func TestCheckTestsReportsSourceAndSetup(t *testing.T) {
 			for _, want := range strings.Split(strings.TrimSpace(runnerDiagnostics(t, path)), "\n") {
 				if strings.Count(diag, want) != 1 {
 					t.Errorf("wanted the runner's diagnostic once: %s\ngot: %s", want, diag)
+				}
+			}
+		})
+	}
+}
+
+func TestCheckTestsStopsStagingAtDiagnosticLimit(t *testing.T) {
+	first := errors.New("first setup error")
+	second := errors.New("second setup error")
+	third := errors.New("later setup error")
+	discovery := errors.New("manifest error")
+	source := &token.Diagnostic{Code: token.UndefinedName, Message: "already reported"}
+	for _, tc := range []struct {
+		name             string
+		reported         int
+		prepareErr       error
+		stageErrors      []error
+		want             []error
+		prepared, staged int
+	}{
+		{"full source quota", compiler.DiagnosticLimit, nil, []error{first}, nil, 0, 0},
+		{"over quota", compiler.DiagnosticLimit + 1, nil, []error{first}, nil, 0, 0},
+		{"reportable setup errors", compiler.DiagnosticLimit - 2, nil, []error{nil, first, nil, second, third}, []error{first, second}, 1, 4},
+		{"preparation error fills quota", compiler.DiagnosticLimit - 1, discovery, []error{first}, []error{discovery}, 1, 0},
+		{"already reported source error doesn't consume quota", compiler.DiagnosticLimit - 1, source, []error{nil, first, second}, []error{first}, 1, 2},
+		{"unreported source error counts", 0, source, nil, []error{source}, 1, 0},
+		{"clean suite", 0, nil, []error{nil, nil, nil}, nil, 1, 3},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			prepared, staged := 0, 0
+			prepare := func(entry string) ([]suiteCase, error) {
+				prepared++
+				if entry != "test.nutria" {
+					t.Fatal(entry)
+				}
+				cases := make([]suiteCase, 0, len(tc.stageErrors)+2)
+				for _, stageErr := range tc.stageErrors {
+					err := stageErr
+					cases = append(cases, suiteCase{stage: func(func(string) error) error { staged++; return err }})
+				}
+				// Fatal cases are never staged, even when quota remains.
+				cases = append(cases, suiteCase{}, suiteCase{stage: func(func(string) error) error { t.Fatal("staged after fatal"); return nil }})
+				return cases, tc.prepareErr
+			}
+			got := checkTestSetup("test.nutria", tc.reported, prepare)
+			if prepared != tc.prepared || staged != tc.staged || len(got) != len(tc.want) {
+				t.Fatalf("prepared=%d/%d staged=%d/%d diagnostics=%v/%v", prepared, tc.prepared, staged, tc.staged, got, tc.want)
+			}
+			for i := range got {
+				if got[i] != tc.want[i] {
+					t.Fatalf("diagnostic %d: %v/%v", i, got[i], tc.want[i])
 				}
 			}
 		})
