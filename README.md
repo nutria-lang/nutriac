@@ -78,7 +78,7 @@ No Go installation is needed.
 From the unpacked directory:
 
 ```sh
-curl -fL https://github.com/nutria-lang/nutriac/archive/refs/tags/v0.50.0.tar.gz -o source.tar.gz
+curl -fL https://github.com/nutria-lang/nutriac/archive/refs/tags/v0.51.0.tar.gz -o source.tar.gz
 mkdir -p nutriac-source && tar -xzf source.tar.gz -C nutriac-source --strip-components=1
 ./nutria nutriac-source/examples/log_cleanup/main.nutria
 ./nutria test nutriac-source/examples/log_cleanup/main.nutria
@@ -93,7 +93,7 @@ go build -o ./nutria ./cmd/nutria
 
 ### Collection transforms
 
-Nutria v0.50.0 provides `list.Map`, `list.Filter`,
+Since v0.50.0, Nutria provides `list.Map`, `list.Filter`,
 `list.ParallelMap`, and `list.ParallelFilter`. Ordinary Map and Filter
 remain sequential. Explicit parallel calls use isolated workers when
 worthwhile and guarded sequential fallback on WASM or small workloads.
@@ -101,7 +101,7 @@ Go embedding and REPL retain their existing restrictions on explicit
 parallel requests. See the [collection transforms guide](docs/language/experimental-parallel.md).
 The earlier v0.49.0 release required an experimental build tag.
 
-### Experimental typed-loop specialization (research only)
+### Experimental executors and specialization (research only)
 
 The source includes a typed intermediate representation for numeric
 loops, fused instructions, and dedicated numeric-list and dictionary-key
@@ -113,6 +113,12 @@ combined tags select the regular collection runtime.
 The LLVM comparison requires an external compiler in the test harness only.
 See the [experiment and measurements](experiments/typed-loop-ir/README.md)
 and [implementation decision](docs/adr/0021-typed-loop-specialization.md).
+The fused bytecode VM, optimized hybrid executor, conditional callback
+research and direct self-tail calls also remain explicit build experiments.
+The regular v0.51.0 release retains the reference evaluator and existing
+collection APIs; it does not enable these paths. See the [hybrid executor
+decision](docs/adr/0034-hybrid-executor-selection.md) and
+[tail-call experiment](docs/adr/0039-direct-self-tail-calls.md).
 
 ### Migrate legacy syntax
 

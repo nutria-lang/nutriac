@@ -1,6 +1,6 @@
 # Collection transforms
 
-Nutria v0.50.0 provides four regular collection functions in
+Since v0.50.0, Nutria provides four regular collection functions in
 `collections/list`. They were an opt-in experiment in v0.49.0.
 
 | Function | Callback | Execution |
