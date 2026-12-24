@@ -4,8 +4,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"io"
-	"math"
-	"strconv"
 
 	"github.com/nutria-lang/nutriac/token"
 )
@@ -41,6 +39,11 @@ func jsonModule() *module {
 func (m *machine) decodeJSON(at token.Pos, data []byte) any {
 	if len(data) > sourceLimit {
 		m.fail(at, "JSON input exceeds size limit")
+	}
+	if len(data) >= 64 {
+		if out := m.decodeFlatJSONNumbers(at, data); out != nil {
+			return out
+		}
 	}
 	dec := json.NewDecoder(bytes.NewReader(data))
 	dec.UseNumber()
@@ -100,18 +103,7 @@ func (m *machine) jsonRead(at token.Pos, dec *json.Decoder, depth int) any {
 		}
 		failInput("invalid_json", "invalid JSON delimiter")
 	case json.Number:
-		if bytes.ContainsAny([]byte(v.String()), ".eE") {
-			f, err := strconv.ParseFloat(v.String(), 64)
-			if err != nil || math.IsInf(f, 0) {
-				failInput("invalid_json", "JSON number is out of range")
-			}
-			return f
-		}
-		i, err := v.Int64()
-		if err != nil {
-			failInput("invalid_json", "JSON integer is out of range")
-		}
-		return i
+		return decodeJSONNumber(v.String())
 	default:
 		return value
 	}
