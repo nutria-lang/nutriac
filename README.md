@@ -75,7 +75,9 @@ for macOS or Linux, then unpack it. The archive includes a standalone binary and
 the license. Download the source archive separately for the examples.
 No Go installation is needed.
 
-From the unpacked directory:
+Use the source archive for the same release tag as your binary so the examples
+match the installed language version. The commands below use v0.50.0; replace
+the tag if you downloaded a different release. From the unpacked directory:
 
 ```sh
 curl -fL https://github.com/nutria-lang/nutriac/archive/refs/tags/v0.50.0.tar.gz -o source.tar.gz
