@@ -215,7 +215,7 @@ func runCLIWithInput(args []string, stdin io.Reader, stdout, stderr io.Writer) i
 		}
 		failed := len(diagnostics) != 0
 		if *tests {
-			for _, err := range checkTestSetup(parser.Arg(0), len(diagnostics)) {
+			for _, err := range checkTestSetup(parser.Arg(0), len(diagnostics), prepareTestSuite) {
 				writeDiagnostic(stderr, err, *format, useColor(stderr, *color))
 				failed = true
 			}
