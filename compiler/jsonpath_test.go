@@ -335,3 +335,47 @@ func FuzzJSONPathEval(f *testing.F) {
 		}
 	})
 }
+
+func TestJSONPathSharedGraphOccurrences(t *testing.T) {
+	leaf := newOrdered(false)
+	leaf.put("id", int64(42))
+	doc := newOrdered(false)
+	doc.put("left", leaf)
+	doc.put("right", leaf)
+	m := machine{}
+	hits := jsonPathQuery(true, false)(&m, token.Pos{}, []any{doc, "$..id"}).(*list)
+	if len(hits.items) != 2 {
+		t.Fatalf("aliased nodes were deduplicated: %v", hits)
+	}
+	for i, path := range []string{"$['left']['id']", "$['right']['id']"} {
+		hit := hits.items[i].(*ordered)
+		if hit.items["path"] != path || hit.items["value"] != int64(42) {
+			t.Fatalf("wrong occurrence: %v", hit)
+		}
+	}
+	// Sixteen physical list allocations represent 131071 expanded nodes.
+	// The validation and descendant traversal must meter occurrences,
+	// including walks with no matches and nested filter queries.
+	var dag any = int64(0)
+	for i := 0; i < 16; i++ {
+		dag = &list{items: []any{dag, dag}}
+	}
+	for _, tc := range []struct {
+		input any
+		path  string
+	}{
+		{dag, "$..id"},
+		{&list{items: []any{dag}}, "$[?count(@..id)>0]"},
+	} {
+		m = machine{}
+		out := jsonPathQuery(false, false)(&m, token.Pos{}, []any{tc.input, tc.path}).(*list)
+		if len(out.items) != 0 || m.steps <= 300000 {
+			t.Fatalf("empty walk wasn't metered: %d steps, %v", m.steps, out.items)
+		}
+		m = machine{stepBudgetDelta: 150000 - DefaultRunSteps}
+		_, fail := captureJSON91(func() any { return jsonPathQuery(false, true)(&m, token.Pos{}, []any{tc.input, tc.path}) })
+		if _, ok := fail.(*token.Diagnostic); !ok {
+			t.Fatalf("shared empty walk bypassed budget: %#v", fail)
+		}
+	}
+}

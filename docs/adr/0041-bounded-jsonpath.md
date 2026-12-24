@@ -146,3 +146,13 @@ ordinary Nutria indexing. Reusing immutable validated documents would
 require a separately proven ownership/storage model. Graduate only after
 further application measurements and a binary-size decision. The ordinary
 7% release size cap is unchanged; the tag must remain off by default.
+
+The signed prototype's ordinary compressed binaries passed all four gates
+on Go 1.27.4. The opt-in profile adds approximately 25–34 KB compressed
+depending on target (Darwin ARM64: 3,429,768 → 3,456,666 bytes; 26,898 bytes).
+All four tagged targets exceed the regular 7% gate, which is why graduation
+is not proposed. Explicit JavaScript WASM and WASI tests and Go 1.21.13
+(with the external linker on modern macOS) passed. Parser/evaluator fuzzing
+ran 322,975 executions without an unexpected panic. Shared acyclic
+graph tests also exercise distinct normalized occurrences and budget denial
+on empty descendant walks, including traversal nested within a filter.
