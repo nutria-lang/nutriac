@@ -778,16 +778,19 @@ func (m *machine) call(fn *function, at token.Pos, args []any, argExprs ...*ast.
 	// A call owns its parameter bindings, even when the caller reuses
 	// its arguments slice. Values themselves are still shallowly shared.
 	f := frame{fn: fn}
-	copy(f.params[:], args)
-	if len(args) > len(f.params) {
-		f.extraParams = append([]any(nil), args[len(f.params):]...)
-	}
+	f.bindArgs(args)
 	value, outcome, ranVM := m.tryBytecode(fn, args)
 	if !ranVM {
-		if fn.compactLocals {
-			value, outcome = m.callCompact(&f)
-		} else {
-			value, outcome = m.block(&f, fn.decl.Body, nil)
+		for {
+			if fn.compactLocals {
+				value, outcome = m.callCompact(&f)
+			} else {
+				value, outcome = m.block(&f, fn.decl.Body, nil)
+			}
+			// blockWhen has unwound every scope before reentry.
+			if !tailEnabled || outcome != flowTail {
+				break
+			}
 		}
 	}
 	if fn.decl.Return != nil && outcome != flowReturn {
@@ -795,6 +798,15 @@ func (m *machine) call(fn *function, at token.Pos, args []any, argExprs ...*ast.
 	}
 	return value
 }
+
+// A self jump has the same arity, so reuse any existing overflow slots.
+func (f *frame) bindArgs(args []any) {
+	copy(f.params[:], args)
+	if len(args) > len(f.params) {
+		f.extraParams = append(f.extraParams[:0], args[len(f.params):]...)
+	}
+}
+
 func (f *frame) find(name string, borrowLine bool) (any, bool) {
 	if name == "_" {
 		return nil, false
@@ -883,6 +895,7 @@ const (
 	flowReturn
 	flowBreak
 	flowContinue
+	flowTail
 	flowSkipArm // internal to guarded ordinary match
 )
 
@@ -928,6 +941,9 @@ func (m *machine) runBlock(f *frame, stmts []ast.Stmt, guard *ast.Expr) (any, fl
 				return nil, flowReturn
 			}
 			value := m.eval(f, s.Value)
+			if tailEnabled && value == flowTail {
+				return nil, flowTail
+			}
 			if isClosure(value) {
 				panic(closureReturnDiagnostic(s.Value))
 			}
@@ -1268,72 +1284,7 @@ func (m *machine) evalExpr(f *frame, e *ast.Expr, borrowLine bool) any {
 		value, _ := m.member(f, e, m.eval(f, e.Args[0]), false)
 		return value
 	case "call":
-		callee := e.Args[0]
-		var target any
-		var receiver *recordValue
-		if m.knownCalls != nil {
-			target = m.knownCalls[e]
-		}
-		if target == nil {
-			if m.recordLiterals != nil && callee.Kind == "member" {
-				target, receiver = m.callMember(f, callee)
-			} else {
-				target = m.eval(f, callee)
-			}
-		} else {
-			// Preserve the skipped member and alias steps, including the
-			// diagnostic locations for exact budget and nesting boundaries.
-			m.step(callee.At)
-			if m.nesting >= 512 {
-				m.fail(callee.At, "expression evaluation limit exceeded")
-			}
-			alias := callee.Args[0]
-			m.step(alias.At)
-			if m.nesting >= 511 {
-				m.fail(alias.At, "expression evaluation limit exceeded")
-			}
-		}
-		offset := 0
-		if receiver != nil {
-			offset = 1
-		}
-		n := len(e.Args) - 1 + offset
-		var args []any
-		if n != 0 {
-			if n <= callScratchWidth && m.nesting <= callScratchDepth {
-				// Calls entered while evaluating arguments or running a
-				// callee use a deeper slot; they cannot overwrite ours.
-				if m.callScratch == nil {
-					m.callScratch = new([callScratchDepth][callScratchWidth]any)
-				}
-				args = m.callScratch[m.nesting-1][:n:n]
-				defer clear(args)
-			} else {
-				args = make([]any, n)
-			}
-		}
-		if receiver != nil {
-			args[0] = receiver
-		}
-		_, acceptsLine := target.(lineBuiltin)
-		for i, x := range e.Args[1:] {
-			args[i+offset] = m.evalArg(f, x, acceptsLine)
-		}
-		switch v := target.(type) {
-		case *function:
-			return m.call(v, e.At, args, e.Args[1:]...)
-		case builtin:
-			if parallelExperimentEnabled && m.parallelWorkerActive() {
-				m.guardParallelNative(v, e.At)
-			}
-			return v(m, e.At, args)
-		case lineBuiltin:
-			if parallelExperimentEnabled && m.parallelWorkerActive() {
-				m.guardParallelNative(v, e.At)
-			}
-			return v(m, e.At, args)
-		}
-		m.fail(e.At, "cannot call %s", typeName(target))
+		return m.evalCall(f, e)
 	case "tuple":
 		return m.constructTuple(f, e)
 	case "list":
@@ -1405,6 +1356,96 @@ func (m *machine) evalExpr(f *frame, e *ast.Expr, borrowLine bool) any {
 		}
 		return interval{start, end, step}
 	}
+	return nil
+}
+
+// Keep argument scratch and its deferred cleanup off the evaluation path
+// for arithmetic, comparisons and other non-call expressions.
+func (m *machine) evalCall(f *frame, e *ast.Expr) any {
+	callee := e.Args[0]
+	var target any
+	var receiver *recordValue
+	if m.knownCalls != nil {
+		target = m.knownCalls[e]
+	}
+	tail := false
+	if target == nil {
+		if m.recordLiterals != nil && callee.Kind == "member" {
+			target, receiver = m.callMember(f, callee)
+		} else {
+			target = m.eval(f, callee)
+		}
+	} else {
+		// Preserve the skipped identifier or member and alias steps, including the
+		// diagnostic locations for exact budget and nesting boundaries.
+		m.step(callee.At)
+		if m.nesting >= 512 {
+			m.fail(callee.At, "expression evaluation limit exceeded")
+		}
+		if tailEnabled && target == f.fn {
+			// Only the binder may cache a direct named self call.
+			tail = true
+		} else {
+			alias := callee.Args[0]
+			m.step(alias.At)
+			if m.nesting >= 511 {
+				m.fail(alias.At, "expression evaluation limit exceeded")
+			}
+		}
+	}
+	offset := 0
+	if receiver != nil {
+		offset = 1
+	}
+	n := len(e.Args) - 1 + offset
+	var args []any
+	if n != 0 {
+		if n <= callScratchWidth && m.nesting <= callScratchDepth {
+			// Calls entered while evaluating arguments or running a
+			// callee use a deeper slot; they cannot overwrite ours.
+			if m.callScratch == nil {
+				m.callScratch = new([callScratchDepth][callScratchWidth]any)
+			}
+			args = m.callScratch[m.nesting-1][:n:n]
+			defer clear(args)
+		} else {
+			args = make([]any, n)
+		}
+	}
+	if receiver != nil {
+		args[0] = receiver
+	}
+	_, acceptsLine := target.(lineBuiltin)
+	for i, x := range e.Args[1:] {
+		args[i+offset] = m.evalArg(f, x, acceptsLine)
+	}
+	switch v := target.(type) {
+	case *function:
+		// Only a binder-marked whole return can produce this private
+		// signal. The ordinary evaluator already staged arguments in order.
+		if tail {
+			if parallelExperimentEnabled && m.parallelWorkerActive() {
+				m.guardParallelFunction(v, e.At)
+			}
+			if len(v.contracts) != 0 {
+				m.checkContracts(v, e.At, args, e.Args[1:])
+			}
+			f.bindArgs(args)
+			return flowTail
+		}
+		return m.call(v, e.At, args, e.Args[1:]...)
+	case builtin:
+		if parallelExperimentEnabled && m.parallelWorkerActive() {
+			m.guardParallelNative(v, e.At)
+		}
+		return v(m, e.At, args)
+	case lineBuiltin:
+		if parallelExperimentEnabled && m.parallelWorkerActive() {
+			m.guardParallelNative(v, e.At)
+		}
+		return v(m, e.At, args)
+	}
+	m.fail(e.At, "cannot call %s", typeName(target))
 	return nil
 }
 

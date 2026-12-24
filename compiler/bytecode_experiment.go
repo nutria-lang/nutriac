@@ -76,6 +76,10 @@ const (
 	bcRangeNext
 )
 
+// Ordinary calls always have a destination register. A self jump
+// consumes its arguments and restarts without writing a return register.
+const bcTailDest = -1
+
 type bcLowerOp struct {
 	op      bcOp
 	at      token.Pos
@@ -243,6 +247,16 @@ func (c *bcLowerer) block(body []ast.Stmt) {
 			r := -1
 			if s.Value != nil {
 				r = c.expr(s.Value, 1)
+			}
+			// Preserve all existing expression meters and argument order.
+			if e := s.Value; tailEnabled && c.valid && len(c.loops) == 0 && e != nil && e.Kind == "call" &&
+				len(e.Args)-1 == len(c.fn.decl.Params) && e.Args[0].Kind == "identifier" {
+				last := &c.lowered[len(c.lowered)-1]
+				if last.op == bcCall && c.calls[last.data].target == c.fn {
+					last.d = bcTailDest
+					c.nextReg = keep
+					continue
+				}
 			}
 			c.emit(bcReturn, s.At, 0, r, 0, len(c.stmtSites))
 			c.stmtSites = append(c.stmtSites, bcStmtSite{value: s.Value, keyword: s.ReturnKeyword()})
@@ -506,7 +520,14 @@ func (m *machine) executeBytecodeRegisters(fn *function, p *bytecodePlan, args [
 		ins := p.ops[ip]
 		ip++
 		if ins.count != 0 {
-			m.meterBytecode(p, ins, base)
+			// Charge a complete span here if all its events are safe.
+			// Tight limits and cancellation still replay source events.
+			n := int(ins.count)
+			if m.embedded == nil && n <= DefaultRunSteps+m.stepBudgetDelta-m.steps && base+int(ins.maxDepth) <= maxEvalNesting {
+				m.steps += n
+			} else {
+				m.meterBytecode(p, ins, base)
+			}
 		}
 		at := p.positions[ins.site]
 		switch ins.op {
@@ -529,6 +550,12 @@ func (m *machine) executeBytecodeRegisters(fn *function, p *bytecodePlan, args [
 			}
 		case bcCall:
 			site := p.calls[ins.data]
+			if tailEnabled && ins.d == bcTailDest {
+				m.rebindBytecode(fn, site, regs[:p.registers])
+				clear(iter[:len(p.ranges)])
+				ip = 0
+				continue
+			}
 			before := m.steps
 			regs[ins.d] = m.callBytecodeSite(site, base, regs)
 			if measure {
@@ -662,4 +689,22 @@ func (m *machine) callDirectBytecode(fn *function, p *bytecodePlan, site bcCallS
 	}
 	result, _ := m.executeBytecodeRegisters(fn, p, args[:len(site.args)])
 	return result
+}
+
+// VM functions have at most four parameters. Snapshot before overwriting
+// registers so both swaps and repeated sources work without boxing.
+func (m *machine) rebindBytecode(fn *function, site bcCallSite, regs []bcValue) {
+	var next [4]bcValue
+	for i, r := range site.args {
+		next[i] = regs[r]
+	}
+	if len(fn.contracts) > 0 {
+		var boxed [4]any
+		for i := range site.args {
+			boxed[i] = next[i].value()
+		}
+		m.checkContracts(fn, site.expr.At, boxed[:len(site.args)], site.expr.Args[1:])
+	}
+	copy(regs, next[:len(site.args)])
+	clear(regs[len(site.args):])
 }
