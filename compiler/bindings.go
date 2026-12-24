@@ -50,7 +50,9 @@ func (m *machine) validateBindingsIn(fn *function, visible map[string]token.Pos)
 	var owners map[string]int
 	var checkBlock func([]ast.Stmt, []token.Token, *ast.Expr) bool
 	stop := func() bool { return query == nil && m.diagnosticLimitReached() }
-	checkValueFacts := m.check != nil && query == nil
+	// Editor queries use the same flow facts as --check. No separate type
+	// inference engine or evaluation is needed.
+	checkValueFacts := m.check != nil
 	trackEnumProof := query == nil && m.hasEnums
 	trackFacts := checkValueFacts || trackEnumProof
 	var enumParams map[string]*enumType
@@ -61,6 +63,9 @@ func (m *machine) validateBindingsIn(fn *function, visible map[string]token.Pos)
 			return
 		}
 		for _, c := range target.contracts {
+			if query != nil && ambiguousContractAlias(target.ambiguousImports, c.kind) {
+				continue
+			}
 			name := target.decl.Params[c.slot].Text
 			p := proofFromContract(c.record, c.enum, c.kind, c.timestamp)
 			if p != (nominalProof{}) && name != "_" {
@@ -140,6 +145,9 @@ func (m *machine) validateBindingsIn(fn *function, visible map[string]token.Pos)
 			}
 			if e.Kind == "record" {
 				kind := m.validateRecordLiteral(fn, e, query)
+				if kind != nil && m.embedded != nil && m.embedded.host != nil {
+					m.checkHostRecordLiteral(e, fn, kind)
+				}
 				if trackFacts && e == root {
 					rootRecord = kind
 				}
@@ -177,7 +185,11 @@ func (m *machine) validateBindingsIn(fn *function, visible map[string]token.Pos)
 			if query != nil && query.completion != nil && e.Text == completionMarker &&
 				e.At.Point() == query.at {
 				query.completion.capture(e, fn, visible, ambiguous)
-				return nominalProof{}
+				// Keep walking member receivers, including calls and nested fields,
+				// so their proven record type is available on the second pass.
+				if e.Kind != "member" {
+					return nominalProof{}
+				}
 			}
 			if m.hasEnums && e.Kind == "member" {
 				if value, handled := m.resolveEnumVariant(fn, e, visible, query, false); handled {
@@ -187,7 +199,8 @@ func (m *machine) validateBindingsIn(fn *function, visible map[string]token.Pos)
 					continue
 				}
 			}
-			if checkValueFacts && e.Kind == "member" {
+			if checkValueFacts && (e.Kind == "member" || contractFn.decl.Return != nil &&
+				(e.Kind == "binary" || e.Kind == "unary" || e.Kind == "index")) {
 				nominalNodes = append(nominalNodes, nominalNode{expr: e})
 			}
 			if m.check == nil && e.Kind == "call" {
@@ -213,6 +226,14 @@ func (m *machine) validateBindingsIn(fn *function, visible map[string]token.Pos)
 				}
 			}
 			if query == nil {
+				if m.embedded != nil && m.embedded.host != nil {
+					switch e.Kind {
+					case "call":
+						m.checkHostCall(e, fn, visible)
+					case "member":
+						m.hostFunctionAt(e, fn, visible)
+					}
+				}
 				m.checkFormatLiteral(e, fn, visible)
 				if m.check != nil {
 					m.checkPatternLiteral(e, fn, visible)
@@ -225,6 +246,12 @@ func (m *machine) validateBindingsIn(fn *function, visible map[string]token.Pos)
 						}
 					}
 					m.checkLiteralArithmetic(e)
+				}
+			}
+			if query != nil && e.Kind == "call" {
+				target := directCallTarget(e.Args[0], fn, visible)
+				if target != nil && target.decl.Return != nil || target == nil && e.Args[0].Kind == "member" {
+					nominalNodes = append(nominalNodes, nominalNode{expr: e, target: target})
 				}
 			}
 			if m.check != nil && e.Kind == "member" && len(e.Args) > 0 && e.Args[0].Kind == "identifier" {
@@ -285,6 +312,9 @@ func (m *machine) validateBindingsIn(fn *function, visible map[string]token.Pos)
 		if checkValueFacts {
 			return m.checkNominalExpr(root, nominalNodes, contractFn, func(name string) nominalProof {
 				fact := facts[name]
+				if query != nil && ambiguous[name] != 0 {
+					return nominalProof{}
+				}
 				if fact.loopDepth < loopDepth && loopWrites[name] {
 					return nominalProof{}
 				}
@@ -436,14 +466,17 @@ func (m *machine) validateBindingsIn(fn *function, visible map[string]token.Pos)
 			kind := s.Kind
 			switch s.Kind {
 			case "ret":
+				if checkValueFacts && contractFn.decl.Return != nil {
+					want := proofFromContract(contractFn.returnRecord, contractFn.returnEnum, contractFn.decl.Return.Type.Text, contractFn.returnTimestamp)
+					if want != (nominalProof{}) {
+						if s.Value == nil {
+							m.report(returnContractDiagnostic(contractFn, s.At, s.ReturnKeyword(), "no value returned"))
+						} else if kindOfValue.other != "Function" && want.mismatch(kindOfValue) {
+							m.report(returnContractDiagnostic(contractFn, s.At, s.ReturnKeyword(), "got "+kindOfValue.label()))
+						}
+					}
+				}
 				if checkValueFacts && s.Value != nil {
-					want := nominalProof{record: contractFn.returnRecord, enum: contractFn.returnEnum}
-					if contractFn.returnTimestamp {
-						want.other = timestampContractLabel
-					}
-					if kindOfValue.other != "Function" && want.mismatch(kindOfValue) {
-						m.report(returnContractDiagnostic(contractFn, s.At, "ret", "got "+kindOfValue.label()))
-					}
 					switch s.Value.Kind {
 					case "closure":
 						m.report(closureReturnDiagnostic(s.Value))
@@ -460,9 +493,13 @@ func (m *machine) validateBindingsIn(fn *function, visible map[string]token.Pos)
 			case "let":
 				name := s.Names[0]
 				bind(name, bindings)
-				// Assignment to a new name is not type inference through aliases.
-				if trackFacts && s.Value.Kind != "identifier" &&
-					(kindOfValue.record != nil || kindOfValue.enum != nil || checkValueFacts &&
+				// A direct local can retain its proven outer kind. Retain the
+				// existing conservative nominal alias rules; built-in aliases
+				// have independent bindings and cannot change outer kind via
+				// collection mutation. Reassignment still kills the fact.
+				builtinFact := checkValueFacts && contractFn.decl.Return != nil && (knownReturnContract(kindOfValue.other) || kindOfValue.other == "null")
+				if trackFacts && (s.Value.Kind != "identifier" || builtinFact) &&
+					(kindOfValue.record != nil || kindOfValue.enum != nil || builtinFact || checkValueFacts &&
 						(s.Value.Kind == "closure" || kindOfValue.other == timestampContractLabel || kindOfValue.other == "Result")) &&
 					name.Text != "_" && visible[name.Text] == name.At && fn.imports[name.Text] == nil {
 					if facts == nil {
@@ -528,7 +565,12 @@ func (m *machine) validateBindingsIn(fn *function, visible map[string]token.Pos)
 		liveLocals = floor
 		return fallsThrough
 	}
-	checkBlock(fn.decl.Body, nil, nil)
+	fallsThrough := checkBlock(fn.decl.Body, nil, nil)
+	if fallsThrough && checkValueFacts && fn.decl.Return != nil &&
+		proofFromContract(fn.returnRecord, fn.returnEnum, fn.decl.Return.Type.Text, fn.returnTimestamp) != (nominalProof{}) &&
+		!m.diagnosticLimitReached() && definiteReturnFallthrough(fn.decl.Body) {
+		m.report(returnContractDiagnostic(fn, fn.decl.Return.Close, "}", "no value returned"))
+	}
 	fn.compactLocals = compactEligible && peakLocals > 0
 	fn.noLocals = compactEligible && peakLocals == 0
 }

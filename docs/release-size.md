@@ -1,12 +1,12 @@
 # Release binary size budget
 
-CI rejects an executable whose compressed size is more than **5% above the reviewed baseline** for its target. It checks macOS and Linux, each on AMD64 and ARM64, independently. The baseline is fixed rather than rolling with the preceding commit, so a series of small increases cannot bypass the budget.
+CI rejects an executable whose compressed size is more than **7% above the reviewed baseline** for its target. It checks macOS and Linux, each on AMD64 and ARM64, independently. The baseline is fixed rather than rolling with the preceding commit, so a series of small increases cannot bypass the budget.
 
 The metric is the executable alone, compressed with Go's `compress/gzip` at level 9, without a timestamp or filename. It does not count examples, documentation, tar headers, or differences between system gzip versions. CI and release preparation use the same patch-pinned Go toolchain and stripped linker flags, so the comparison measures a reproducible release payload rather than fluctuating GitHub Runner features or host tools.
 
-## Why 5%?
+## Why 7%?
 
-Rebuilding v0.24.0 through v0.27.0 with the same Go 1.27.4 toolchain and stripped build settings changed the compressed size by less than 0.7% on every target. A 5% budget leaves approximately 148–167 KiB per target for legitimate changes, without needing a baseline edit on every release. The original unstripped v0.27.0 Intel Mac executable measured 94.85% above the stripped baseline and failed the gate.
+Rebuilding v0.24.0 through v0.27.0 with the same Go 1.27.4 toolchain and stripped build settings changed the compressed size by less than 0.7% on every target. The initial 5% budget was later raised to 6% following the binary-size audit through v0.45.0 and static return contracts. The tolerance was then raised to 7% to accommodate regular typed parallel collection transforms, based on a measured candidate build. With the reviewed baselines this allows approximately 212–238 KiB per target. The baseline remains fixed; neither increase is a rebaseline. The original unstripped v0.27.0 Intel Mac executable measured 94.85% above the stripped baseline and failed the gate.
 
 ## Build and check the files you will package
 
@@ -20,7 +20,7 @@ done
 scripts/check-release-size.sh "$out"
 ```
 
-Put those same executables in their platform archives; do not rebuild them with a separate command. Verify and smoke-test the downloadable archives as usual. Both scripts fail if the installed Go version differs from the release pin. The builder sets `CGO_ENABLED=0`, uses `-trimpath -ldflags='-s -w'`, and keeps the build's Git revision metadata.
+Put those same executables in their platform archives; do not rebuild them with a separate command. Verify and smoke-test the downloadable archives as usual. Both scripts fail if the installed Go version differs from the release pin. The builder sets `CGO_ENABLED=0`, uses `-trimpath -ldflags='-s -w'`, and keeps the build's Git revision metadata. A clean checkout at an exact `vMAJOR.MINOR.PATCH` tag also embeds that version via the linker; verify `nutria --version` against the release tag before publishing.
 
 If the gate fails, check the build flags and toolchain first. Change `scripts/release-size-baseline.json` only in a reviewed change for explainable, accepted growth (or a deliberate toolchain update). To print new measurements, with the same pinned Go version in use:
 
@@ -37,7 +37,7 @@ WASM runs need no host zone database. Under Go 1.27.4, the stripped
 executables grew by the amounts below relative to v0.41.0. The fixed
 baselines advance by only that measured change, not to the current
 binary sizes. This preserves pressure from prior growth and leaves
-the 5% threshold and the measurement procedure unchanged.
+the then-current 5% threshold and the measurement procedure unchanged. The later 6% and 7% tolerances apply to these same reviewed baselines.
 
 | Target | v0.41.0 gzip bytes | Datetime gzip bytes | Accepted delta | Updated baseline |
 | --- | ---: | ---: | ---: | ---: |

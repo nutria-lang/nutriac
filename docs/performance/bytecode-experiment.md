@@ -185,7 +185,8 @@ the experiment; they do not justify enabling the VM by default.
 
 ## Trying the experimental branch
 
-The branch includes main through v0.43.0. The dictionary-literal patch
+The original branch included main through v0.43.0; the local revisit below
+synchronizes v0.50.0. The dictionary-literal patch
 was already in both sides of the experimental branch size comparison.
 Earlier measurements in this note use the base and fixtures stated above.
 
@@ -203,3 +204,106 @@ metering. Unsupported functions are interpreted from entry. The switches
 are limited to native script execution. Test runner, embedding, REPL and
 Playground execution are not switched to bytecode. This branch is not a
 release candidate.
+
+
+## Revisit against v0.50.0 (Dec 23, 2026)
+
+Main was 86 commits ahead of experimental head `8738cec`; synchronized
+`fb3527b` locally. Preserve canonical and legacy return spelling in contract
+diagnostics. A new regression test deliberately marks an impure callback pure
+and demonstrates that the old VM could write during guarded serial replay
+(the original machine has VM state, unlike forked workers). VM execution now
+falls back from entry for guarded worker callbacks, including replay, so the
+reference native/function guards stay authoritative. This is defense in depth
+against an invalid proof; no actual unmodified static-analysis bypass was
+demonstrated. The default CLI, checker, embedding, REPL and collection
+implementation are unchanged in intent; the VM is still opt-in and native-only.
+
+### Warm execution (same existing benchmark, new baseline)
+
+Apple M1, Go 1.27.4, GOMAXPROCS=1, seven samples at 180 ms; parse/first
+execution outside the timer. Both modes use the same output buffer and
+verify output and billed steps against tree.
+
+| Workload | Current tree | Compact | Fused | Tree → fused allocs/op | Billed steps |
+|---|---:|---:|---:|---:|---:|
+| LoopCalls | 360.34 µs | 255.21 µs | 133.21 µs | 2,607 → 3 | 11,015 |
+| Fractal128 | 2.747 ms | 2.068 ms | 1.072 ms | 256 → 127 | 102,464 |
+
+Lowering only: LoopCalls 6.23 µs / 12,448 B/op; Fractal128 11.21 µs /
+29,960 B/op. Fused warm speedups 2.70× and 2.56×.
+
+### Native CLI (startup included)
+
+25 randomized blocks, three discarded warm-ups, same sources and stdout
+per arm. GOMAXPROCS=1. Main binary is the exact current checkout rebuilt
+with matching stripped flags, not the old historical release binary.
+Tagged-tree and branch-default controls also ran; both stayed close to main.
+The 50× call fixture repeats the pinned LoopCalls function; the 20k numeric
+fixtures reuse the typed-loop experiment's integer, branch and float bodies.
+
+| Workload | Main (ms) | Tagged tree (ms) | Compact (ms) | Fused (ms) |
+|---|---:|---:|---:|---:|
+| Hello | 8.052 | 8.016 | 8.022 | 8.027 |
+| LoopCalls50x | 27.356 | 26.933 | 22.767 | 16.573 |
+| Fractal128 | 17.779 | 17.964 | 17.032 | 16.153 |
+| Integer20k | 11.539 | 11.709 | 10.635 | 9.492 |
+| Branch20k | 14.332 | 14.388 | 12.961 | 10.832 |
+| Float20k | 14.448 | 14.294 | 14.490 | 14.516 |
+| Sales report (pinned) | 8.509 | 8.563 | 8.593 | 8.550 |
+| Enum state machine (pinned) | 8.408 | 8.409 | 8.415 | 8.439 |
+
+### VM versus genuinely enabled typed-loop executor
+
+Separate local overlay harness, both experimental tags, five 120 ms
+warm samples, GOMAXPROCS=1, private `typedLoopMode` explicitly true for
+the Typed arm only. This intentionally disables parallel transforms
+under the existing typed-loop tag. A typed-loop-tagged CLI alone does
+**not** activate typed loop specialization. Match exact output and billed
+steps across all four modes; instrumented first-hit counts confirm activation.
+
+| Workload | Tree (ms) | Compact (ms) | Fused (ms) | Typed (ms) | Typed hits / VM calls on first fused run |
+|---|---:|---:|---:|---:|---:|
+| Integer20k | 3.645 | 2.509 | 2.100 | 0.273 | 1 / 2 |
+| Branch20k | 6.309 | 4.555 | 2.433 | 0.497 | 1 / 2 |
+| Float20k | 6.246 | 6.450 | 6.334 | 0.376 | 1 / 0 |
+| LoopCalls50x | 25.891 | 12.642 | 6.644 | 25.817 | 0 / 50,051 |
+| Fractal128 | 2.776 | 2.048 | 1.070 | 2.786 | 0 / 1 |
+
+Do not compare the two warm tables directly: wrapper, iteration counts
+and build tags differ. Fixed typed loops are significantly faster for
+homogeneous arithmetic, while the VM uniquely improves function-call
+and output-heavy control workloads. Float literal lowering is unsupported
+and the float example falls back entirely. Neither engine currently
+accelerates every workload; avoid duplicating semantic machinery.
+
+### Size and validation
+
+Matched stripped Darwin ARM64 builds, `-trimpath -buildvcs=false`,
+`-ldflags='-s -w -buildid='`, CGO_ENABLED=0, Go gzip level 9:
+
+| Binary | Raw bytes | Gzip bytes |
+|---|---:|---:|
+| v0.50.0 main checkout | 7,988,082 | 3,427,936 |
+| Revisit untagged | 7,988,146 | 3,429,237 |
+| Revisit VM-tagged | 8,055,698 | 3,451,883 |
+
+The tagged binary adds about 24 KB compressed versus main and exceeds
+the current Darwin arm64 release threshold (3,429,842 bytes) in this
+matched local measurement; this is not the full signed-release size gate.
+The untagged VM code is excluded, but shared refactors still change
+compression/layout. Do not enable by default or change the 7% cap.
+
+Full default and tagged Go 1.27.4 tests, combined typed/VM compiler
+suite, Go 1.21.13 tagged suite, vet and targeted race checks passed.
+Thirty deterministic current CLI examples matched across main, untagged
+revisit, tagged tree, compact and fused; 110 budget settings matched
+stdout, JSON diagnostics and exit status for each VM encoding. Canonical
+return spans and guarded serial replay regressions passed. The benchmark
+harness and raw local evidence are kept outside production changes.
+
+Recommendation: retain the fused/native experiment. Focus next on
+single-engine allocation/dispatch profiles and coverage of useful
+float and collection paths, preserving reference fallbacks. Avoid a
+second general-purpose runtime or enabling both optimizers without a
+clear plan-selection policy.

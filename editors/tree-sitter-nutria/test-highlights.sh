@@ -51,16 +51,59 @@ printf '%s\n' 'PASS: triple-quoted prompts and inline call arguments each have o
 
 cat > "$fixture/records.nutria" <<'NUTRIA'
 pkg main
-rec Point { x: Int }
-Point::X(self) { ret self.x }
+record Point { x: Int }
+rec Old { x: Int }
+fun Point::X(self) { return self.x }
+Old::X(self) { ret self.x }
 fun rec() { ret 1 }
+fun record() { ret 2 }
 fun Main() {
     let rec = Point { x: rec() }
+    let record = Old { x: record() }
     Println(rec.X())
 }
 NUTRIA
 tree-sitter parse --quiet "$fixture/records.nutria"
 tree-sitter query ../zed/languages/nutria/highlights.scm "$fixture/records.nutria" > "$fixture/record-captures"
 test "$(grep -c 'keyword.*text: `rec`' "$fixture/record-captures")" = 1
+test "$(grep -c 'keyword.*text: `record`' "$fixture/record-captures")" = 1
+test "$(grep -c 'keyword.*text: `return`' "$fixture/record-captures")" = 1
+test "$(grep -c 'keyword.*text: `ret`' "$fixture/record-captures")" = 3
 grep 'operator' "$fixture/record-captures" | grep -F 'text: `::`' >/dev/null
-printf '%s\n' 'PASS: only the record declaration highlights as rec; :: is one token'
+test "$(grep ' - function.method,' "$fixture/record-captures" | grep -Fc 'text: `X`')" = 2
+printf '%s\n' 'PASS: only declaration heads highlight as record or rec; :: is one token'
+
+# Shared fixture covers the syntax introduced after the first Zed extension.
+cp ../fixtures/current-syntax.nutria "$fixture/current.nutria"
+tree-sitter parse --quiet "$fixture/current.nutria"
+tree-sitter query ../zed/languages/nutria/highlights.scm "$fixture/current.nutria" > "$fixture/current-captures"
+for entry in 'enum 2' 'rec 1' 'record 1' 'test 1' 'case 2' 'if 1'; do
+    set -- $entry
+    test "$(grep -c "keyword.*text: \`$1\`" "$fixture/current-captures")" = "$2"
+done
+for op in '...' ':=' '..' '+=' '::'; do
+    grep 'operator' "$fixture/current-captures" | grep -F "text: \`$op\`" >/dev/null
+done
+printf '%s\n' 'PASS: current contextual declarations, tuple cases, guards and operators'
+
+cp ../fixtures/highlight-names.nutria "$fixture/names.nutria"
+tree-sitter parse --quiet "$fixture/names.nutria"
+tree-sitter query ../zed/languages/nutria/highlights.scm "$fixture/names.nutria" > "$fixture/name-captures"
+# Paths are colored as one unit, including slashes; normal division is an operator.
+for path in 'io/text' 'collections/list' 'strconv' 'core/test' '"enc/json"'; do
+    grep ' - string,' "$fixture/name-captures" | grep -F "text: \`$path\`" >/dev/null
+done
+for name in txt j; do
+    grep ' - namespace,' "$fixture/name-captures" | grep -F "text: \`$name\`" >/dev/null
+done
+test "$(grep ' - function,' "$fixture/name-captures" | grep -Fc 'text: `double`')" = 2
+grep ' - function.method,' "$fixture/name-captures" | grep -F 'text: `Add`' >/dev/null
+grep ' - function,' "$fixture/name-captures" | grep -F 'text: `Add`' >/dev/null
+test "$(grep ' - operator,' "$fixture/name-captures" | grep -Fc 'text: `/`')" = 1
+test "$(grep ' - function,' "$fixture/name-captures" | grep -Fc 'text: `quotient`')" = 0
+printf '%s\n' 'PASS: declaration and call names, grouped and aliased imports, division and comments'
+
+# The editor grammar is intentionally not the validating parser, but all
+# checked-in runnable examples must parse without recovery nodes.
+find ../../examples -name '*.nutria' -print0 | xargs -0 tree-sitter parse --quiet
+printf '%s\n' 'PASS: all example files parse without recovery'

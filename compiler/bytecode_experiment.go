@@ -24,6 +24,12 @@ func (m *machine) enableBytecode(fuse bool) {
 	m.bytecode.compactOnly = !fuse
 }
 func (m *machine) tryBytecode(fn *function, args []any) (any, flow, bool) {
+	// Guarded serial replay can enter the original machine. Until VM
+	// instructions implement every worker guard, use the reference evaluator
+	// for all worker callbacks, including replay and nested calls.
+	if parallelExperimentEnabled && m.parallelWorkerActive() {
+		return nil, flowNext, false
+	}
 	if code := m.bytecodePlan(fn); code != nil {
 		value, outcome := m.executeBytecode(fn, code, args)
 		return value, outcome, true
@@ -82,18 +88,22 @@ type bcRange struct {
 	first, last, stride int // a bound register or -1 for the implicit stride.
 	open                bool
 }
+type bcStmtSite struct {
+	value   *ast.Expr
+	keyword string
+}
 type bytecodePlan struct {
-	ops        []bcInstr
-	constants  []bcValue
-	unary      []*ast.Expr
-	operators  []bcOperator
-	calls      []bcCallSite
-	ranges     []bcRange
-	stmtValues []*ast.Expr
-	accesses   []*ast.Expr
-	registers  int
-	positions  []token.Pos
-	stepSites  []bcStepSite
+	ops       []bcInstr
+	constants []bcValue
+	unary     []*ast.Expr
+	operators []bcOperator
+	calls     []bcCallSite
+	ranges    []bcRange
+	stmtSites []bcStmtSite
+	accesses  []*ast.Expr
+	registers int
+	positions []token.Pos
+	stepSites []bcStepSite
 }
 type bcLowerer struct {
 	bytecodePlan
@@ -223,11 +233,11 @@ func (c *bcLowerer) block(body []ast.Stmt) {
 			if s.Value != nil {
 				r = c.expr(s.Value, 1)
 			}
-			c.emit(bcReturn, s.At, 0, r, 0, len(c.stmtValues))
-			c.stmtValues = append(c.stmtValues, s.Value)
+			c.emit(bcReturn, s.At, 0, r, 0, len(c.stmtSites))
+			c.stmtSites = append(c.stmtSites, bcStmtSite{value: s.Value, keyword: s.ReturnKeyword()})
 		case "expr":
-			c.emit(bcDiscard, s.At, 0, c.expr(s.Value, 1), 0, len(c.stmtValues))
-			c.stmtValues = append(c.stmtValues, s.Value)
+			c.emit(bcDiscard, s.At, 0, c.expr(s.Value, 1), 0, len(c.stmtSites))
+			c.stmtSites = append(c.stmtSites, bcStmtSite{value: s.Value})
 		case "if":
 			cond := c.expr(s.Value, 1)
 			skip := c.emit(bcFalse, s.Value.At, 0, cond, 0, 0)
@@ -512,21 +522,21 @@ func (m *machine) executeBytecodeRegisters(fn *function, p *bytecodePlan, args [
 		case bcReturn:
 			if ins.a < 0 {
 				if fn.decl.Return != nil {
-					failReturnContract(fn, at, "ret", "no value returned")
+					failReturnContract(fn, at, p.stmtSites[ins.data].keyword, "no value returned")
 				}
 				return bcValue{}, flowReturn
 			}
 			v := regs[ins.a]
 			if isClosure(v.boxed) {
-				panic(closureReturnDiagnostic(p.stmtValues[ins.data]))
+				panic(closureReturnDiagnostic(p.stmtSites[ins.data].value))
 			}
 			if fn.decl.Return != nil {
-				checkReturnContract(fn, at, v.value())
+				checkReturnContract(fn, at, p.stmtSites[ins.data].keyword, v.value())
 			}
 			return v, flowReturn
 		case bcDiscard:
 			if _, result := regs[ins.a].boxed.(inputResult); result {
-				panic(discardedResult(ast.Stmt{At: at, Value: p.stmtValues[ins.data]}))
+				panic(discardedResult(ast.Stmt{At: at, Value: p.stmtSites[ins.data].value}))
 			}
 		case bcIndex:
 			regs[ins.d] = packBC(m.index(at, p.accesses[ins.data].Args[1], regs[ins.a].value(), regs[ins.b].value()))

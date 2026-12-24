@@ -1,11 +1,11 @@
 pkg geometry
 
-rec Point { x: Int, y: Int }
+record Point { x: Int, y: Int }
 
-Point::Sum(self) {
-    ret self.x + self.y
+fun Point::Sum(self) {
+    return self.x + self.y
 }
 
-Point::WithX(self, x) {
-    ret Point { x: x, y: self.y }
+fun Point::WithX(self, x) {
+    return Point { x: x, y: self.y }
 }

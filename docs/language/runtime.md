@@ -3,6 +3,14 @@
 Nutria is dynamically typed. These checks catch specific failures; they
 are not a substitute for a static type system or a sandbox for hostile code.
 
+The native CLI also supports [source-only effect inspection](effects.md).
+This summarizes possible effects; it does not grant access or replace
+runtime capability checks. [Collection transforms](experimental-parallel.md)
+are available in standard builds. Sequential Map/Filter work in all
+runtimes; explicit ParallelMap/ParallelFilter are available to native
+scripts, with guarded sequential fallback in the browser and WASI.
+Go embedding and REPL reject explicit parallel requests.
+
 ## Host access by runtime
 
 | Capability | Native CLI | Embedded in Go | Browser Playground |
@@ -11,9 +19,11 @@ are not a substitute for a static type system or a sandbox for hostile code.
 | Create files | No file-create grant | `text.TryCreate` with host-supplied `CreateFS` | No script file creation |
 | HTTPS JSON | `--allow-net=HOST` or `--allow-net=all` | Exact host names in `HTTPSHosts` | No live network access |
 | Host environment | Exact-name `--allow-env=NAME` grants | Not exposed by the embedding API | Not available |
+| Go host callbacks | Not available | [Exact per-run host grants](host-adapters.md) | Not available |
+| Wall-clock time | `--allow-clock` or `clock.read` policy grant | Host supplies a `Clock` callback | Not available |
 
 For native CLI runs, a [capabilities file](#cli-capabilities-file) can supply
-exact read, HTTPS, and environment grants instead of command-line grant flags.
+exact file reads, HTTPS, environment reads, and wall-clock grants instead of command-line grant flags.
 Native source and local imports are loaded separately from runtime data.
 The interpreter has no subprocess execution API.
 
@@ -25,12 +35,16 @@ Pass a runner-owned JSON file before the script filename:
 nutria --capabilities=ci/report.json tools/report.nutria
 ```
 
+`--caps=FILE` is shorthand for `--capabilities=FILE`. Specify only one of
+them, and only once.
+
 ```json
 {
   "version": 1,
   "fs": { "read": ["inputs/findings.json"] },
   "net": { "https": [{ "host": "api.github.com", "methods": ["GET"] }] },
-  "env": { "read": ["CI"] }
+  "env": { "read": ["CI"] },
+  "clock": { "read": false }
 }
 ```
 
@@ -44,19 +58,20 @@ Each HTTPS rule requires one exact host and an explicit `["GET"]`;
 all paths on that host are in scope, subject to the existing HTTPS
 destination and response limits. There is no `all`, wildcard, URL path
 rule, or other HTTP method in policy version 1. Environment names are
-listed without their values. Omitted sections or empty lists grant nothing.
+listed without their values. `clock.read` must be a Boolean; omitted or
+false leaves the clock unavailable. Omitted sections or empty lists grant nothing.
 File creation, mutation, and subprocess execution are not available.
 
 The file must contain one UTF-8 JSON object, at most 64 KiB, with integer
 `"version": 1`. Unknown fields, duplicate keys, and malformed or unsupported
 grants reject the entire invocation before the script runs. Do not combine
-`--capabilities` with `--allow-read`, `--allow-net` or `--allow-env`.
+`--capabilities` with `--allow-read`, `--allow-net`, `--allow-env`, or `--allow-clock`.
 `--check --capabilities=FILE` validates the configuration and checks the
 script without using any grants. A policy error exits with status 2
 (`N2010`). The flag is not available in the REPL, `test`, or `fmt`.
 
-A missing grant names the file, environment variable, or HTTPS host and
-points the runner to the matching policy field. Without a policy file,
+A missing grant points the runner to the matching policy field, naming
+the file, variable, or HTTPS host when applicable. Without a policy file,
 the hint points to the matching CLI flag. Nutria does not prompt or
 change permissions on its own.
 
@@ -66,8 +81,9 @@ a policy they trust, not one controlled by the script or an untrusted PR.
 ## Date and time
 
 Use `import datetime` for explicit timestamp parsing, formatting, and
-comparison. It supports named zones with a release-pinned database, but does
-not read a clock or perform calendar arithmetic. See the
+comparison. It supports named zones with a release-pinned database.
+`datetime.Now()` requires a clock grant, and calendar arithmetic is not
+supported. See the
 [datetime reference](datetime.md) for the supported RFC 9557 subset.
 
 ## Terminal REPL
@@ -192,7 +208,7 @@ Each directory contains one package; an executable package is named main
 and has exactly one `Main` function with no parameters. `Main` has no
 return contract and cannot return a value, including `null`. Both
 `--check` and execution reject violations before running the body. Bare
-`ret` or reaching the closing brace exits normally; use `cli.Fail` from
+`return` or reaching the closing brace exits normally; use `cli.Fail` from
 `os/cli` to report failure. To produce output, use `Print` or `Println`;
 to compute a value, return it from a helper and use it in `Main`.
 Duplicate functions and parameters are errors. Alongside imports and functions, a package can
@@ -278,7 +294,7 @@ escapes. Expression precedence, highest first: calls/selection/subscripts,
 unary ! + -, then multiplication/division/remainder, addition/subtraction,
 range, comparison, equality, &&, ||. The last two short-circuit and require
 booleans for operands they evaluate. Conditions always require booleans.
-Use if/elseif/else and ret with an optional value. In addition to
+Use if/elseif/else and return with an optional value. In addition to
 `for item := items`, write `for condition` to test a boolean before each
 iteration. `continue` skips the rest of the body and advances the iterator
 or rechecks the condition. `break` ends the loop. Both only affect the
@@ -298,11 +314,11 @@ Named functions and record methods can use the same contracts plus
 `Result` after the parameter list, with no colon.
 
 ```nutria
-rec Point { x: Int, y: Int }
-rec Segment { start: Point, end: Point }
+record Point { x: Int, y: Int }
+record Segment { start: Point, end: Point }
 
 fun MoveRight(p: Point, distance: Int) Point {
-    ret Point { ...p, x: p.x + distance }
+    return Point { ...p, x: p.x + distance }
 }
 ```
 
@@ -316,12 +332,14 @@ Contracts apply at the boundary: a parameter at function entry, a field
 during record construction or update, and a return when the function returns.
 A parameter can still be reassigned inside the function. `--check` rejects
 provable record and enum mismatches at those boundaries, and catches unknown
-members on a receiver whose record type is known. Unknown values are checked
-at runtime, including for indirect calls. For a return contract, a bare
-`ret` or reaching the closing brace without returning a value is an error.
+members on a receiver whose record type is known. It also rejects provable
+built-in return mismatches, bare returns, and simple definite fallthrough.
+Unknown values are checked at runtime, including for indirect calls. For a
+return contract, a bare `return` or reaching the closing brace without returning
+a value is always an error; dynamic paths are not required to prove termination.
 
-Required record-field cycles are rejected. For example, `rec Node { next: Node }`
-has no finite value. In contrast, `rec Node { children: List }` can represent
+Required record-field cycles are rejected. For example, `record Node { next: Node }`
+has no finite value. In contrast, `record Node { children: List }` can represent
 a leaf with an empty list. See [Record contracts](../../examples/record_contracts).
 
 ### Numbers and operators
@@ -411,10 +429,14 @@ with `TryParseFloat`.
 The [`datetime` package](datetime.md) parses an RFC 9557 subset with an
 explicit offset and an optional named zone, using release-pinned IANA
 rules. It works in the CLI, the Playground, and Go embedding without
-additional grants. It does not expose a clock. Use `datetime.Compare`
+additional grants for these operations. Use `datetime.Compare`
 to compare instants, `datetime.Format` to retain the input offset and
 zone, and `datetime.FormatUTC` for explicit UTC output. Use the qualified
 `datetime.Timestamp` contract for parameters, returns, and record fields.
+Use `datetime.Between(start, end)` for an exact signed elapsed duration
+and `datetime.DurationParts(duration)` for its whole seconds and signed
+nanosecond remainder. Neither operation accesses the clock. The separate
+`datetime.Now()` operation requires an explicit clock grant.
 
 ## Random numbers
 
@@ -620,7 +642,7 @@ Println(lineCount)
 `text.Lines` creates a description, not an open file. Each `for` takes
 one binding and opens the file from the beginning, using the same path
 and regular-file rules as `text.Load`. The loop closes the file at EOF
-or on `break`, `ret`, or error. Blank lines and a final unterminated
+or on `break`, `return`, or error. Blank lines and a final unterminated
 line are yielded; LF and CRLF endings are removed. Other bytes, including
 a lone CR, are preserved if the line is valid UTF-8.
 
@@ -673,7 +695,7 @@ read-only scalar captures.
 ## Unreachable statements
 
 Nutria rejects the first unreachable statement in a block with `N2004` before
-running the program. This applies after `ret`, `break` or `continue`, and after
+running the program. This applies after `return`, `break` or `continue`, and after
 an exhaustive `if` or `match` whose branches all leave the current block. A
 return inside only one branch does not make the code after the branch
 unreachable. The checker does not predict loop iterations or calls, and a
@@ -928,7 +950,7 @@ fun Main() {
 In a native CLI script, `text.StdinLines()` is a forward-only text line
 stream. It reads on iteration, not when the handle is created. Sequential
 loops and `text.ReadLine()` calls share one buffered reader:
-`break` or `ret` leaves the remaining lines for the next loop, and after EOF
+`break` or `return` leaves the remaining lines for the next loop, and after EOF
 a new loop runs zero times. For example, read a header with `ReadLine()`
 and then iterate over the remaining records. Starting a nested stdin
 reader, including calling `ReadLine()` from an active stdin loop, fails

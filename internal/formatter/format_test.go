@@ -35,7 +35,7 @@ func TestFormatCanonicalStyle(t *testing.T) {
 		"    ]\n" +
 		"    let x = xs[0] / 2 + -3\n" +
 		"    for i := 1..3 {\n" +
-		"        if (i < +4) { Println(zed.Value(x, xs[0])) } else { ret }\n" +
+		"        if (i < +4) { Println(zed.Value(x, xs[0])) } else { return }\n" +
 		"    }\n" +
 		"    Println([\n" +
 		"            \"do not   wrap this deliberately very long string literal or change its original spelling\", // trailing\n" +
@@ -81,6 +81,7 @@ func FuzzFormat(f *testing.F) {
 	f.Add("pkg main\nfun Main(){ret 2/ + 1}")
 	f.Add("pkg main\r\nimport (io / text,\nenc/json)\r\nfun Main() {\n/* keep\n  ... */ Println(text.Lower(\"a\"))\n}")
 	f.Add("pkg main\nfun Main() { let a = {1:2}; Println(a [1], 1 .. 2) }")
+	f.Add("pkg main\nrec Point { x:Int }\nPoint::Get(self) Int { ret self.x }\nfun Main() { let rec=1; let record=rec; Println(record) }")
 	f.Fuzz(func(t *testing.T, src string) {
 		if len(src) > 32768 {
 			t.Skip()
@@ -93,11 +94,16 @@ func FuzzFormat(f *testing.F) {
 			return
 		}
 		before, _ := lexer.Scan("before", src)
+		layout, layoutErr := parser.Layout(before)
+		if layoutErr != nil {
+			t.Fatal(layoutErr)
+		}
+		before = canonicalDeclarationTokens(before, layout)
 		after, err := lexer.Scan("after", got)
 		if err != nil || !sameTokens(withoutNewlines(before), withoutNewlines(after)) {
 			t.Fatal("formatted output changed non-layout tokens")
 		}
-		if !sameTokens(before, after) {
+		if !sameTokens(before, after) || len(layout.LegacyRecordIntroducers) != 0 || len(layout.LegacyMethodReceivers) != 0 || layout.LegacyReturns {
 			assertSameProgram(t, src, got)
 		}
 		again, err := Format("fuzz.nutria", got)
@@ -136,7 +142,7 @@ func TestHalfOpenRangeFormatting(t *testing.T) {
 
 func TestFormatReturnContracts(t *testing.T) {
 	input := "pkg main\nrec Point {x:Int}\nPoint::Sum(self)Int{ret self.x}\nfun Count(x:List)Int{ret Len(x)}\nfun Main(){}\n"
-	want := "pkg main\nrec Point { x: Int }\nPoint::Sum(self) Int { ret self.x }\nfun Count(x: List) Int { ret Len(x) }\nfun Main() {}\n"
+	want := "pkg main\nrecord Point { x: Int }\nfun Point::Sum(self) Int { return self.x }\nfun Count(x: List) Int { return Len(x) }\nfun Main() {}\n"
 	got, err := Format("main.nutria", input)
 	if err != nil || got != want {
 		t.Fatalf("Format = %q, %v; want %q", got, err, want)
@@ -145,7 +151,7 @@ func TestFormatReturnContracts(t *testing.T) {
 
 func TestFormatTupleCase(t *testing.T) {
 	check(t, "pkg main\nfun Main(){\nmatch (1, -2){\ncase(1,-2) if true{ret}\nelse{}\n}\n}\n",
-		"pkg main\nfun Main() {\n    match (1, -2) {\n        case (1, -2) if true { ret }\n        else {}\n    }\n}\n")
+		"pkg main\nfun Main() {\n    match (1, -2) {\n        case (1, -2) if true { return }\n        else {}\n    }\n}\n")
 }
 
 func TestFormatRecordUpdate(t *testing.T) {
@@ -178,6 +184,9 @@ func assertSameProgram(t *testing.T, before, after string) {
 		strip = func(node any) {
 			switch node := node.(type) {
 			case map[string]any:
+				if node["Kind"] == "ret" {
+					delete(node, "Op") // only source spelling, not semantics
+				}
 				for _, key := range []string{"At", "End", "Range", "Close"} {
 					delete(node, key)
 				}
@@ -209,7 +218,7 @@ fun Main() {
 }
 `
 	want := `pkg main
-rec Options {
+record Options {
     format: String,
     count: Int,
     verbose: Bool,
@@ -352,9 +361,9 @@ fun Main() {
         value[1] >= "0" &&
         value[1] <= "9"
     ) {
-        ret failure("missing_value", at, "flag needs a value: " + spelling)
+        return failure("missing_value", at, "flag needs a value: " + spelling)
     }
-    if true && (false || true) { ret }
+    if true && (false || true) { return }
 }
 `
 	check(t, in, want)
@@ -363,19 +372,40 @@ fun Main() {
 
 func TestReadableRecordWithoutFinalNewline(t *testing.T) {
 	in := "pkg main\r\nrec Thing {a,b,c,d}"
-	want := "pkg main\r\nrec Thing {\r\n    a,\r\n    b,\r\n    c,\r\n    d\r\n}"
+	want := "pkg main\r\nrecord Thing {\r\n    a,\r\n    b,\r\n    c,\r\n    d\r\n}"
 	check(t, in, want)
 	assertSameProgram(t, in, want)
 }
 
 func TestReadableLayoutKeepsCommentsAndOriginalLineEndings(t *testing.T) {
 	in := "pkg main\r\nrec Thing { a,b,c,d }\r\nfun Main(){\nlet keep=[1,2,/* keep  here */ 3,4,5]\r\n\r\nPrintln(keep)\n}\r"
-	want := "pkg main\r\nrec Thing {\r\n    a,\r\n    b,\r\n    c,\r\n    d\r\n}\r\nfun Main() {\n    let keep = [1, 2, /* keep  here */ 3, 4, 5]\r\n\r\n    Println(keep)\n}\r"
+	want := "pkg main\r\nrecord Thing {\r\n    a,\r\n    b,\r\n    c,\r\n    d\r\n}\r\nfun Main() {\n    let keep = [1, 2, /* keep  here */ 3, 4, 5]\r\n\r\n    Println(keep)\n}\r"
 	check(t, in, want)
 	assertSameProgram(t, in, want)
 }
 
 func TestPropertyRangeFormatting(t *testing.T) {
 	check(t, "pkg main\ntest \"signed\"(n:=-2..<-1){ret}\n",
-		"pkg main\ntest \"signed\"(n := -2..<-1) { ret }\n")
+		"pkg main\ntest \"signed\"(n := -2..<-1) { return }\n")
+}
+
+func TestFormatLegacyRecordIntroducerOnly(t *testing.T) {
+	const in = "pkg main\nrec rec { record:Int, rec:Int }\nrecord Other { x:Int }\nfun record() { ret 1 }\nfun Main() {\nlet rec=record()\nlet record=rec\n// rec Other {}\nPrintln(\"rec record\", rec, record)\n}\n"
+	const want = "pkg main\nrecord rec { record: Int, rec: Int }\nrecord Other { x: Int }\nfun record() { return 1 }\nfun Main() {\n    let rec = record()\n    let record = rec\n    // rec Other {}\n    Println(\"rec record\", rec, record)\n}\n"
+	check(t, in, want)
+	assertSameProgram(t, in, want)
+}
+
+func TestFormatLegacyMethodHeadOnly(t *testing.T) {
+	const in = "\ufeffpkg main\r\nrec Point { x:Int }\r\n/* Point::Get(self) */ Point::Get(self)Int{ret self.x}\nfun Point::Other(self) Int { ret self.x }\nfun Main(){Println(\"Point::Get(self)\",Point{x:1}.Get())}\n"
+	const want = "\ufeffpkg main\r\nrecord Point { x: Int }\r\n/* Point::Get(self) */ fun Point::Get(self) Int { return self.x }\nfun Point::Other(self) Int { return self.x }\nfun Main() { Println(\"Point::Get(self)\", Point { x: 1 }.Get()) }\n"
+	check(t, in, want)
+	assertSameProgram(t, in, want)
+}
+
+func TestFormatReturnKeywordOnly(t *testing.T) {
+	const in = "pkg main\r\nfun F() String { ret \"ret return\" }\r\nfun Main() {\n// ret 1\nif false { ret }\nPrintln(F())\nreturn\n}\n"
+	const want = "pkg main\r\nfun F() String { return \"ret return\" }\r\nfun Main() {\n    // ret 1\n    if false { return }\n    Println(F())\n    return\n}\n"
+	check(t, in, want)
+	assertSameProgram(t, in, want)
 }

@@ -11,6 +11,7 @@ import (
 )
 
 type list struct {
+	parallelListState
 	items     []any
 	iterating int
 	sorting   int
@@ -80,6 +81,8 @@ func typeName(v any) string {
 		return "text replacer"
 	case *timestampValue:
 		return "timestamp"
+	case durationValue:
+		return "duration"
 	case textLines:
 		return "text line stream"
 	case jsonStdinItems:
@@ -181,6 +184,11 @@ func (m *machine) binary(at token.Pos, op string, a, b any) any {
 		return m.bitwise(at, op, a, b)
 	}
 	if op == "==" || op == "!=" {
+		_, leftDuration := a.(durationValue)
+		_, rightDuration := b.(durationValue)
+		if leftDuration || rightDuration {
+			failDatetime(at, "durations do not support %s; use datetime.DurationParts", op)
+		}
 		_, leftTimestamp := a.(*timestampValue)
 		_, rightTimestamp := b.(*timestampValue)
 		if leftTimestamp || rightTimestamp {

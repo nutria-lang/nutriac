@@ -1,10 +1,10 @@
-# Timestamp handling with `datetime`
+# Timestamps and elapsed time with `datetime`
 
-`datetime` is a pure standard-library package in native execution, Go
-embedding, and the WebAssembly Playground. Results depend only on explicit
-inputs and the time-zone database pinned by the Nutria build (currently
-IANA 2026c), not on the current clock, environment variables, host zone data,
-files, or network access. Keep the Nutria release with audit inputs if you
+Timestamp parsing, formatting, comparison, and elapsed arithmetic depend
+only on explicit inputs and the time-zone database pinned by the Nutria
+build (currently IANA 2026c). These operations do not read the current
+clock, environment, host zone data, files, or network. Only `Now` reads
+a clock, and it is denied unless the caller grants one. Keep the Nutria release with audit inputs if you
 need to replay a decision under exactly the same rules.
 
 Bare `import datetime` now resolves to the standard library, even if your
@@ -18,9 +18,12 @@ different import path, such as `lib/datetime`, and update its imports.
 | `datetime.Format(timestamp)` | Timestamp string retaining the input offset form, named zone or alias, and its critical marker. |
 | `datetime.FormatUTC(timestamp)` | Equivalent UTC string ending in `Z`, with no named-zone suffix. |
 | `datetime.Compare(a, b)` | `-1`, `0`, or `1` by instant, ignoring the zone and display offset. |
+| `datetime.Between(start, end)` | Opaque, exact, signed Duration for the elapsed time from start to end. |
+| `datetime.DurationParts(duration)` | Pair of Ints: whole seconds and nanosecond remainder. |
+| `datetime.Now()` | Current wall-clock timestamp in UTC. Requires an explicit grant. |
 
-Timestamps are opaque: scripts obtain them from `Parse` or from the
-`ok` arm of `TryParse`. They have no constructor, fields, or built-in
+Timestamps are opaque: scripts obtain them from `Parse`, the
+`ok` arm of `TryParse`, or an explicitly granted `Now` call. They have no constructor, fields, or built-in
 equality or ordering. Use `Compare` rather than `==`, and format
 timestamps explicitly before JSON encoding.
 
@@ -34,14 +37,14 @@ or a user-defined record named `Timestamp`.
 ```nutria
 import datetime
 
-rec Waiver { expiresAt: datetime.Timestamp }
+record Waiver { expiresAt: datetime.Timestamp }
 
 fun Expiry(waiver: Waiver) datetime.Timestamp {
-    ret waiver.expiresAt
+    return waiver.expiresAt
 }
 
 fun IsActive(waiver: Waiver, now: datetime.Timestamp) Bool {
-    ret datetime.Compare(now, Expiry(waiver)) < 0
+    return datetime.Compare(now, Expiry(waiver)) < 0
 }
 ```
 
@@ -51,6 +54,54 @@ or the Result from `TryParse` to a timestamp parameter. A successful
 the parser. The checker does not infer the type of the `ok` payload
 from `TryParse`. Runtime contracts still check values the checker
 cannot prove.
+
+## Elapsed time
+
+`Between(start, end)` subtracts instants, not local clock readings. It
+accepts the full supported timestamp range at nanosecond precision.
+Equal instants give zero even if they have different display offsets or
+zones. A reversed interval yields the negative of the forward interval.
+Across a daylight-saving change the elapsed time may differ from the
+difference between local clock readings.
+
+```nutria
+let start = datetime.Parse("2026-07-01T12:00:00.250Z")
+let end = datetime.Parse("2026-07-01T12:00:00Z")
+let (wholeSeconds, nanosecondRemainder) =
+    datetime.DurationParts(datetime.Between(start, end))
+Println(wholeSeconds, nanosecondRemainder) // 0 -250000000
+```
+
+`DurationParts` returns whole seconds truncated toward zero and the
+signed nanosecond remainder, whose magnitude is less than one billion.
+For example, −1.25 seconds is `(-1, -250000000)`; neither part is a
+floating-point number. A Duration has no constructor, implicit JSON
+conversion, arithmetic, or comparison operators. Use the two parts
+for a report and `datetime.Compare` on timestamps for deadline
+decisions. This API does not read a clock, perform calendar arithmetic,
+or expose rounded unit conversions.
+
+## Reading the current time
+
+`datetime.Now()` returns a UTC Timestamp, formatted with `Z` and no named
+zone. Each call samples wall time. It may move backward if the system clock
+is adjusted; it is not a monotonic timer.
+
+- Native CLI: run `nutria --allow-clock main.nutria`, or use a version 1
+  capabilities file with `"clock": {"read": true}`. Do not mix the two
+  grant sources.
+- Go embedding: set `RunOptions.Clock` to a trusted, nonblocking
+  `func() time.Time`. Leave it nil to deny access; pass a fixed callback
+  for deterministic host tests or replay. The interpreter drops any host
+  time zone or monotonic component.
+- The REPL, Nutria tests (including subprocess fixtures), and the
+  Playground cannot access a live clock. A call without a clock fails
+  with `N3033`. For deterministic Nutria tests, pass an evaluation
+  timestamp into the logic instead of calling `Now` from that logic.
+
+Read the clock once at the program boundary, then pass that same value
+to the decision and the audit output. You can replay the decision later
+using the recorded timestamp. See the [runnable example](../../examples/datetime_now/).
 
 ## Accepted subset
 

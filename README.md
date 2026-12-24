@@ -52,17 +52,21 @@ WARN||request timed out|
 
 ### Homebrew
 
-Install with the [Nutria tap](https://github.com/nutria-lang/brew) on macOS or
+Install with the [Nutria tap](https://github.com/nutria-lang/homebrew-brew) on macOS or
 Linux (ARM64 and x86-64):
 
 ```sh
-brew tap nutria-lang/brew https://github.com/nutria-lang/brew
 brew install nutria-lang/brew/nutria
-nutria --help
+nutria --version
 ```
 
-Use the fully qualified name on first install to trust only the Nutria formula.
+Homebrew adds the tap automatically. The fully qualified name trusts only the Nutria formula.
 Afterward, `brew upgrade nutria` works when the name is unambiguous.
+
+Each command has its own help: `nutria test --help`, `nutria fmt --help`,
+and `nutria inspect --help`. `nutria --version`
+(or `nutria -V`) prints the release version. Ordinary local Go builds report
+`devel`.
 
 ### Standalone download
 
@@ -74,7 +78,7 @@ No Go installation is needed.
 From the unpacked directory:
 
 ```sh
-curl -fL https://github.com/nutria-lang/nutriac/archive/refs/tags/v0.43.0.tar.gz -o source.tar.gz
+curl -fL https://github.com/nutria-lang/nutriac/archive/refs/tags/v0.50.0.tar.gz -o source.tar.gz
 mkdir -p nutriac-source && tar -xzf source.tar.gz -C nutriac-source --strip-components=1
 ./nutria nutriac-source/examples/log_cleanup/main.nutria
 ./nutria test nutriac-source/examples/log_cleanup/main.nutria
@@ -86,6 +90,38 @@ Or build and test from a repository checkout with Go 1.21 or later:
 go test ./...
 go build -o ./nutria ./cmd/nutria
 ```
+
+### Collection transforms
+
+Nutria v0.50.0 provides `list.Map`, `list.Filter`,
+`list.ParallelMap`, and `list.ParallelFilter`. Ordinary Map and Filter
+remain sequential. Explicit parallel calls use isolated workers when
+worthwhile and guarded sequential fallback on WASM or small workloads.
+Go embedding and REPL retain their existing restrictions on explicit
+parallel requests. See the [collection transforms guide](docs/language/experimental-parallel.md).
+The earlier v0.49.0 release required an experimental build tag.
+
+### Experimental typed-loop specialization (research only)
+
+The source includes a typed intermediate representation for numeric
+loops, fused instructions, and dedicated numeric-list and dictionary-key
+reductions. These paths remain behind a build tag and private test gate:
+ordinary range/list loop execution is unchanged. The shared scalar IR also
+supports eligible collection callbacks in standard builds. The typed-loop
+build tag alone selects the isolated loop-research profile; the historical
+combined tags select the regular collection runtime.
+The LLVM comparison requires an external compiler in the test harness only.
+See the [experiment and measurements](experiments/typed-loop-ir/README.md)
+and [implementation decision](docs/adr/0021-typed-loop-specialization.md).
+
+### Migrate legacy syntax
+
+Nutria v0.49.0 prefers `record`, `fun Type::Method(self)` and `return`.
+The prior declaration and return spellings still work. To migrate a project,
+preview `nutria fmt --recursive .`, then apply
+`nutria fmt --recursive --write .`. The formatter preserves comments, strings
+and ordinary identifiers. The new reserved word `return` cannot be used as an
+identifier; rename any such existing identifier before formatting.
 
 ### Interactive prompt
 
@@ -109,7 +145,10 @@ for supported input, terminal controls, and color settings.
   expands dense records and lists, and wraps long parenthesized Boolean chains
   at operators. Short record updates, enums, numeric lists, and flat table
   rows stay compact when short. The formatter preserves authored blank lines, comments, and
-  string spelling. The Playground and Zed also expose the formatter.
+  string spelling. Legacy `rec` declarations are formatted as `record`,
+  legacy method declarations gain the `fun` introducer, and legacy `ret`
+  becomes `return`. Upgrade older pinned Nutria binaries before migrating
+  source. The Playground, Zed and Neovim also expose the formatter.
 
 From a project root, `nutria fmt --recursive .` lists the files that would
 change. Run `nutria fmt --recursive --write .` to apply those changes. It
@@ -137,11 +176,17 @@ timestamps, explicit instant comparison, and qualified
 Read [Effective Nutria](https://nutrialang.org/effective-nutria/) for idioms,
 the [language specification](docs/language/spec.md) for semantics, and the
 [runtime reference](docs/language/runtime.md) for library APIs and limits.
+Go embedders can [register typed host adapters](docs/language/host-adapters.md)
+with per-run function grants.
+Use [effect inspection](docs/language/effects.md) to examine possible program effects without running it.
 See the [testing guide](docs/language/testing.md), [Zed setup](editors/zed),
-or [interactive prompt](docs/language/repl.md) for your workflow.
+[Vim and Neovim setup](editors/vim), or [interactive prompt](docs/language/repl.md)
+for your workflow.
 
 Nutria is pre-1.0. See the [releases](https://github.com/nutria-lang/nutriac/releases)
 for changes and the [benchmark guide](docs/performance/README.md) for how to measure it.
+The [implementation decision records](docs/adr/README.md) preserve algorithm choices,
+tradeoffs, experimental results and the reasons behind them.
 
 ## License
 

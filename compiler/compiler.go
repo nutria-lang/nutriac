@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -24,6 +25,7 @@ type module struct {
 	funcs     map[string]*function
 	records   map[string]*recordType
 	enums     map[string]*enumType
+	hostCalls map[string]*hostFunction
 	native    map[string]builtin
 	lineArgs  map[string]bool // Only builtins that never retain stream bindings.
 	tests     []*function
@@ -42,7 +44,7 @@ type function struct {
 	returnEnum       *enumType
 	returnRecord     *recordType
 	returnTimestamp  bool
-	testDomain       *ast.TestDomain
+	testDomains      []propertyDomain
 	anonymous        bool
 	compactLocals    bool
 	noLocals         bool
@@ -75,6 +77,8 @@ const (
 )
 
 type machine struct {
+	typedLoopState
+	parallelState
 	bytecode                       *bytecodeState
 	stringIndex                    stringIndexCursor
 	embedded                       *embeddedRun
@@ -94,6 +98,7 @@ type machine struct {
 	stdinJSONUsed                  bool
 	network                        networkPolicy
 	env                            map[string]envValue
+	clock                          func() time.Time
 	readGrants                     map[string]struct{}
 	httpTests                      HTTPTestResponses
 	callScratch                    *[callScratchDepth][callScratchWidth]any
@@ -149,6 +154,8 @@ type RunOptions struct {
 	AllowNet []string
 	// AllowEnv contains exact environment names to snapshot before a native run.
 	AllowEnv []string
+	// AllowClock grants wall-clock reads for native script runs only.
+	AllowClock bool
 	// AllowRead enables exact runtime data-file grants relative to the entry
 	// script directory. A non-nil empty slice denies every data file. Nil
 	// preserves the legacy compiler API; the native CLI always supplies a slice.
@@ -179,6 +186,12 @@ func RunWithOptions(filename string, out io.Writer, options RunOptions) (err err
 			return fmt.Errorf("experimental VM is only available for native script runs")
 		}
 		m.enableBytecode(options.ExperimentalBytecodeFusion)
+	}
+	if options.AllowClock {
+		if options.TestFixture || runtime.GOOS == "js" || runtime.GOOS == "wasip1" {
+			return fmt.Errorf("clock access is only available for native script runs")
+		}
+		m.clock = time.Now
 	}
 	if options.AllowRead != nil {
 		if err := ValidateReadGrants(options.AllowRead); err != nil {
@@ -261,11 +274,11 @@ func (m *machine) mainEntry(pkg *module, at token.Pos) *function {
 			Message: "Main cannot declare a return contract",
 			Hint:    "Remove the return type. Move any returned value to a helper, or use cli.Fail to report failure.",
 		})
-	} else if at, ok := firstValueReturn(entry.decl.Body); ok {
+	} else if stmt := firstValueReturn(entry.decl.Body); stmt != nil {
 		m.report(&token.Diagnostic{
-			At: at, Range: token.WordSpan(at, "ret"), Code: token.InvalidMainReturn,
+			At: stmt.At, Range: token.WordSpan(stmt.At, stmt.ReturnKeyword()), Code: token.InvalidMainReturn,
 			Message: "Main cannot return a value",
-			Hint:    "Use bare ret to exit successfully, or cli.Fail to report failure.",
+			Hint:    "Use bare return to exit successfully, or cli.Fail to report failure.",
 		})
 	}
 	return entry
@@ -273,33 +286,33 @@ func (m *machine) mainEntry(pkg *module, at token.Pos) *function {
 
 // Follow statement blocks only. A return in a nested closure belongs to
 // that closure, not Main.
-func firstValueReturn(body []ast.Stmt) (token.Pos, bool) {
+func firstValueReturn(body []ast.Stmt) *ast.Stmt {
 	for i := range body {
 		s := &body[i]
 		if s.Kind == "ret" && s.Value != nil {
-			return s.At, true
+			return s
 		}
-		if at, ok := firstValueReturn(s.Body); ok {
-			return at, true
+		if found := firstValueReturn(s.Body); found != nil {
+			return found
 		}
 		if s.Match != nil {
-			if at, ok := firstValueReturn(s.Match.Success.Body); ok {
-				return at, true
+			if found := firstValueReturn(s.Match.Success.Body); found != nil {
+				return found
 			}
-			if at, ok := firstValueReturn(s.Match.Failure.Body); ok {
-				return at, true
+			if found := firstValueReturn(s.Match.Failure.Body); found != nil {
+				return found
 			}
 		}
 		for j := range s.Cases {
-			if at, ok := firstValueReturn(s.Cases[j].Body); ok {
-				return at, true
+			if found := firstValueReturn(s.Cases[j].Body); found != nil {
+				return found
 			}
 		}
-		if at, ok := firstValueReturn(s.Else); ok {
-			return at, true
+		if found := firstValueReturn(s.Else); found != nil {
+			return found
 		}
 	}
-	return token.Pos{}, false
+	return nil
 }
 
 func (m *machine) preparePackage(filename string, out io.Writer, includeSource bool) (*module, token.Pos) {
@@ -520,7 +533,7 @@ func (m *machine) linkPackage(pkg *module, files []*ast.Program, dir string) {
 	}
 	var declarations []*function
 	var testNames map[string]bool
-	if m.testing && dir == m.root {
+	if (m.check != nil || m.testing) && dir == m.root {
 		testNames = make(map[string]bool)
 	}
 	for _, file := range files {
@@ -552,13 +565,17 @@ func (m *machine) linkPackage(pkg *module, files []*ast.Program, dir string) {
 				continue
 			}
 			if m.embedded != nil {
-				m.fail(a.At, "embedded runs accept only standard-library imports; %q is not available", spec.Path)
+				if host := m.embedded.host; host != nil && host.modules[spec.Path] != nil {
+					imports[a.Text] = host.modules[spec.Path]
+					continue
+				}
+				m.fail(a.At, "embedded runs accept only standard-library imports and registered host modules; %q is not available", spec.Path)
 			}
 			if !m.tryCheck(func() { imports[a.Text] = m.load(m.inside(m.root, spec.Path, a.At), a.At) }) {
 				imports[a.Text] = &module{partial: true}
 			}
 		}
-		m.linkRecordContracts(pkg, file.Records, imports)
+		m.linkRecordContracts(pkg, file.Records, imports, ambiguousImports)
 		if testNames != nil {
 			for _, decl := range file.Tests {
 				name := decl.Name.Text
@@ -572,12 +589,24 @@ func (m *machine) linkPackage(pkg *module, files []*ast.Program, dir string) {
 					m.fail(decl.Name.At, "test block limit exceeded")
 				}
 				testNames[name] = true
-				testFunc := ast.Function{Name: decl.Name, Body: decl.Body}
-				if decl.Input != nil {
-					testFunc.Params = []token.Token{*decl.Input}
+				testFunc := ast.Function{Name: decl.Name, Body: decl.Body, Params: decl.Inputs}
+				var domains []propertyDomain
+				if len(decl.Domains) != 0 {
+					var ok bool
+					domains, ok = m.resolvePropertyDomains(pkg, imports, decl.Domains)
+					if !ok {
+						continue
+					}
+				}
+				for i, param := range decl.Inputs {
+					kind := token.Token{Text: "Int", At: param.At, End: param.End}
+					if len(decl.Domains) != 0 && decl.Domains[i].Name.Text != "" {
+						kind = decl.Domains[i].Name
+					}
+					testFunc.Contracts = append(testFunc.Contracts, ast.ParameterContract{Index: i, Type: kind})
 				}
 				fn := m.newFunction(testFunc, pkg, imports, importSites, ambiguousImports)
-				fn.testDomain = decl.Domain
+				fn.testDomains = domains
 				pkg.tests = append(pkg.tests, fn)
 			}
 		}
@@ -619,6 +648,13 @@ func (m *machine) linkPackage(pkg *module, files []*ast.Program, dir string) {
 	for _, fn := range declarations {
 		m.validateBindings(fn)
 	}
+	// Test bodies are checked on execution; editor queries still need
+	// their lexical scope and declared finite-domain parameters.
+	if m.check != nil && m.check.definition != nil {
+		for _, fn := range pkg.tests {
+			m.validateBindings(fn)
+		}
+	}
 }
 func (m *machine) newFunction(decl ast.Function, pkg *module, imports map[string]*module, importSites map[string]token.Pos, ambiguousImports map[string]bool) *function {
 	var returnEnum *enumType
@@ -630,7 +666,7 @@ func (m *machine) newFunction(decl ast.Function, pkg *module, imports map[string
 		if returnEnum == nil && returnRecord == nil {
 			m.bindingError(decl.Return.Type.At, "unknown return contract %s; expected Int, Float, Bool, String, List, Dict, Set, Tuple, Result, datetime.Timestamp, or a declared enum or record", decl.Return.Type.Text)
 		}
-		m.linkRecordContractUse(decl.Return.Type, returnRecord)
+		m.linkRecordContractUse(decl.Return.Type, returnRecord, ambiguousImports)
 	}
 	var contracts []parameterContract
 	if len(decl.Contracts) != 0 {
@@ -647,7 +683,7 @@ func (m *machine) newFunction(decl ast.Function, pkg *module, imports map[string
 					continue
 				}
 			}
-			m.linkRecordContractUse(c.Type, record)
+			m.linkRecordContractUse(c.Type, record, ambiguousImports)
 			contracts = append(contracts, parameterContract{slot: c.Index, kind: c.Type.Text, enum: expected, record: record, timestamp: timestamp})
 		}
 	}
@@ -680,7 +716,7 @@ func (m *machine) charge(at token.Pos, n int) {
 		}
 	}
 	limit := DefaultRunSteps + m.stepBudgetDelta
-	if n > limit-m.steps {
+	if n > limit-m.steps && !(parallelExperimentEnabled && replenishParallelBudget(m, n)) {
 		if m.embedded != nil {
 			failEmbedded(at, token.EmbeddedStepLimit, fmt.Sprintf("execution step limit exceeded (configured limit: %d)", limit))
 		}
@@ -689,6 +725,9 @@ func (m *machine) charge(at token.Pos, n int) {
 	m.steps += n
 }
 func (m *machine) call(fn *function, at token.Pos, args []any, argExprs ...*ast.Expr) any {
+	if parallelExperimentEnabled && m.parallelWorkerActive() {
+		m.guardParallelFunction(fn, at)
+	}
 	if len(args) != len(fn.decl.Params) {
 		offset := 0
 		if fn.decl.Receiver.Text != "" {
@@ -852,7 +891,7 @@ func (m *machine) runBlock(f *frame, stmts []ast.Stmt, guard *ast.Expr) (any, fl
 		case "ret":
 			if s.Value == nil {
 				if f.fn.decl.Return != nil {
-					failReturnContract(f.fn, s.At, "ret", "no value returned")
+					failReturnContract(f.fn, s.At, s.ReturnKeyword(), "no value returned")
 				}
 				return nil, flowReturn
 			}
@@ -861,7 +900,7 @@ func (m *machine) runBlock(f *frame, stmts []ast.Stmt, guard *ast.Expr) (any, fl
 				panic(closureReturnDiagnostic(s.Value))
 			}
 			if f.fn.decl.Return != nil {
-				checkReturnContract(f.fn, s.At, value)
+				checkReturnContract(f.fn, s.At, s.ReturnKeyword(), value)
 			}
 			return value, flowReturn
 		case "break":
@@ -960,6 +999,9 @@ func (m *machine) loop(f *frame, s ast.Stmt) (result any, returned bool) {
 		return nil, false
 	}
 	iterable := m.eval(f, s.Value)
+	if typedLoopExperimentEnabled && m.tryTypedLoop(f, s, iterable) {
+		return nil, false
+	}
 	// Each invocation owns its storage. After block pops the scope, clear
 	// all bindings before the next iteration; closures only retain scalars.
 	var scope map[string]any
@@ -1137,35 +1179,46 @@ const maxEvalNesting = 512
 
 func (m *machine) evalArg(f *frame, e *ast.Expr, borrowLine bool) any {
 	m.step(e.At)
-	m.nesting++
-	defer func() { m.nesting-- }()
-	if m.nesting > maxEvalNesting {
+	// A leaf still occupies one logical level, but it cannot evaluate a
+	// child. Check the original boundary before lookup or literal parsing.
+	if m.nesting >= maxEvalNesting {
 		m.fail(e.At, "expression evaluation limit exceeded")
 	}
-	return m.evalExpr(f, e, borrowLine)
-}
-
-func (m *machine) evalExpr(f *frame, e *ast.Expr, borrowLine bool) any {
 	switch e.Kind {
-	case "closure":
-		return m.closeFunction(f, e)
+	case "identifier":
+		if v, ok := f.find(e.Text, borrowLine); ok {
+			return v
+		}
+		m.fail(e.At, "undefined name %s", e.Text)
+		return nil
+	case "string":
+		return e.StringValue
 	case "integer":
 		return m.intLiteral(e)
 	case "float":
 		return m.floatLiteral(e)
-	case "string":
-		return e.StringValue
 	case "true":
 		return true
 	case "false":
 		return false
 	case "null":
 		return nil
-	case "identifier":
-		if v, ok := f.find(e.Text, borrowLine); ok {
-			return v
-		}
-		m.fail(e.At, "undefined name %s", e.Text)
+	case "enumVariant":
+		// A resolved variant is a constant; its qualifier isn't evaluated.
+		return m.enumValues[e]
+	default:
+		return m.evalExpr(f, e, borrowLine)
+	}
+}
+
+// Only expressions that may evaluate child expressions or construct values
+// need a live nesting frame. Restore it on every return, including failures.
+func (m *machine) evalExpr(f *frame, e *ast.Expr, borrowLine bool) any {
+	m.nesting++
+	defer func() { m.nesting-- }()
+	switch e.Kind {
+	case "closure":
+		return m.closeFunction(f, e)
 	case "unary":
 		return m.unary(f, e)
 	case "binary":
@@ -1179,9 +1232,6 @@ func (m *machine) evalExpr(f *frame, e *ast.Expr, borrowLine bool) any {
 		return m.binary(e.At, e.Text, a, m.eval(f, e.Args[1]))
 	case "record":
 		return m.constructRecord(f, e)
-	case "enumVariant":
-		// A resolved variant is a constant; its qualifier isn't evaluated.
-		return m.enumValues[e]
 	case "member":
 		value, _ := m.member(f, e, m.eval(f, e.Args[0]), false)
 		return value
@@ -1241,8 +1291,14 @@ func (m *machine) evalExpr(f *frame, e *ast.Expr, borrowLine bool) any {
 		case *function:
 			return m.call(v, e.At, args, e.Args[1:]...)
 		case builtin:
+			if parallelExperimentEnabled && m.parallelWorkerActive() {
+				m.guardParallelNative(v, e.At)
+			}
 			return v(m, e.At, args)
 		case lineBuiltin:
+			if parallelExperimentEnabled && m.parallelWorkerActive() {
+				m.guardParallelNative(v, e.At)
+			}
 			return v(m, e.At, args)
 		}
 		m.fail(e.At, "cannot call %s", typeName(target))
@@ -1359,6 +1415,15 @@ func (m *machine) write(at token.Pos, v any) {
 }
 
 func (m *machine) writeValue(at token.Pos, v any, repr bool) {
+	// A top-level plain string needs no recursive rendering or copy.
+	if text, ok := v.(string); ok && !repr {
+		m.step(at)
+		if len(text) > sourceLimit || m.written+len(text) > 16*sourceLimit {
+			m.fail(at, "output size limit exceeded")
+		}
+		m.writeOutputText(at, text)
+		return
+	}
 	var b strings.Builder
 	var render func(any, int)
 	appendText := func(s string) {
@@ -1451,6 +1516,8 @@ func (m *machine) writeValue(at token.Pos, v any, repr bool) {
 			appendText("<text replacer>")
 		case *timestampValue:
 			appendText("<timestamp>")
+		case durationValue:
+			appendText("<duration>")
 		case inputResult:
 			if x.failure == nil {
 				appendText("<result ok>")
@@ -1466,12 +1533,17 @@ func (m *machine) writeValue(at token.Pos, v any, repr bool) {
 		}
 	}
 	render(v, 0)
-	n, err := io.WriteString(m.out, b.String())
+	m.writeOutputText(at, b.String())
+}
+
+// Both rendering paths use the same writer, accounting and diagnostics.
+func (m *machine) writeOutputText(at token.Pos, text string) {
+	n, err := io.WriteString(m.out, text)
 	m.written += n
 	if err != nil {
 		m.fail(at, "cannot write output: %v", err)
 	}
-	if n != b.Len() {
+	if n != len(text) {
 		m.fail(at, "could not write complete output")
 	}
 }

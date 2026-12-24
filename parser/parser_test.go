@@ -115,8 +115,8 @@ func TestPropertyDomains(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		d := p.Tests[0].Domain
-		if d == nil || d.First != tt.first || d.Last != tt.last {
+		d := p.Tests[0].Domains[0]
+		if d.First != tt.first || d.Last != tt.last {
 			t.Fatalf("parsed %s as %+v", tt.input, d)
 		}
 	}
@@ -124,6 +124,18 @@ func TestPropertyDomains(t *testing.T) {
 		"-9223372036854775809..0", "-9223372036854775808..9223372036854775807", "limit()..100", "1..100 by 2"} {
 		if _, err := Parse("main.nutria", "pkg main\ntest \"range\"(n := "+input+") {}\n"); err == nil {
 			t.Fatalf("accepted invalid domain %q", input)
+		}
+	}
+}
+
+func TestReturnIsReservedNotContextual(t *testing.T) {
+	for _, src := range []string{
+		"pkg main\nfun return() {}",
+		"pkg main\nfun Main() { let return = 1 }",
+		"pkg main\nrecord R { return: Int }",
+	} {
+		if _, err := Parse("main.nutria", src); err == nil {
+			t.Fatalf("accepted reserved return identifier: %q", src)
 		}
 	}
 }

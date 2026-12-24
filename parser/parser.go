@@ -44,13 +44,16 @@ const (
 // LayoutInfo reports grammatical roles and boundaries where the parser
 // accepts an optional newline without ending the current statement.
 type LayoutInfo struct {
-	Roles      map[token.Point]LayoutRole
-	BreakAfter map[token.Point]bool
+	Roles                   map[token.Point]LayoutRole
+	BreakAfter              map[token.Point]bool
+	LegacyRecordIntroducers map[token.Point]bool
+	LegacyMethodReceivers   map[token.Point]bool
+	LegacyReturns           bool
 }
 
 // Layout validates syntax and keeps formatting metadata out of runtime ASTs.
 func Layout(ts []token.Token) (*LayoutInfo, error) {
-	info := &LayoutInfo{make(map[token.Point]LayoutRole), make(map[token.Point]bool)}
+	info := &LayoutInfo{Roles: make(map[token.Point]LayoutRole), BreakAfter: make(map[token.Point]bool)}
 	if _, err := parseTokens(ts, info); err != nil {
 		return nil, err
 	}
@@ -154,44 +157,74 @@ func (p *parser) program() *ast.Program {
 		if p.at(token.Identifier) && p.cur().Text == "test" {
 			p.read()
 			name := p.need(token.String)
-			var input *token.Token
-			var domain *ast.TestDomain
+			var inputs []token.Token
+			var domains []ast.TestDomain
 			if p.eat("(") {
 				p.nl()
-				param := p.need(token.Identifier)
-				if param.Text == "_" {
-					p.fail(param.At, "property test input must have a name")
-				}
-				if p.eat(":=") {
+				for {
+					param := p.need(token.Identifier)
+					if param.Text == "_" {
+						p.fail(param.At, "property test input must have a name")
+					}
+					if len(inputs) >= ast.MaxPropertyCases {
+						p.invalidProperty(param, "too many property parameters")
+					}
+					if p.eat(":=") {
+						if len(inputs) != len(domains) {
+							p.invalidProperty(param, "cannot mix seeded and exhaustive property parameters")
+						}
+						p.nl()
+						domains = append(domains, p.propertyDomain())
+					} else {
+						if len(inputs) != 0 {
+							p.invalidProperty(param, "seeded property tests take one Int input only")
+						}
+						p.need(":")
+						p.nl()
+						kind := p.need(token.Identifier)
+						if kind.Text != "Int" {
+							p.invalidProperty(kind, "seeded property tests generate Int inputs only")
+						}
+					}
+					inputs = append(inputs, param)
 					p.nl()
-					domain = p.propertyDomain()
-				} else {
-					p.need(":")
+					if p.eat(")") {
+						break
+					}
+					p.need(",")
 					p.nl()
-					kind := p.need(token.Identifier)
-					if kind.Text != "Int" {
-						p.fail(kind.At, "property tests currently generate Int inputs only")
+					if p.eat(")") {
+						break
 					}
 				}
-				p.nl()
-				p.need(")")
-				input = &param
 			}
 			p.nl()
 			p.testBody = true
 			body := p.block()
 			p.testBody = false
-			out.Tests = append(out.Tests, ast.Test{Name: name, Input: input, Domain: domain, Body: body})
+			out.Tests = append(out.Tests, ast.Test{Name: name, Inputs: inputs, Domains: domains, Body: body})
 			p.end()
 			continue
 		}
 		if p.at(token.Identifier) && p.peek("::") {
+			if p.layout != nil {
+				if p.layout.LegacyMethodReceivers == nil {
+					p.layout.LegacyMethodReceivers = make(map[token.Point]bool)
+				}
+				p.layout.LegacyMethodReceivers[p.cur().At.Point()] = true
+			}
 			out.Functions = append(out.Functions, p.methodDecl())
 			p.end()
 			continue
 		}
-		if p.at(token.Identifier) && p.cur().Text == "rec" {
-			p.read()
+		if isRecordIntroducer(p.cur()) {
+			introducer := p.read()
+			if p.layout != nil && introducer.Text == "rec" {
+				if p.layout.LegacyRecordIntroducers == nil {
+					p.layout.LegacyRecordIntroducers = make(map[token.Point]bool)
+				}
+				p.layout.LegacyRecordIntroducers[introducer.At.Point()] = true
+			}
 			out.Records = append(out.Records, p.recordDecl())
 			p.end()
 			continue
@@ -203,15 +236,22 @@ func (p *parser) program() *ast.Program {
 			continue
 		}
 		p.need("fun")
-		out.Functions = append(out.Functions, p.functionTail(p.need(token.Identifier), true))
+		out.Functions = append(out.Functions, p.namedFunctionDecl())
 		p.end()
 	}
 	return out
 }
 
-// A test domain must be known before any case runs. Only signed Int
-// literals are accepted, not calls, references, or a custom step.
-func (p *parser) propertyDomain() *ast.TestDomain {
+func (p *parser) invalidProperty(at token.Token, message string) {
+	panic(&token.Diagnostic{At: at.At, Range: at.Span(), Code: token.InvalidPropertyDomain, Message: message})
+}
+
+// Named domains resolve during checking. Integer intervals accept only signed literals.
+func (p *parser) propertyDomain() ast.TestDomain {
+	if p.at(token.Identifier) {
+		name := p.contractName()
+		return ast.TestDomain{Name: name, At: name.At}
+	}
 	start, first := p.propertyBound()
 	p.nl()
 	op := p.cur()
@@ -238,7 +278,7 @@ func (p *parser) propertyDomain() *ast.TestDomain {
 	if uint64(hi)-uint64(lo) >= ast.MaxPropertyCases {
 		fail(fmt.Sprintf("exhaustive property range exceeds %d cases", ast.MaxPropertyCases))
 	}
-	return &ast.TestDomain{First: first, Last: last}
+	return ast.TestDomain{First: first, Last: last, At: start.At}
 }
 
 func (p *parser) propertyBound() (token.Token, int64) {
@@ -255,6 +295,15 @@ func (p *parser) propertyBound() (token.Token, int64) {
 			Code: token.InvalidPropertyDomain, Message: "property range bound is outside the Int range"})
 	}
 	return start, n
+}
+
+// The fun introducer has already been consumed. A receiver followed by
+// :: distinguishes a method from a free function before parsing parameters.
+func (p *parser) namedFunctionDecl() ast.Function {
+	if p.at(token.Identifier) && p.peek("::") {
+		return p.methodDecl()
+	}
+	return p.functionTail(p.need(token.Identifier), true)
 }
 
 func (p *parser) methodDecl() ast.Function {
@@ -414,9 +463,15 @@ func compoundOperator(k token.Kind) string {
 func (p *parser) statement() ast.Stmt {
 	t := p.cur()
 	switch t.Kind {
-	case "ret":
+	case "ret", "return":
 		p.read()
 		s := ast.Stmt{Kind: "ret", At: t.At}
+		if t.Kind == "return" {
+			// Keep the existing AST dispatch kind and footprint.
+			s.Op = "return"
+		} else if p.layout != nil {
+			p.layout.LegacyReturns = true
+		}
 		if !p.at("}") && !p.at(";") && !p.at(token.NL) && !p.at(token.EOF) {
 			if p.testBody {
 				panic(&token.Diagnostic{
@@ -424,7 +479,7 @@ func (p *parser) statement() ast.Stmt {
 					Range:   t.Span(),
 					Code:    token.InvalidTestReturn,
 					Message: "test blocks cannot return a value",
-					Hint:    "Use test.Equal or test.ExpectError to assert an outcome, or bare ret to exit early.",
+					Hint:    "Use test.Equal or test.ExpectError to assert an outcome, or bare return to exit early.",
 				})
 			}
 			s.Value = p.expr(1)

@@ -221,7 +221,7 @@ func TestREPLEnumsAndRecordsKeepNominalContracts(t *testing.T) {
 	for _, src := range []string{
 		"enum Phase {\n  Ready,\n  Done\n}",
 		"enum Other { Ready }",
-		"rec Job {\n  phase: Phase,\n  retries: Int\n}",
+		"record Job {\n  phase: Phase,\n  retries: Int\n}",
 		"rec OtherJob { phase: Phase, retries: Int }",
 		"rec Box { job: Job }",
 		`fun Make(phase: Phase) Job {
@@ -255,7 +255,7 @@ func TestREPLEnumsAndRecordsKeepNominalContracts(t *testing.T) {
 	}
 	for _, tc := range []struct{ src, diagnostic string }{
 		{"Phase.Missing", "no variant"},
-		{"rec Phase { x }", "conflicts with a session enum"},
+		{"record Phase { x }", "conflicts with a session enum"},
 		{"enum Phase { Other }", "duplicate session enum"},
 		{"let Phase = 7", "conflicts with a session enum"},
 		{"import math as Job", "conflicts with a session record"},
@@ -316,7 +316,7 @@ func TestREPLRecordMethodsReuseOrdinaryDispatchAndContracts(t *testing.T) {
 	for _, source := range []string{
 		"rec Point { x: Int }",
 		"let p = Point { x: 4 }",
-		"Point::Scale(self, n: Int) Int {\n    ret self.x * n\n}",
+		"fun Point::Scale(self, n: Int) Int {\n    ret self.x * n\n}",
 		"p.Scale(3)",
 		"Point::Double(self) Int { ret self.Scale(2) }",
 		"fun Apply(q: Point) Int { ret q.Double() }",
@@ -335,6 +335,7 @@ func TestREPLRecordMethodsReuseOrdinaryDispatchAndContracts(t *testing.T) {
 	}
 	for _, tc := range []struct{ src, diagnostic string }{
 		{"Point::Scale(self, n) { ret 99 }", "duplicate member"},
+		{"fun Point::Double(self) Int { ret 99 }", "duplicate member"},
 		{"Point::x(self) { ret 99 }", "duplicate member"},
 		{"Missing::Scale(self) { ret 99 }", "require a record"},
 		{"Point::Broken(self) Int { ret absent }", "undefined name absent"},
@@ -345,7 +346,7 @@ func TestREPLRecordMethodsReuseOrdinaryDispatchAndContracts(t *testing.T) {
 			t.Errorf("%q: %v; want %q", tc.src, err, tc.diagnostic)
 		}
 	}
-	if err := submit("Point::Broken(self) Int { ret self.x }"); err != nil {
+	if err := submit("fun Point::Broken(self) Int { ret self.x }"); err != nil {
 		t.Fatalf("failed definition retained its name: %v", err)
 	}
 	if err := submit("p.Broken()"); err != nil || !strings.HasSuffix(out.String(), "4\n") {

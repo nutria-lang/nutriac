@@ -35,7 +35,7 @@ func ParseREPLLine(file, src string) (stmt *ast.Stmt, spec *ast.Import, err erro
 		}
 		i := p.importSpec()
 		spec = &i
-	case "fun", "pkg", "if", "match", "for", "ret", "break", "continue":
+	case "fun", "pkg", "if", "match", "for", "ret", "return", "break", "continue":
 		p.unexpected(start, "the REPL accepts expressions, let, assignments, and single standard-library imports")
 	default:
 		s := p.statement()
@@ -95,9 +95,9 @@ func ParseREPLSubmission(file, src string) (submission REPLSubmission, incomplet
 		p.read()
 		// A named definition has an ordinary function body, not prompt grammar.
 		p.repl = false
-		f := p.functionTail(p.need(token.Identifier), true)
+		f := p.namedFunctionDecl()
 		submission.Function = &f
-	case "pkg", "if", "match", "for", "ret", "break", "continue":
+	case "pkg", "if", "match", "for", "ret", "return", "break", "continue":
 		p.unexpected(start, "the REPL accepts expressions, let, assignments, named functions, records, enums, methods, and single standard-library imports")
 	default:
 		switch {
@@ -106,7 +106,7 @@ func ParseREPLSubmission(file, src string) (submission REPLSubmission, incomplet
 			method := p.methodDecl()
 			submission.Function = &method
 		// Contextual declaration words still work as ordinary identifiers.
-		case start.Kind == token.Identifier && p.peek(token.Identifier) && start.Text == "rec":
+		case isRecordIntroducer(start) && p.peek(token.Identifier):
 			p.read()
 			rec := p.recordDecl()
 			submission.Record = &rec

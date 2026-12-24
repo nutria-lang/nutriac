@@ -1,4 +1,4 @@
-// Package formatter rewrites whitespace without rewriting the program.
+// Package formatter rewrites layout and canonicalizes legacy record declarations.
 package formatter
 
 import (
@@ -12,7 +12,8 @@ import (
 
 const MaxSourceBytes = 1 << 20
 
-// Format preserves existing line breaks, comments, and raw token spelling.
+// Format preserves existing line breaks, comments, and raw token spelling
+// except for legacy record/method declaration heads and ret keywords.
 // It inserts new breaks only at parser-confirmed continuation boundaries.
 // It parses only this file; it does not resolve names or run user code.
 func Format(file, src string) (string, error) {
@@ -29,6 +30,27 @@ func Format(file, src string) (string, error) {
 	}
 
 	roles := layout.Roles
+	// Only parser-confirmed legacy declaration heads may change. Normalize
+	// the expected token stream before the final token preservation check.
+	tokens = canonicalDeclarationTokens(tokens, layout)
+	if len(layout.LegacyRecordIntroducers) != 0 || len(layout.LegacyMethodReceivers) != 0 || layout.LegacyReturns {
+		for i := range pieces {
+			if pieces[i].Kind == "ret" {
+				pieces[i].Kind, pieces[i].Raw = "return", "return"
+				continue
+			}
+			if pieces[i].Kind != token.Identifier {
+				continue
+			}
+			if layout.LegacyRecordIntroducers[pieces[i].At] {
+				pieces[i].Raw = "record"
+			} else if layout.LegacyMethodReceivers[pieces[i].At] {
+				// Keep the receiver's original position for layout roles and
+				// width planning, but emit its canonical declaration prefix.
+				pieces[i].Raw = "fun " + pieces[i].Raw
+			}
+		}
+	}
 	wrap := plannedBreaks(pieces, layout)
 	var inserted map[int]bool
 	mixedEndings := strings.ContainsRune(src, '\r')
@@ -103,6 +125,29 @@ func Format(file, src string) (string, error) {
 		}
 	}
 	return result, nil
+}
+
+func canonicalDeclarationTokens(tokens []token.Token, layout *parser.LayoutInfo) []token.Token {
+	if len(layout.LegacyRecordIntroducers) == 0 && len(layout.LegacyMethodReceivers) == 0 && !layout.LegacyReturns {
+		return tokens
+	}
+	expected := tokens[:0]
+	if len(layout.LegacyMethodReceivers) != 0 {
+		expected = make([]token.Token, 0, len(tokens)+len(layout.LegacyMethodReceivers))
+	}
+	for _, t := range tokens {
+		if t.Kind == "ret" {
+			t.Kind, t.Text = "return", "return"
+		} else if t.Kind == token.Identifier {
+			if layout.LegacyRecordIntroducers[t.At.Point()] {
+				t.Text = "record"
+			} else if layout.LegacyMethodReceivers[t.At.Point()] {
+				expected = append(expected, token.Token{Kind: "fun", Text: "fun"})
+			}
+		}
+		expected = append(expected, t)
+	}
+	return expected
 }
 
 func space(a, b lexer.Lexeme, roles map[token.Point]parser.LayoutRole) bool {

@@ -1,6 +1,6 @@
 # The Nutria Language Specification
 
-**Language version: v0.43.0.** This reference describes the released language, not planned features. The [Quickstart](https://nutrialang.org/quickstart/) teaches the first program, and [Effective Nutria](https://nutrialang.org/effective-nutria/) covers idioms. The [runtime reference](runtime.md) covers library functions and resource limits. The organization of this page is inspired by the [Go language specification](https://go.dev/ref/spec).
+**Language version: v0.50.0.** This reference describes the released language, not planned features. The [Quickstart](https://nutrialang.org/quickstart/) teaches the first program, and [Effective Nutria](https://nutrialang.org/effective-nutria/) covers idioms. The [runtime reference](runtime.md) covers library functions and resource limits. The organization of this page is inspired by the [Go language specification](https://go.dev/ref/spec).
 
 Terminal input and display are documented in the [REPL guide](repl.md).
 The REPL is a native tool, not additional language syntax.
@@ -15,15 +15,15 @@ Source is UTF-8. The scanner ignores an initial byte-order mark and normalizes C
 
 A newline or semicolon separates statements. A closing brace or end of file can also end a statement. Newlines are allowed after binary operators, inside delimited lists when the grammar expects another item or delimiter, and before a block's opening brace. Line comments start with `//`. Block comments use `/* … */`, cannot nest, and preserve newlines for statement separation.
 
-The lexer reserves these **19 words globally**:
+The lexer reserves these **19 canonical words globally**, plus the deprecated alias `ret`:
 
 | Kind | Words |
 |---|---|
-| Active syntax | `pkg`, `import`, `as`, `fun`, `let`, `ret`, `if`, `elseif`, `else`, `for`, `break`, `continue`, `match` |
+| Active syntax | `pkg`, `import`, `as`, `fun`, `let`, `return`, `if`, `elseif`, `else`, `for`, `break`, `continue`, `match` |
 | Literal values | `true`, `false`, `null` |
 | Reserved, not implemented | `pub`, `class`, `assert` |
 
-**Contextual keywords:** `case`, `test`, `rec`, and `enum` have special meaning only in specific syntax. For example, `rec` introduces a record at package scope, but `let rec = 42` is valid inside a function. `ok` and `err` are labels inside a Result match, not reserved names.
+**Contextual keywords:** `case`, `test`, `record`, and `enum` have special meaning only in specific syntax. For example, `record` introduces a record at package scope, but `let record = 42` is valid inside a function. The legacy spelling `rec` remains accepted in declarations and as an ordinary identifier. `ok` and `err` are labels inside a Result match, not reserved names.
 
 Numeric literals use ASCII decimal digits. Floats have a fractional part, a decimal exponent, or both. A fractional part requires digits on both sides of the dot. A leading sign is an operator, not part of the numeric token. There are no single-quoted character literals.
 
@@ -46,7 +46,7 @@ Backslashes and braces are literal. There is no escape processing, interpolation
 
 ## Packages and imports
 
-A source file starts with `pkg name`. The package name matches `[a-z][a-z0-9_]*`. A directory is one package. Running a `.nutria` entry loads sibling `.nutria` files in lexical filename order; explicitly running a legacy `.nu` entry instead selects sibling `.nu` files. An executable package is named `main` and declares one zero-parameter `Main`. The entry function cannot declare a return contract or use `ret expression`, even in a branch that does not execute. Falling through or using a bare `ret` completes normally; use `cli.Fail` (from `os/cli`) to report failure.
+A source file starts with `pkg name`. The package name matches `[a-z][a-z0-9_]*`. A directory is one package. Running a `.nutria` entry loads sibling `.nutria` files in lexical filename order; explicitly running a legacy `.nu` entry instead selects sibling `.nu` files. An executable package is named `main` and declares one zero-parameter `Main`. The entry function cannot declare a return contract or use `return expression`, even in a branch that does not execute. Falling through or using a bare `return` completes normally; use `cli.Fail` (from `os/cli`) to report failure.
 
 Imports follow the package clause and precede declarations and tests. A path is written as identifiers separated by slashes (such as `enc/json`), or as a quoted string. The default alias is the last path component; `as Name` overrides it. Grouped imports accept commas, newlines, or semicolons between entries. Aliases are file-scoped. Local path resolution stays below the entry program's root; absolute paths, parent segments, escaping imports, and import cycles are rejected.
 
@@ -98,26 +98,26 @@ Plain `=` updates an existing local binding, replaces an existing list slot, or 
 
 Calls require the declared arity. Optional parameter contracts accept `Int`, `Float`, `Bool`, `String`, `List`, `Dict`, `Set`, `Tuple`, an imported `datetime.Timestamp`, or a declared record or enum. The contract applies to the incoming argument, before the body runs; it does not restrict later reassignment. Collection and tuple contracts check only the outer type. Named contracts require the exact declaration, not another type with the same name or fields. An exported type can be qualified with a local import name, such as `geometry.Point`. There is no implicit conversion or generic element contract.
 
-Named functions and record methods may declare an optional return contract after the closing parameter parenthesis, with no colon: `fun Sign(n: Int) Int { … }` or `Point::Sum(self) Int { … }`. Return contracts accept the parameter contract types plus `Result`. Both a successful and a failed Result satisfy `Result`; no payload checks or implicit wrapping apply. No other contract accepts null.
+Named functions and record methods may declare an optional return contract after the closing parameter parenthesis, with no colon: `fun Sign(n: Int) Int { … }` or `fun Point::Sum(self) Int { … }`. Return contracts accept the parameter contract types plus `Result`. Both a successful and a failed Result satisfy `Result`; no payload checks or implicit wrapping apply. No other contract accepts null.
 
-A return contract is enforced on execution, after the return expression is evaluated. A value of the wrong type produces N3028 at `ret`. A bare `ret` also produces N3028 there; falling through produces N3028 at the function or method's closing brace. `--check` validates the declaration and rejects provable record, enum, and timestamp mismatches. It does not prove that every execution path returns. Unannotated functions retain their existing behavior. Anonymous functions cannot declare a return contract.
+A return contract is enforced on execution, after the return expression is evaluated. A value of the wrong type produces N3028 at `return`. A bare `return` also produces N3028 there; falling through produces N3028 at the function or method's closing brace. `--check` validates the declaration and rejects provable mismatches for built-in, record, enum, and timestamp return contracts. It also rejects a bare `return` in a contracted declaration and provable simple fallthrough at the closing brace. It does not require proof that every execution path returns: opaque calls, dynamic branches, loops, and values whose kind cannot be established retain runtime checks. Unannotated functions retain their existing behavior. Anonymous functions cannot declare a return contract.
 
 An anonymous `fun(parameters) { … }` can be called locally or used as a callback. It snapshots the surrounding local scalar values it uses when it is created. Captured names are read-only. Non-scalar captures fail when the closure is created. A closure cannot be returned or stored inside a collection. `--check` can reject returns of closure literals and locals bound directly to them while the binding is still known. Returns through aliases or reassigned locals are checked at runtime.
 
 ## Records and methods
 
 ```ebnf
-RecordDecl    = "rec" identifier "{" [ Field { "," Field } [ "," ] ] "}" .
+RecordDecl    = ( "record" | "rec" ) identifier "{" [ Field { "," Field } [ "," ] ] "}" .
 Field         = identifier [ ":" ContractName ] .
 RecordLiteral = TypeName "{" [ [ "..." Expression "," ] FieldValue { "," FieldValue } [ "," ] ] "}" .
 TypeName      = identifier [ "." identifier ] .
 FieldValue    = identifier ":" Expression .
-MethodDecl    = identifier "::" identifier "(" "self" { "," Parameter } [ "," ] ")" [ ContractName ] Block .
+MethodDecl    = [ "fun" ] identifier "::" identifier "(" "self" { "," Parameter } [ "," ] ")" [ ContractName ] Block .
 ```
 
-At package scope, `rec` introduces a named record; it remains a valid identifier elsewhere. `::` is one adjacent token used only to declare methods. Package and method selection still use `.`. A record name beginning with an uppercase Unicode letter is exported. For example, `Point { x: 3, y: 4 }` constructs a local record, and `geometry.Point { x: 3, y: 4 }` constructs an imported one.
+At package scope, `record` introduces a named record; it remains a valid identifier elsewhere. The legacy declaration spelling `rec` is deprecated but accepted. The formatter canonicalizes it to `record` only in declaration heads, leaving identifiers and literals unchanged. Methods use the same `fun` introducer as free functions: `fun Point::Sum(self)`. The legacy spelling without `fun` remains accepted and the formatter migrates it in declaration heads. `::` is one adjacent token used only to declare methods. Package and method selection still use `.`. A record name beginning with an uppercase Unicode letter is exported. For example, `Point { x: 3, y: 4 }` constructs a local record, and `geometry.Point { x: 3, y: 4 }` constructs an imported one.
 
-Without a base, a literal supplies every field exactly once. There are no defaults or positional constructors. Field expressions evaluate in the order written. A field annotation accepts the same contracts as a parameter and is checked during construction. A cycle of required record-typed fields is invalid: `rec Node { next: Node }` has no constructible leaf, and a cycle through several record declarations is invalid for the same reason. A field such as `children: List` does not form a required record edge and can be initialized with `[]`. Parenthesize an empty literal used directly in a control header, where its braces could otherwise start the body.
+Without a base, a literal supplies every field exactly once. There are no defaults or positional constructors. Field expressions evaluate in the order written. A field annotation accepts the same contracts as a parameter and is checked during construction. A cycle of required record-typed fields is invalid: `record Node { next: Node }` has no constructible leaf, and a cycle through several record declarations is invalid for the same reason. A field such as `children: List` does not form a required record edge and can be initialized with `[]`. Parenthesize an empty literal used directly in a control header, where its braces could otherwise start the body.
 
 `Point { ...p, x: 10 }` creates a new `Point` without changing `p`. The type
 name is required. The single base expression comes first and is evaluated
@@ -182,12 +182,12 @@ IfStmt  = "if" Expression Block { "elseif" Expression Block }
           [ "else" Block ] .
 ForStmt = "for" ( Expression
           | identifier [ "," identifier ] ":=" Expression ) Block .
-RetStmt = "ret" [ Expression ] .
+RetStmt = ( "return" | "ret" ) [ Expression ] .
 ```
 
 Conditions must be Boolean. A conditional loop reevaluates its condition before each iteration; a collection loop evaluates its input once. A list or string can yield a value or an index and value; a dictionary yields its key or key and value. Sets, ranges, and stream loops take one binding. An inclusive integer range `start..end` defaults to a step of 1 or −1 toward the endpoint and includes it when the step lands on it. An explicit step must be nonzero and point toward the endpoint. A half-open integer range `start..<end` includes the start, excludes the end, and always ascends by one. It yields no values when the start is at or above the end. Its two bounds evaluate once, left to right. It does not take a third operand.
 
-`break` ends the innermost loop in the current function; `continue` advances it. Neither is legal outside a loop. `ret` returns from the current function; a bare `ret` or falling off the end returns `null`. The checker rejects provably unreachable statements, for example a statement after an unconditional `ret` in the same block.
+`break` ends the innermost loop in the current function; `continue` advances it. Neither is legal outside a loop. `return` returns from the current function. The deprecated spelling `ret` is accepted with identical semantics; the formatter migrates it to `return`. Both spellings are reserved, so a previously valid identifier named `return` must be renamed. A bare `return` or falling off the end returns `null`; the final expression is never an implicit result. The checker rejects provably unreachable statements, for example a statement after an unconditional `return` in the same block.
 
 ### Ordinary match
 
@@ -244,8 +244,8 @@ enum Event { Start, Retry }
 
 fun Describe(event: Event) String {
     match event {
-        case Event.Start { ret "start" }
-        case Event.Retry { ret "retry" }
+        case Event.Start { return "start" }
+        case Event.Retry { return "retry" }
     }
 }
 
@@ -277,8 +277,17 @@ fun Main() {
 
 ## Tests, diagnostics, and host effects
 
-A package may declare `test "description" { … }` blocks. A property test takes one `Int` input: `(n: Int)` generates seeded inputs; `(n := 2..100)` enumerates the declared range in source order. Exhaustive ranges use literal bounds, contain 1–256 cases, and never fall back to sampling. A property fails with `N5003` if no input reaches an assertion. Seeded assertion failures can report a smaller input without replacing the original replay. An ordinary run parses but does not execute tests. `nutria test` discovers tests in the entry package, not its imports. See [testing](testing.md) for isolation, declared fixtures, and exact replay.
+The native CLI can use [effect inspection](effects.md) to summarize
+possible program effects without executing it. The
+[collection transform APIs](experimental-parallel.md) expose sequential
+Map/Filter and explicit ParallelMap/ParallelFilter. Explicit parallel
+requests preserve source order, verify callback effects and scalar
+eligibility, and may execute sequentially. They are script APIs; embedding
+and REPL reject explicit parallel requests, and WASM runs a guarded
+sequential fallback. There is no automatic parallelization.
 
-`nutria --check` parses and checks names without running the program. Direct calls to named Nutria functions in the current package or a local import are also checked for argument count (`N3025`). Calls through values and methods use the same code if the count is wrong at runtime; this check does not infer their targets or validate general standard-library arity. The checker also reports N3027 for incompatible literal operands to `+`, `-`, `*`, `/`, and `%`. It does not evaluate arithmetic, infer operand types through variables, or report division by zero or overflow ahead of execution. Missing fields and methods report N3026 at the member name. The checker catches them while the receiver is known to hold a particular record, including from an explicit contract. A potentially type-changing reassignment can invalidate that knowledge. The checker also rejects provable mismatches with named record, enum, and `datetime.Timestamp` contracts at arguments, record fields, and returns. It recognizes direct calls to the standard datetime `Parse` and `TryParse` functions as returning a timestamp and a Result respectively on successful execution, without evaluating their inputs or inferring a Result payload type. It does not infer return types from unannotated function bodies; values it cannot prove are still checked at runtime. It also checks statically resolved `text.Format` calls with literal templates for malformed placeholders and the wrong number of values. Dynamic errors are checked when their operations are evaluated. Ordinary bad input can be returned by a `Try` API; exceeding a resource or permission boundary can still be fatal. See [diagnostics](diagnostics.md) for formats and source locations.
+A package may declare `test "description" { … }` blocks. One seeded parameter `(n: Int)` generates seeded Int inputs. An explicitly exhaustive property declares one or more finite domains with `:=`: signed literal integer ranges, `Bool` (false then true), or a local/imported enum (variants in declaration order). The Cartesian product runs in parameter order, rightmost parameter advancing first. Empty ranges, invalid domains, mixed seeded/exhaustive parameters, and products exceeding 256 cases are rejected before execution (`N2011` for invalid domains); cardinality is checked without generating cases. Each exhaustive case must reach an assertion or fail with `N5003`, even if another case asserted. Seeded properties instead fail if no input reaches an assertion. Seeded assertion failures can report a smaller input without replacing the original replay. An ordinary run parses but does not execute tests. `nutria test` discovers tests in the entry package, not its imports. See [testing](testing.md) for isolation, declared fixtures, and exact-value replay.
 
-Native CLI HTTPS, host environment reads, and file reads require explicit runner grants. Data file grants name exact paths relative to the entry script directory. Go embedding uses host-supplied adapters and per-run grants instead; the Playground cannot access the host filesystem, environment, or live network. Host stdin is exposed through dedicated native APIs, not through the Playground. Execution and input limits remain in force even when a capability is granted. These controls are not a sandbox for hostile code. See [network access](network.md) and the [runtime reference](runtime.md) for the capability and limit details.
+`nutria --check` parses and checks names without running the program. Direct calls to named Nutria functions in the current package or a local import are also checked for argument count (`N3025`). Calls through values and methods use the same code if the count is wrong at runtime; this check does not infer their targets or validate general standard-library arity. The checker also reports N3027 for incompatible literal operands to `+`, `-`, `*`, `/`, and `%`. It does not evaluate arithmetic, generally diagnose incompatible operands inferred through variables, or report division by zero or overflow ahead of execution. Missing fields and methods report N3026 at the member name. The checker catches them while the receiver is known to hold a particular record, including from an explicit contract. A potentially type-changing reassignment can invalidate that knowledge. The checker also rejects provable mismatches with named record, enum, and `datetime.Timestamp` contracts at arguments, record fields, and returns, and with built-in return contracts. Built-in return proofs use known outer kinds from literals, typed parameters, direct local bindings, resolved field and return contracts, and simple operators when their operand kinds establish a result kind. Reassignment and potential loop writes discard stale facts. List, Dict, Set, and Tuple proofs concern only the outer kind; built-in parameter and field contracts remain runtime-checked. It recognizes direct calls to standard datetime `Parse` and `Now` as returning a timestamp on success, and `TryParse` as returning a Result, without evaluating inputs, accessing the clock, or inferring a Result payload type. It does not infer return types from unannotated function bodies; values it cannot prove are still checked at runtime. It also checks statically resolved `text.Format` calls with literal templates for malformed placeholders and the wrong number of values. Dynamic errors are checked when their operations are evaluated. Ordinary bad input can be returned by a `Try` API; exceeding a resource or permission boundary can still be fatal. See [diagnostics](diagnostics.md) for formats and source locations.
+
+Native CLI HTTPS, host environment reads, and file reads require explicit runner grants. Data file grants name exact paths relative to the entry script directory. Go embedding uses host-supplied adapters and per-run grants instead, including [explicitly registered Go callbacks](host-adapters.md); the Playground cannot access the host filesystem, environment, or live network. Host stdin is exposed through dedicated native APIs, not through the Playground. Execution and input limits remain in force even when a capability is granted. These controls are not a sandbox for hostile code. See [network access](network.md) and the [runtime reference](runtime.md) for the capability and limit details.

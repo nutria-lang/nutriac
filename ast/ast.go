@@ -11,15 +11,17 @@ type Program struct {
 	Tests     []Test
 }
 type Test struct {
-	Name   token.Token
-	Input  *token.Token // one Int for parameterized tests
-	Domain *TestDomain  // nil selects seeded generation
-	Body   []Stmt
+	Name    token.Token
+	Inputs  []token.Token
+	Domains []TestDomain // nil selects seeded generation for a single Int input
+	Body    []Stmt
 }
 
-// TestDomain is a nonempty integer interval in source order, both ends included.
+// TestDomain is a finite named domain or a nonempty integer interval in source order.
 type TestDomain struct {
 	First, Last int64
+	Name        token.Token // Bool or a local/imported enum; empty for an integer range
+	At          token.Pos
 }
 
 const MaxPropertyCases = 256
@@ -59,12 +61,20 @@ type Stmt struct {
 	Kind       string
 	At         token.Pos
 	Names      []token.Token
-	Op         string // underlying operator for compound assignment
+	Op         string // compound assignment operator; canonical return spelling for diagnostics
 	Target     *Expr
 	Value      *Expr
 	Body, Else []Stmt
 	Match      *ResultMatch
 	Cases      []ValueMatchArm
+}
+
+// ReturnKeyword preserves the actual source spelling for diagnostic spans.
+func (s *Stmt) ReturnKeyword() string {
+	if s.Op == "return" {
+		return "return"
+	}
+	return "ret"
 }
 
 // ValueMatchArm is a scalar, enum variant, outer type, or flat tuple pattern.
