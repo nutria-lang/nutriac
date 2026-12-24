@@ -111,7 +111,10 @@ jobs:
           go test -race -tags 'nutria_experimental_tail nutria_experimental_vm nutria_experimental_typed_loop nutria_experimental_parallel' ./compiler -run '^Test(Tail|Hybrid|BytecodeParallel)' -count=1
           bin="$RUNNER_TEMP/nutria-experimental-tail"
           CGO_ENABLED=0 go build -tags 'nutria_experimental_tail nutria_experimental_vm' -o "$bin" ./cmd/nutria
-          cat > "$RUNNER_TEMP/tail-squares.nutria" <<'NUTRIA'
+          # Nutria loads sibling package files; isolate this smoke fixture.
+          example_dir=$(mktemp -d "$RUNNER_TEMP/tco-fixture.XXXXXX")
+          example="$example_dir/main.nutria"
+          cat > "$example" <<'NUTRIA'
           pkg main
           fun SumSquares(sum, n) {
               if n > 10000 { return sum }
@@ -119,9 +122,11 @@ jobs:
           }
           fun Main() { Println(SumSquares(0,1)) }
           NUTRIA
-          example="$RUNNER_TEMP/tail-squares.nutria"
-          test "$("$bin" "$example")" = '333383335000'
-          test "$("$bin" --experimental-vm "$example")" = '333383335000'
+          # Standalone assignments preserve the program's exit status.
+          result=$("$bin" "$example")
+          test "$result" = '333383335000'
+          result=$("$bin" --experimental-vm "$example")
+          test "$result" = '333383335000'
       - name: Verify the CLI from outside the repository
         shell: bash
         run: |
