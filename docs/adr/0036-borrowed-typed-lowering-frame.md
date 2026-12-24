@@ -1,6 +1,6 @@
 # ADR 0036: Borrow the runtime frame during typed lowering
 
-**Status:** Proposed fix to the experimental typed executor; no default
+**Status:** Experimental fix (merged PR #102); no default
 activation change.
 
 **Source:** Regression on merged hybrid [3d3388c](https://github.com/nutria-lang/nutriac/commit/3d3388c6c7240dfb03ea7550f6b82d3a82136e5e).

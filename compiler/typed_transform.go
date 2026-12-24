@@ -148,6 +148,11 @@ func (m *machine) tryTypedTransform(at token.Pos, xs *list, fn *function, filter
 	}
 	p := lowerTypedTransform(fn, xs.items[0], filter)
 	if p == nil {
+		// Keep the experimental branch plan out of ordinary builds and
+		// preserve the straight-line plan layout and worker hot path.
+		if typedConditionalTransformEnabled {
+			return m.tryConditionalTransform(at, xs, fn, filter, parallel)
+		}
 		return nil, false
 	}
 	remaining := DefaultRunSteps + m.stepBudgetDelta - m.steps
