@@ -48,6 +48,7 @@ They are not new language requirements or guarantees of universal speedups.
 | [0036](0036-borrowed-typed-lowering-frame.md) | Borrow the runtime frame explicitly during typed lowering | Experimental (merged PR #102) |
 | [0037](0037-typed-conditional-collection-callbacks.md) | Prove complete scalar conditional returns with exact dynamic path metering | Experimental (issue #92) |
 | [0038](0038-specialized-numeric-list-storage.md) | Investigate homogeneous numeric backing for mutable Lists | Proposed; isolated feasibility |
+| [0039](0039-direct-self-tail-calls.md) | Reuse physical frames for direct self-tail calls | Experimental (issue #111) |
 
 ## How to maintain these records
 

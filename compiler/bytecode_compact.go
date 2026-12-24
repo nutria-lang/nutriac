@@ -85,11 +85,6 @@ func (m *machine) meterBytecode(p *bytecodePlan, ins bcInstr, base int) {
 		}
 		return
 	}
-	limit := DefaultRunSteps + m.stepBudgetDelta
-	if m.embedded == nil && n <= limit-m.steps && base+int(ins.maxDepth) <= maxEvalNesting {
-		m.steps += n
-		return
-	}
 	// Replay original step events on a tight budget or near the depth
 	// ceiling. For each event, the budget check precedes the depth check.
 	for _, check := range p.stepSites[int(ins.first) : int(ins.first)+n] {

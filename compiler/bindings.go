@@ -470,6 +470,16 @@ func (m *machine) validateBindingsIn(fn *function, visible map[string]token.Pos)
 			kind := s.Kind
 			switch s.Kind {
 			case "ret":
+				// Only whole direct returns may cache a named function.
+				// Exclude loop bodies, which consume return signals themselves.
+				if e := s.Value; tailEnabled && m.check == nil && len(scopes) == 0 && loopDepth == 0 &&
+					e != nil && e.Kind == "call" && len(e.Args)-1 == len(fn.decl.Params) && e.Args[0].Kind == "identifier" &&
+					!fn.anonymous && fn.decl.Receiver.Text == "" && directCallTarget(e.Args[0], fn, visible) == fn {
+					if m.knownCalls == nil {
+						m.knownCalls = make(map[*ast.Expr]any)
+					}
+					m.knownCalls[e] = fn
+				}
 				if checkValueFacts && contractFn.decl.Return != nil {
 					want := proofFromContract(contractFn.returnRecord, contractFn.returnEnum, contractFn.decl.Return.Type.Text, contractFn.returnTimestamp)
 					if want != (nominalProof{}) {
