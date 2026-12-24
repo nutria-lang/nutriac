@@ -22,22 +22,22 @@ jobs:
       - run: go vet ./...
       - run: go test ./...
       - name: Race-check default collection transforms
-        run: go test -race ./compiler -run '^Test(Parallel|TypedTransform|FilterExactBacking|FilterFailureReplay|MapFilter)'
+        run: go test -race ./compiler -run '^Test(Parallel|TypedTransform|FilterExactBacking|FilterFailureReplay|MapFilter|JSONNumericFastPath)'
       - name: Verify isolated typed-loop research without cgo or LLVM
         run: CGO_ENABLED=0 go test -tags nutria_experimental_typed_loop ./...
       - name: Verify historical combined-tag collection profile
         run: CGO_ENABLED=0 go test -tags 'nutria_experimental_parallel nutria_experimental_typed_loop' ./compiler
-      - name: Run default collection parity on JavaScript WASM
+      - name: Run default collection and numeric JSON parity on JavaScript WASM
         shell: bash
         run: |
           runner="$(go env GOROOT)/lib/wasm/go_js_wasm_exec"
           if [ ! -x "$runner" ]; then
             runner="$(go env GOROOT)/misc/wasm/go_js_wasm_exec"
           fi
-          GOOS=js GOARCH=wasm CGO_ENABLED=0 go test -exec "$runner" ./compiler -run '^Test(Parallel|TypedTransform|FilterExactBacking|FilterFailureReplay|MapFilter)' -count=1
+          GOOS=js GOARCH=wasm CGO_ENABLED=0 go test -exec "$runner" ./compiler -run '^Test(Parallel|TypedTransform|FilterExactBacking|FilterFailureReplay|MapFilter|JSONNumericFastPath)' -count=1
           GOOS=js GOARCH=wasm CGO_ENABLED=0 go test -tags nutria_experimental_conditional_transform -exec "$runner" ./compiler -run '^TestTypedConditional' -count=1
           GOOS=js GOARCH=wasm CGO_ENABLED=0 go test -tags 'nutria_experimental_tail nutria_experimental_vm' -exec "$runner" ./compiler -run '^TestTail' -count=1
-      - name: Run default collection parity on WASI
+      - name: Run default collection and numeric JSON parity on WASI
         shell: bash
         run: |
           # Pin the official release and verify its published SHA-256.
@@ -51,7 +51,7 @@ jobs:
           "$RUNNER_TEMP/wasmtime/wasmtime" run -W max-wasm-stack=8388608 \
             --dir "$RUNNER_TEMP/wasi-fixtures::/tmp" --dir "$RUNNER_TEMP/wasi-fixtures::." \
             --env TMPDIR=/tmp --env PWD=/tmp "$RUNNER_TEMP/parallel-wasi.test" \
-            -test.run='^Test(Parallel|TypedTransform|FilterExactBacking|FilterFailureReplay|MapFilter)' -test.count=1 -test.timeout=90s
+            -test.run='^Test(Parallel|TypedTransform|FilterExactBacking|FilterFailureReplay|MapFilter|JSONNumericFastPath)' -test.count=1 -test.timeout=90s
           GOOS=wasip1 GOARCH=wasm CGO_ENABLED=0 go test -tags nutria_experimental_conditional_transform -c -o "$RUNNER_TEMP/conditional-wasi.test" ./compiler
           "$RUNNER_TEMP/wasmtime/wasmtime" run -W max-wasm-stack=8388608 \
             --dir "$RUNNER_TEMP/wasi-fixtures::/tmp" --dir "$RUNNER_TEMP/wasi-fixtures::." \
