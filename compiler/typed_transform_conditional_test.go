@@ -40,16 +40,56 @@ fun Changed(x) { if x>0 { x+=1 }; return x }
 fun NoisyBranch(x) { if x>0 { return x }; Println(x); return x }
 `
 
+func conditionalTestItems(items []any) []any {
+	out := make([]any, conditionalTransformMinItems)
+	for i := range out {
+		out[i] = items[i%len(items)]
+	}
+	return out
+}
+
+func TestTypedConditionalTransformCrossover(t *testing.T) {
+	m, pkg, at := parallelMachine(t, conditionalFixture)
+	for _, n := range []int{0, 7, 8, 16, 32, 63, 64, 65, 128} {
+		items := make([]any, n)
+		for i := range items {
+			items[i] = int64(5000 + i)
+		}
+		for _, tc := range []struct {
+			name    string
+			filter  bool
+			minimum int
+		}{
+			{"Tier", false, 64}, {"Predicate", true, 64},
+			{"Square", false, 8}, {"Even", true, 8},
+		} {
+			for _, workers := range []int{0, 4} {
+				xs := &list{items: items}
+				args := []any{xs, pkg.funcs[tc.name]}
+				m.steps, m.typedTransformDisabled, m.parallelWorkers = 0, true, -1
+				want, werr := attemptTransform(m, at, args, tc.filter, false)
+				steps := m.steps
+				m.steps, m.typedTransformDisabled, m.parallelWorkers, m.typedTransformHits = 0, false, workers, 0
+				got, err := attemptTransform(m, at, args, tc.filter, workers != 0)
+				hit := m.typedTransformHits == 1
+				if err != nil || werr != nil || !reflect.DeepEqual(want, got) || m.steps != steps || hit != (n >= tc.minimum) || xs.mapping != 0 {
+					t.Fatalf("%s n=%d workers=%d hits=%d steps=%d/%d errors=%v/%v", tc.name, n, workers, m.typedTransformHits, m.steps, steps, err, werr)
+				}
+			}
+		}
+	}
+}
+
 func TestTypedConditionalTransformParity(t *testing.T) {
 	m, pkg, at := parallelMachine(t, conditionalFixture)
-	values := typedTestItems([]any{int64(326), int64(4999), int64(5000), int64(5001), int64(9999), int64(10000), int64(18823), int64(0)})
+	values := conditionalTestItems([]any{int64(326), int64(4999), int64(5000), int64(5001), int64(9999), int64(10000), int64(18823), int64(0)})
 	for _, tc := range []struct {
 		name   string
 		filter bool
 		items  []any
 	}{
 		{"Tier", false, values}, {"Predicate", true, values}, {"Predicate", false, values},
-		{"FloatTier", false, typedTestItems([]any{0.0, math.Copysign(0, -1), -2.0, 0.25, 20.0})},
+		{"FloatTier", false, conditionalTestItems([]any{0.0, math.Copysign(0, -1), -2.0, 0.25, 20.0})},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			xs := &list{items: append([]any(nil), tc.items...)}
@@ -100,9 +140,9 @@ func TestTypedConditionalTransformExactBudgetAndFailure(t *testing.T) {
 		{"Tier", false, []any{int64(5000), int64(5001), float64(10000), int64(5000), int64(0), int64(42), int64(2), int64(1)}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			xs := &list{items: tc.items}
+			xs := &list{items: conditionalTestItems(tc.items)}
 			args := []any{xs, pkg.funcs[tc.name]}
-			for limit := 1; limit <= 200; limit++ {
+			for limit := 1; limit <= 1200; limit++ {
 				m.steps, m.stepBudgetDelta, m.typedTransformDisabled, m.parallelWorkers = 0, limit-DefaultRunSteps, true, -1
 				want, werr := attemptTransform(m, at, args, tc.filter, false)
 				steps := m.steps
@@ -129,7 +169,7 @@ func TestTypedConditionalRejectsUnsupportedPaths(t *testing.T) {
 
 func TestTypedConditionalParallelRejectsEffectfulBranch(t *testing.T) {
 	m, pkg, at := parallelMachine(t, conditionalFixture)
-	items := typedTestItems([]any{int64(1)})
+	items := conditionalTestItems([]any{int64(1)})
 	// The effectful branch cannot happen for these inputs, but the
 	// parallel API requires a proof across all paths, not observed inputs.
 	xs := &list{items: items}

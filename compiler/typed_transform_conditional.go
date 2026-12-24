@@ -208,11 +208,19 @@ func (p *conditionalTransformPlan) conditionalChunk(items []any, out []any, sele
 	return count, steps, true
 }
 
+// Cold conditional lowering is materially more expensive than straight-line
+// planning. Keep its admission threshold independent of the eight-item
+// straight-line minimum; reject before allocating a conditional plan.
+const conditionalTransformMinItems = 64
+
 // The entry point is reachable only in the opt-in build after the regular
 // transform entry guards have passed. Use the same worker-count policy,
 // result compaction and guarded replay; keep the ordinary plan/worker
 // layout unchanged until this experiment is considered for graduation.
 func (m *machine) tryConditionalTransform(at token.Pos, xs *list, fn *function, filter, parallel bool) (*list, bool) {
+	if len(xs.items) < conditionalTransformMinItems {
+		return nil, false
+	}
 	p := lowerConditionalTypedTransform(fn, xs.items[0], filter)
 	if p == nil {
 		return nil, false

@@ -27,7 +27,9 @@ Filter's required Bool result remain checked.
 
 ```mermaid
 flowchart TD
-    A[Scalar collection callback] --> B{Supported complete return paths?}
+    A[Scalar collection callback] --> S{At least 64 items?}
+    S -->|No| C[Reference transform]
+    S -->|Yes| B{Supported complete return paths?}
     B -->|No| C[Reference transform]
     B -->|Yes| D[Typed forward-only branches and return slot]
     D --> E[Prove min/max path cost]
@@ -52,7 +54,8 @@ steps, replay in source order with existing purity, cancellation,
 worker-isolation and diagnostics. No new syntax, user-visible plan type
 or parallel scheduling controls.
 
-Ordinary straight-line Map/Filter remains on its existing fast path.
+Ordinary straight-line Map/Filter remains on its existing eight-item fast path.
+Conditional admission requires at least 64 items before lowering a plan.
 Small, mixed/unsupported inputs, embedded contexts and worker replay retain
 the existing guards. JS/WASM and WASI use the existing serial worker policy.
 The tagged feature remains opt-in until correctness, real-data results,
@@ -169,3 +172,38 @@ Matched local stripped builds without VCS metadata: ordinary before/after
 7,988,146 raw bytes, 3,429,467 → 3,429,502 gzip B; tagged candidate
 8,004,994 raw / 3,437,403 gzip B. The tagged experiment is not distributed
 within the regular cap. Exact signed-tree release checks remain authoritative.
+
+## Cold-planning crossover follow-up
+
+A review found that conditional plans regress eight- through 32-item
+collections on the reviewer's machine. Do not share the eight-item
+straight-line minimum: conditional lowering also allocates control-flow,
+return-slot and path-cost metadata. Skip it before plan construction for
+lists shorter than 64. Straight-line callbacks still specialize at eight.
+The explicit parallel API retains its normal proof, input validation and
+guarded serial fallback below the conditional threshold.
+
+Five balanced-order 40-ms blocks on Apple M1, Go 1.27.4, using fixed
+prefixes of the same Diamonds price projection (not a different dataset).
+Complete serial transform, including planning and result materialization.
+Tag off, original opt-in and updated opt-in medians in microseconds:
+
+| Items | Tier Map off | Original | Updated | Branch Filter off | Original | Updated |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 8 | 2.733 | 5.725 | 2.642 | 2.457 | 5.674 | 2.385 |
+| 16 | 5.281 | 6.112 | 5.279 | 4.913 | 5.897 | 4.851 |
+| 32 | 10.624 | 6.919 | 10.357 | 9.706 | 6.528 | 9.515 |
+| 64 | 20.467 | 8.592 | 8.619 | 19.296 | 7.866 | 7.860 |
+| 128 | 42.140 | 11.752 | 11.819 | 38.211 | 10.372 | 10.390 |
+| 256 | 82.725 | 18.106 | 18.135 | 76.458 | 15.465 | 15.406 |
+
+This intentionally forgoes a small-cohort gain at 32 on this machine to
+avoid the observed cross-machine regression. At 64, speedups remain
+2.37x and 2.45x, respectively. The short-list allocation counts and billed
+steps equal tag-off; straight-line controls retain their typed hit at eight
+and unchanged allocation counts. No new caching or activation policy.
+The threshold is a conservative experimental heuristic, not a universal
+crossover guarantee. Regression tests assert boundaries 7/8 and 63/64/65,
+Map/Filter and explicit parallel entry points. Existing conditional parity,
+fallibility, mixed types and budget tests use full 64-item inputs so they
+continue to exercise specialization, not only the short-list fallback.
