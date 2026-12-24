@@ -140,3 +140,32 @@ change.
 [ADR 0034](0034-hybrid-executor-selection.md),
 [conditional lowering and execution](../../compiler/typed_transform_conditional.go),
 [parity tests](../../compiler/typed_transform_conditional_test.go).
+
+## Isolation follow-up
+
+The first opt-in implementation still changed the ordinary transform
+plan struct and the signed Darwin arm64 default gzip binary exceeded
+the fixed 7% cap by 157 bytes. Preserve the shipping straight-line plan
+and worker path unchanged. The final prototype connects to a separate
+conditional plan only when the ordinary path declines, behind a
+compile-time-eliminated hook; the conditional plan and executor are not
+compiled at all without the explicit tag. The two paths continue to use
+the same existing worker-count policy, checked scalar IR, result
+compaction and guarded reference replay. Consolidation of the worker
+orchestration is a later graduation decision, not a default-runtime
+change needed by this experiment.
+
+The five-block table above measures the initial prototype. Three further
+randomized paired blocks confirmed the isolated candidate: Tier Map
+2.968 ms, four-slot ParallelMap 0.935 ms; Branch Filter 2.329 ms,
+four-slot ParallelFilter 0.752 ms, with the exact same billed steps,
+typed hits, and result parity. The before-arm timings in the second
+session show appreciable machine noise, so use the original five-block
+comparison rather than claiming a larger speedup from the noisier baseline.
+The ordinary tax/cheap-filter allocation counts return to identical
+pre-experiment counts even in the enabled profile.
+
+Matched local stripped builds without VCS metadata: ordinary before/after
+7,988,146 raw bytes, 3,429,467 → 3,429,502 gzip B; tagged candidate
+8,004,994 raw / 3,437,403 gzip B. The tagged experiment is not distributed
+within the regular cap. Exact signed-tree release checks remain authoritative.

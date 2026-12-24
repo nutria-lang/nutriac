@@ -54,8 +54,8 @@ func TestTypedConditionalTransformParity(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			xs := &list{items: append([]any(nil), tc.items...)}
 			args := []any{xs, pkg.funcs[tc.name]}
-			p := lowerTypedTransform(pkg.funcs[tc.name], xs.items[0], tc.filter)
-			if p == nil || !p.conditional || int(p.minSteps) >= p.steps {
+			p := lowerConditionalTypedTransform(pkg.funcs[tc.name], xs.items[0], tc.filter)
+			if p == nil || p.minSteps >= p.maxSteps {
 				t.Fatalf("missing variable-path typed plan: %+v", p)
 			}
 			m.steps, m.typedTransformDisabled = 0, true
@@ -121,7 +121,7 @@ func TestTypedConditionalTransformExactBudgetAndFailure(t *testing.T) {
 func TestTypedConditionalRejectsUnsupportedPaths(t *testing.T) {
 	_, pkg, _ := parallelMachine(t, conditionalFixture)
 	for _, name := range []string{"Mixed", "Incomplete", "Called", "Changed", "NoisyBranch"} {
-		if p := lowerTypedTransform(pkg.funcs[name], int64(7), false); p != nil {
+		if p := lowerConditionalTypedTransform(pkg.funcs[name], int64(7), false); p != nil {
 			t.Fatalf("%s unexpectedly typed", name)
 		}
 	}
