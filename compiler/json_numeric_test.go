@@ -140,12 +140,25 @@ func TestJSONNumericFastPathResultAndOrder(t *testing.T) {
 func TestJSONNumericFastPathCancellation(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	data := []byte("[" + strings.Repeat("12345,", 1000) + "1]")
 	at := token.Pos{}
-	m := machine{embedded: &embeddedRun{ctx: ctx, done: ctx.Done()}}
-	_, failure := captureJSON91(func() any { return m.decodeJSON(at, data) })
-	if _, ok := failure.(embeddedCancellation); !ok || m.steps != 0 {
-		t.Fatalf("wanted immediate cancellation before decoding, got %#v steps=%d", failure, m.steps)
+	for _, data := range [][]byte{
+		[]byte("[" + strings.Repeat("12345,", 1000) + "1]"),
+		[]byte(strings.Repeat(" ", sourceLimit-3) + "[1]"),
+		[]byte(strings.Repeat(" ", sourceLimit-4) + "null"),
+	} {
+		for _, remaining := range []int{0, 1, 2, DefaultRunSteps} {
+			m := machine{stepBudgetDelta: remaining - DefaultRunSteps, embedded: &embeddedRun{ctx: ctx, done: ctx.Done()}}
+			_, failure := captureJSON91(func() any { return m.decodeJSON(at, data) })
+			if _, ok := failure.(embeddedCancellation); !ok || m.steps != 0 {
+				t.Fatalf("wanted immediate cancellation before decoding, got %#v steps=%d", failure, m.steps)
+			}
+		}
+		// Even an ineligible input must see cancellation before probing it.
+		m := machine{embedded: &embeddedRun{ctx: ctx, done: ctx.Done()}}
+		_, failure := captureJSON91(func() any { return m.decodeFlatJSONNumbers(at, data) })
+		if _, ok := failure.(embeddedCancellation); !ok || m.steps != 0 {
+			t.Fatalf("probe did not check cancellation before eligibility: %#v steps=%d", failure, m.steps)
+		}
 	}
 }
 

@@ -11,18 +11,21 @@ import (
 // Probe a complete flat numeric array. The reference decoder handles
 // malformed input, other value types, and insufficient budgets.
 func (m *machine) decodeFlatJSONNumbers(at token.Pos, data []byte) *list {
+	left := DefaultRunSteps + m.stepBudgetDelta - m.steps
+	if left < 2 {
+		return nil // the reference reader preserves failure ordering
+	}
+	m.charge(at, 0) // cancellation before any input scan
 	trim := bytes.TrimSpace(data)
 	if len(trim) < 2 || trim[0] != '[' || trim[len(trim)-1] != ']' {
 		return nil
 	}
 	body := bytes.TrimSpace(trim[1 : len(trim)-1])
-	left := DefaultRunSteps + m.stepBudgetDelta - m.steps
 	// Every non-number JSON value begins with one of [, {, ", n, f, t.
 	// The original bytes must still pass the authoritative JSON grammar.
 	if len(body) == 0 || len(body)/32 >= left || bytes.ContainsAny(body, "[{\"nft") {
 		return nil
 	}
-	m.charge(at, 0) // cancellation before the bounded grammar validation
 	count := bytes.Count(body, []byte{','}) + 1
 	if count >= left || !json.Valid(data) {
 		return nil
