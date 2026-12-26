@@ -236,3 +236,48 @@ func TestTokenReservationNewlinesAndQuotedMarkers(t *testing.T) {
 		})
 	}
 }
+
+func TestProbeSourceRetentionBounded(t *testing.T) {
+	for _, tc := range []struct {
+		name, src  string
+		normalized int
+		retained   bool
+	}{
+		{"below eligibility", strings.Repeat("a", 383), 383, false},
+		{"eligible minimum", strings.Repeat("a", 384), 384, true},
+		{"eligible Unicode upper bound", "\ufeff" + strings.Repeat("界", 2048), 2048, true},
+		{"above eligibility", strings.Repeat("a", 2049), 2049, false},
+		{"large normalized CRLF", strings.Repeat("let x = 1\r\n", 25000), 250000, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, err := newScanner("test", tc.src)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(s.runes) != tc.normalized || (s.source != "") != tc.retained {
+				t.Fatalf("normalized runes %d, retained %d bytes; want %d, retained=%t", len(s.runes), len(s.source), tc.normalized, tc.retained)
+			}
+		})
+	}
+}
+
+func TestManyQuotedTokensBeforeFirstComment(t *testing.T) {
+	src := "pkg main\nfun Main() {\nlet n = 1+2+3+4+5\n" + strings.Repeat("Println(\"\")\n", 100) + "}\n"
+	// The first slash appears only after every quoted token; ensure
+	// skipping quotes does not lose the eventual real comment estimate.
+	commented := src + "//" + strings.Repeat("x", 600)
+	first, err := Scan("test", src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := Scan("test", commented)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(first) != len(second) || !reflect.DeepEqual(first[:len(first)-1], second[:len(second)-1]) {
+		t.Fatal("comment changed program token stream")
+	}
+	if cap(first) != cap(second) {
+		t.Fatalf("long trailing comment changed token capacity: %d vs %d", cap(first), cap(second))
+	}
+}

@@ -107,3 +107,19 @@ growth can mask the regression.
 The final byte-search refinement retains the previous PR allocation bytes and
 counts across all five pinned Scan/Parse workloads; three randomized paired
 70 ms blocks had timing differences within 2%.
+
+A second review found overlapping slash searches on quote-heavy inputs
+and retention of a normalized source copy even when a large file could
+never use the probe. The final implementation retains the normalized
+string only for 384–2,048 normalized runes. One initial no-slash fast path
+and a forward-only quote/slash search bound marker probing to linear work
+in the eligible suffix. The 100-quote hint-only probe fell from about
+2.53 to 1.64 µs and the 500-empty-string stress probe from 11.9 to
+6.23 µs (two 100 ms runs, Apple M1). Both probes allocated zero bytes.
+The scanner no longer retains the 2.5 MB normalized string on the
+large CRLF witness after constructing its rune buffer; this is a live
+reference reduction, not a claim about cumulative allocation traffic.
+
+Three randomized paired 70 ms blocks on the five pinned ordinary programs
+showed identical Scan/Parse allocation bytes and counts and all timing
+changes within 2% of the preceding revision.

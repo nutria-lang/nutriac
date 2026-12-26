@@ -31,7 +31,13 @@ func newScanner(file, src string) (scanner, error) {
 	}
 	src = strings.ReplaceAll(strings.ReplaceAll(src, "\r\n", "\n"), "\r", "\n")
 	src = strings.TrimPrefix(src, "\ufeff")
-	return scanner{runes: []rune(src), source: src, pos: at}, nil
+	runes := []rune(src)
+	// The probe runs only on small sources with a substantial unread suffix.
+	// Do not keep a second large normalized source buffer live.
+	if len(runes) < 384 || len(runes) > 2048 {
+		src = ""
+	}
+	return scanner{runes: runes, source: src, pos: at}, nil
 }
 
 func Scan(file, src string) ([]token.Token, error) {
@@ -172,14 +178,15 @@ func (s *scanner) estimatedTokenSlots() int {
 	trimmed := strings.TrimRight(src, " \t")
 	remaining -= len(src) - len(trimmed)
 	src = trimmed
+	// One cheap no-slash fast path, then a forward-only probe. Never
+	// search ahead to the same slash repeatedly while skipping quotes.
+	if strings.IndexByte(src, '/') < 0 {
+		return max(0, remaining) / 3
+	}
 	for {
-		i := strings.IndexByte(src, '/')
+		i := strings.IndexAny(src, `/"`)
 		if i < 0 || i+1 >= len(src) {
 			break
-		}
-		// Skip quoted tokens before the next possible comment opener.
-		if q := strings.IndexByte(src[:i], '"'); q >= 0 {
-			i = q
 		}
 		src = src[i:]
 		if src[0] == '"' {
