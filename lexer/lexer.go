@@ -139,10 +139,11 @@ func (s *scanner) emit(k token.Kind, v string, at token.Pos) {
 		}
 	} else if len(s.out) == 16 && len(s.runes) <= 2048 {
 		remaining := len(s.runes) - s.i
+		capacity := 16 + remaining/3
 		if remaining >= 384 {
-			remaining = s.estimatedTokenRunes()
+			capacity = 16 + s.estimatedTokenSlots()
 		}
-		capacity := min(512, 16+remaining/3)
+		capacity = min(512, capacity)
 		if capacity > 2*cap(s.out) {
 			out := make([]token.Token, len(s.out), capacity)
 			copy(out, s.out)
@@ -152,11 +153,11 @@ func (s *scanner) emit(k token.Kind, v string, at token.Pos) {
 	s.out = append(s.out, token.Token{Kind: k, Text: v, At: at, End: s.pos.Point()})
 }
 
-// Estimate only the allocation hint, not the token stream. Long potential
-// comments (including comment-like text inside strings) and trailing
+// Estimate only the allocation hint, not the token stream. Long comments and trailing
 // horizontal whitespace can reduce the estimate. Normal append growth
 // handles underestimates. The caller bounds the normalized source to 2048 runes.
-func (s *scanner) estimatedTokenRunes() int {
+func (s *scanner) estimatedTokenSlots() int {
+	newlines := 0
 	remaining := len(s.runes) - s.i
 	at := s.i
 	if len(s.source) != len(s.runes) {
@@ -176,7 +177,32 @@ func (s *scanner) estimatedTokenRunes() int {
 		if i < 0 || i+1 >= len(src) {
 			break
 		}
+		// Skip quoted tokens before the next possible comment opener.
+		if q := strings.IndexByte(src[:i], '"'); q >= 0 {
+			i = q
+		}
 		src = src[i:]
+		if src[0] == '"' {
+			// Do not interpret comment markers inside a quoted token. Raw
+			// multiline strings use indentation-aware closing delimiters:
+			// conservatively stop probing the suffix rather than duplicate
+			// that lexer here.
+			if strings.HasPrefix(src, `"""`) {
+				break
+			}
+			j := 1
+			for j < len(src) && src[j] != '"' {
+				if src[j] == '\\' {
+					j++
+				}
+				j++
+			}
+			if j >= len(src) {
+				break
+			}
+			src = src[j+1:]
+			continue
+		}
 		var end int
 		switch src[1] {
 		case '/':
@@ -200,11 +226,12 @@ func (s *scanner) estimatedTokenRunes() int {
 		if end >= 128 {
 			// Block comment newlines are real tokens. Preserve their contribution.
 			part := src[:end]
-			remaining -= utf8.RuneCountInString(part) - strings.Count(part, "\n")
+			remaining -= utf8.RuneCountInString(part)
+			newlines += strings.Count(part, "\n")
 		}
 		src = src[end:]
 	}
-	return max(0, remaining)
+	return max(0, remaining)/3 + newlines
 }
 func digit(r rune) bool { return r >= '0' && r <= '9' }
 func ident(r rune) bool { return r == '_' || unicode.IsLetter(r) }

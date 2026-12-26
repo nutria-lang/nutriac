@@ -199,3 +199,40 @@ func TestCapacityHintDoesNotChangeScanning(t *testing.T) {
 		t.Fatalf("unexpected incomplete comment: incomplete=%t err=%v len=%d cap=%d", incomplete, err, len(got), cap(got))
 	}
 }
+
+// Preserve useful speculation when a newline-heavy comment emits real
+// tokens or comment markers are quoted. Assert the actual one-shot reserve
+// before later Go slice growth can hide an allocation regression.
+func TestTokenReservationNewlinesAndQuotedMarkers(t *testing.T) {
+	prefix := "pkg main\nfun Main() {\nlet n = 1+2+3+4+5\n"
+	dense := strings.Repeat("Println(n)       \n", 50) + "}"
+	for _, tc := range []struct{ name, src string }{
+		{"block comment newlines", prefix + "/*" + strings.Repeat("x\n", 800) + "*/\nPrintln(n)\n}"},
+		{"quoted block marker", prefix + "Println(\"/*\")\n" + dense},
+		{"escaped quote before marker", prefix + "Println(\"a\\\"/*\")\n" + dense},
+		{"quoted line marker", prefix + "Println(\"//\", " + strings.Repeat("n, ", 140) + "n)\n}"},
+		{"raw multiline marker", prefix + "Println(\"\"\"\n/*\n\"\"\")\n" + dense},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, err := newScanner("test", tc.src)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for len(s.out) < 17 && s.i < len(s.runes) {
+				if err := s.next(); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if len(s.out) < 17 {
+				t.Fatal("fixture does not reach the reserve")
+			}
+			want := min(512, 16+(len(s.runes)-s.i)/3)
+			if want <= 32 || cap(s.out) != want {
+				t.Fatalf("capacity %d, want original useful reserve %d", cap(s.out), want)
+			}
+			if _, err := Scan("test", tc.src); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
