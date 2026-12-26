@@ -423,3 +423,51 @@ func TestJSONPathRepeatedStringWorkLimit(t *testing.T) {
 		})
 	}
 }
+
+// Normalize exact escaped lengths, charge the sizing scan before it starts,
+// and reject byte-budget exhaustion before growing a path buffer.
+func TestJSONPathNormalizedPathBudget(t *testing.T) {
+	for _, tc := range []struct{ key, want string }{
+		{"plain", "$['plain']"},
+		{"", "$['']"},
+		{"café😀", "$['café😀']"},
+		{"'\\\b\f\n\r\t\x00\x1f😀", "$['\\'\\\\\\b\\f\\n\\r\\t\\u0000\\u001f😀']"},
+		{strings.Repeat("\x01", 900_000), "$['" + strings.Repeat("\\u0001", 900_000) + "']"},
+	} {
+		cost := len(tc.key) + len(tc.want)
+		m := &machine{stepBudgetDelta: 10_000_000 - DefaultRunSteps}
+		e := jpEvaluator{m: m, bytes: cost}
+		got := e.child(jpNode{path: "$"}, tc.key, int64(1), true)
+		if got.path != tc.want || e.bytes != 0 || got.value != int64(1) {
+			t.Fatalf("path or debit mismatch for %d-byte key: remaining=%d", len(tc.key), e.bytes)
+		}
+		for _, budget := range []int{len(tc.key) - 1, cost - 1} {
+			if budget < 0 {
+				continue
+			}
+			e := jpEvaluator{m: &machine{stepBudgetDelta: 10_000_000 - DefaultRunSteps}, bytes: budget}
+			_, failure := captureJSON91(func() any { return e.child(jpNode{path: "$"}, tc.key, int64(1), true) })
+			if d, ok := failure.(*token.Diagnostic); !ok || !strings.Contains(fmt.Sprint(d), "byte work/materialization limit exceeded") {
+				t.Fatalf("expected fatal byte limit for budget %d; got %v", budget, failure)
+			}
+		}
+	}
+
+	// A one-million-byte key whose characters expand sixfold exceeds the
+	// combined input-validation, lookup, sizing, and path-output allowance.
+	for _, n := range []int{900_000, 1_000_000} {
+		doc := newOrdered(false)
+		doc.put(strings.Repeat("\x01", n), int64(1))
+		m := &machine{stepBudgetDelta: 10_000_000 - DefaultRunSteps}
+		got, failure := captureJSON91(func() any {
+			return jsonPathQuery(true, n == 1_000_000)(m, token.Pos{}, []any{doc, "$.*"})
+		})
+		if n == 900_000 {
+			if failure != nil || len(got.(*list).items) != 1 {
+				t.Fatalf("valid bounded path failed: %v", failure)
+			}
+		} else if d, ok := failure.(*token.Diagnostic); !ok || !strings.Contains(fmt.Sprint(d), "byte work/materialization limit exceeded") {
+			t.Fatalf("expected fatal byte limit through TryQueryPaths: %v", failure)
+		}
+	}
+}

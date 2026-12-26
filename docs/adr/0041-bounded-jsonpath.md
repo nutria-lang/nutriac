@@ -80,7 +80,10 @@ even through a helper function. Alias escape analysis remains conservative.
 - 65,536 matches per nodelist, 262,144 cumulative intermediate matches,
   and 256 simultaneously nested descendant traversal levels.
 - 8 MiB conservative combined string work/materialization allowance,
-  including normalized path escape expansion and path-aware wrapper storage.
+  including normalized path sizing scans, exact escaped-path materialization
+  and path-aware wrapper storage. Escaped paths reserve one builder capacity;
+  plain keys concatenate once without allocating an oversized buffer. This
+  is a logical byte-work allowance, not a hard Go heap limit.
 - Existing runtime step/cancellation checks cover parsing, input traversal,
   string work, selection, comparisons and result materialization.
   Checks precede bounded allocations. No partial successes.
@@ -94,6 +97,20 @@ descendants and filters; repeated descent may grow combinatorially and is
 stopped by metering/structural limits.
 
 ## Evidence
+
+The path-builder review fix was measured on an Apple M1, Go 1.27.4, using
+compiled `$.*` against a one-key Dict (three 200 ms runs, median):
+
+| Key | Prior ns/op | Exact sizing ns/op | Prior B/op | Exact sizing B/op |
+| --- | ---: | ---: | ---: | ---: |
+| Short ASCII | 539 | 452 | 1,096 | 1,088 |
+| 40 ASCII bytes | 785 | 497 | 1,192 | 1,120 |
+| 900,000 control bytes | 8,068,931 | 6,412,711 | 33,259,371 | 5,407,795 |
+
+The long key now needs only one path buffer, rather than repeated geometric
+growth. A one-million-byte fully escaped key instead fails the logical byte
+budget including the newly charged sizing scan.
+
 
 Pinned [upstream compliance suite](https://github.com/jsonpath-standard/jsonpath-compliance-test-suite/tree/9c3681e0822c4ac3c806c5c9b07c3737bc7d82be)
 `cts.json` SHA256

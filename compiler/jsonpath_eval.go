@@ -197,11 +197,32 @@ func (e *jpEvaluator) child(n jpNode, k any, v any, paths bool) jpNode {
 		e.reserve(len(n.path) + 24)
 		return jpNode{v, n.path + "[" + strconv.Itoa(key) + "]"}
 	case string:
-		e.reserve(len(n.path) + 4 + 6*len(key))
+		// Charge the sizing scan first, and the exact escaped path before
+		// allocating. Input validation guarantees well-formed UTF-8, so
+		// non-ASCII bytes can be copied without decoding or re-encoding.
+		e.reserve(len(key))
+		escaped := len(key)
+		for i := 0; i < len(key); i++ {
+			switch c := key[i]; c {
+			case '\'', '\\', '\b', '\f', '\n', '\r', '\t':
+				escaped++
+			default:
+				if c < 32 {
+					escaped += 5
+				}
+			}
+		}
+		size := len(n.path) + 4 + escaped
+		e.reserve(size)
+		if escaped == len(key) {
+			return jpNode{v, n.path + "['" + key + "']"}
+		}
 		var b strings.Builder
+		b.Grow(size)
 		b.WriteString(n.path)
 		b.WriteString("['")
-		for _, r := range key {
+		for i := 0; i < len(key); i++ {
+			r := key[i]
 			switch r {
 			case '\'':
 				b.WriteString("\\'")
@@ -224,7 +245,7 @@ func (e *jpEvaluator) child(n jpNode, k any, v any, paths bool) jpNode {
 					b.WriteByte(hex[r>>4])
 					b.WriteByte(hex[r&15])
 				} else {
-					b.WriteRune(r)
+					b.WriteByte(r)
 				}
 			}
 		}
