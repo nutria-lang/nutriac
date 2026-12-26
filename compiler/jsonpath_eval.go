@@ -126,7 +126,7 @@ func (e *jpEvaluator) single(p *jsonPath, current any, paths bool) (jpNode, bool
 			if !ok {
 				return jpNode{}, false
 			}
-			e.work(len(s.name))
+			e.reserve(len(s.name))
 			v, ok := x.items[s.name]
 			if !ok {
 				return jpNode{}, false
@@ -242,7 +242,7 @@ func (e *jpEvaluator) each(n jpNode, paths bool, visit func(jpNode)) {
 		}
 	case *ordered:
 		for _, k := range x.keys {
-			e.work(len(k.(string)))
+			e.reserve(len(k.(string)))
 			visit(e.child(n, k, x.items[k], paths))
 		}
 	}
@@ -263,7 +263,7 @@ func (e *jpEvaluator) selectAll(n jpNode, selectors []jpSelector, paths bool, ou
 		switch s.kind {
 		case 'n':
 			if x, ok := n.value.(*ordered); ok {
-				e.work(len(s.name))
+				e.reserve(len(s.name))
 				if v, ok := x.items[s.name]; ok {
 					e.add(out, e.child(n, s.name, v, paths))
 				}
@@ -300,7 +300,7 @@ func (e *jpEvaluator) selectAll(n jpNode, selectors []jpSelector, paths bool, ou
 				}
 			case *ordered:
 				for _, k := range x.keys {
-					e.work(len(k.(string)))
+					e.reserve(len(k.(string)))
 					v := x.items[k]
 					if e.logical(s.filter, v) {
 						e.add(out, e.child(n, k, v, paths))
@@ -410,7 +410,7 @@ func (e *jpEvaluator) value(q *jpExpr, current any) any {
 	case "length":
 		switch x := e.value(q.left, current).(type) {
 		case string:
-			e.work(len(x))
+			e.reserve(len(x))
 			return int64(utf8.RuneCountInString(x))
 		case *list:
 			return int64(len(x.items))
@@ -462,8 +462,8 @@ func (e *jpEvaluator) order(a, b any) (int, bool) {
 		}
 	case string:
 		if y, ok := b.(string); ok {
-			e.work(min(len(x), len(y)))
-			return jpCmp(x, y), true
+			e.reserve(min(len(x), len(y)))
+			return strings.Compare(x, y), true
 		}
 	}
 	return 0, false
@@ -496,7 +496,7 @@ func (e *jpEvaluator) equal(a, b any) bool {
 			return false
 		}
 		for _, k := range x.keys {
-			e.work(len(k.(string)))
+			e.reserve(len(k.(string)))
 			v, ok := y.items[k]
 			if !ok || !e.equal(x.items[k], v) {
 				return false

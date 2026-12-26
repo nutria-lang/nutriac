@@ -174,6 +174,12 @@ func TestJSONPathCTS(t *testing.T) {
 	if err = json.Unmarshal(raw, &suite); err != nil {
 		t.Fatal(err)
 	}
+	if len(suite.Tests) == 0 {
+		t.Fatal("JSONPath compliance fixture contains no test cases")
+	}
+	if expected := os.Getenv("NUTRIA_JSONPATH_CTS_EXPECTED_CASES"); expected != "" && expected != fmt.Sprint(len(suite.Tests)) {
+		t.Fatalf("JSONPath compliance fixture has %d cases; expected %s", len(suite.Tests), expected)
+	}
 	passed, skipped, regexInvalid, failed := 0, 0, 0, 0
 	for _, tc := range suite.Tests {
 		p, err := parseJSONPath(tc.Selector)
@@ -327,9 +333,8 @@ func FuzzJSONPathEval(f *testing.F) {
 			}
 		}
 		if err1 == nil && err2 == nil {
-			m := machine{}
-			e := jpEvaluator{m: &m}
-			if !e.equal(&list{items: want}, &list{items: got}) {
+			// The test oracle must not consume the guest query's budget.
+			if !reflect.DeepEqual(want, got) {
 				t.Fatal("value/path query disagreement")
 			}
 		}
@@ -377,5 +382,44 @@ func TestJSONPathSharedGraphOccurrences(t *testing.T) {
 		if _, ok := fail.(*token.Diagnostic); !ok {
 			t.Fatalf("shared empty walk bypassed budget: %#v", fail)
 		}
+	}
+}
+
+// Repeated scans of a shared root string must debit the hard byte allowance,
+// not just the ordinary step meter. Exercise both string operators and
+// repeated dictionary-key lookups in structural equality.
+func TestJSONPathRepeatedStringWorkLimit(t *testing.T) {
+	for _, tc := range []struct {
+		name, query string
+	}{
+		{"length", "$.rows[?length($.long)>0]"},
+		{"ordering", "$.rows[?$.long<$.other]"},
+		{"equality", "$.rows[?$.long!=$.other]"},
+		{"dictionary keys", "$.rows[?$.target==$.target]"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, n := range []int{20, 40} {
+				long := strings.Repeat("a", (256<<10)-1)
+				doc := newOrdered(false)
+				doc.put("rows", &list{items: make([]any, n)})
+				doc.put("long", long+"a")
+				doc.put("other", long+"b")
+				target := newOrdered(false)
+				target.put(long, int64(1))
+				doc.put("target", target)
+				m := &machine{stepBudgetDelta: 10_000_000 - DefaultRunSteps}
+				got, failure := captureJSON91(func() any { return jsonPathQuery(false, n == 40)(m, token.Pos{}, []any{doc, tc.query}) })
+				if n == 20 {
+					if failure != nil || len(got.(*list).items) != n {
+						t.Fatalf("below limit: %v", failure)
+					}
+				} else {
+					d, ok := failure.(*token.Diagnostic)
+					if !ok || !strings.Contains(fmt.Sprint(d), "byte work/materialization limit exceeded") {
+						t.Fatalf("above limit: %v", failure)
+					}
+				}
+			}
+		})
 	}
 }

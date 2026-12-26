@@ -30,7 +30,7 @@ jobs:
           curl --fail --silent --show-error --location --retry 3 \
             https://raw.githubusercontent.com/jsonpath-standard/jsonpath-compliance-test-suite/9c3681e0822c4ac3c806c5c9b07c3737bc7d82be/cts.json -o "$cts"
           printf '%s  %s\n' 9041d15d892e65c6ded600581abed3c2fa988c3987e4dff91db90e5a2eede858 "$cts" | sha256sum --check
-          NUTRIA_JSONPATH_CTS="$cts" CGO_ENABLED=0 go test -tags nutria_experimental_jsonpath ./...
+          NUTRIA_JSONPATH_CTS="$cts" NUTRIA_JSONPATH_CTS_EXPECTED_CASES=753 CGO_ENABLED=0 go test -tags nutria_experimental_jsonpath ./...
           go vet -tags nutria_experimental_jsonpath ./...
           go test -race -tags nutria_experimental_jsonpath ./compiler -run '^TestJSONPath' -count=1
       - name: Verify isolated typed-loop research without cgo or LLVM
@@ -45,7 +45,7 @@ jobs:
             runner="$(go env GOROOT)/misc/wasm/go_js_wasm_exec"
           fi
           GOOS=js GOARCH=wasm CGO_ENABLED=0 go test -exec "$runner" ./compiler -run '^Test(Parallel|TypedTransform|FilterExactBacking|FilterFailureReplay|MapFilter|JSONNumericFastPath)' -count=1
-          NUTRIA_JSONPATH_CTS="$RUNNER_TEMP/jsonpath-cts.json" GOOS=js GOARCH=wasm CGO_ENABLED=0 go test -tags nutria_experimental_jsonpath -exec "$runner" ./compiler -run '^TestJSONPath' -count=1
+          NUTRIA_JSONPATH_CTS="$RUNNER_TEMP/jsonpath-cts.json" NUTRIA_JSONPATH_CTS_EXPECTED_CASES=753 GOOS=js GOARCH=wasm CGO_ENABLED=0 go test -tags nutria_experimental_jsonpath -exec "$runner" ./compiler -run '^TestJSONPath' -count=1
           GOOS=js GOARCH=wasm CGO_ENABLED=0 go test -tags nutria_experimental_conditional_transform -exec "$runner" ./compiler -run '^TestTypedConditional' -count=1
           GOOS=js GOARCH=wasm CGO_ENABLED=0 go test -tags 'nutria_experimental_tail nutria_experimental_vm' -exec "$runner" ./compiler -run '^TestTail' -count=1
       - name: Run default collection and numeric JSON parity on WASI
@@ -67,7 +67,7 @@ jobs:
           GOOS=wasip1 GOARCH=wasm CGO_ENABLED=0 go test -tags nutria_experimental_jsonpath -c -o "$RUNNER_TEMP/jsonpath-wasi.test" ./compiler
           "$RUNNER_TEMP/wasmtime/wasmtime" run -W max-wasm-stack=8388608 \
             --dir "$RUNNER_TEMP/wasi-fixtures::/tmp" --dir "$RUNNER_TEMP/wasi-fixtures::." \
-            --env TMPDIR=/tmp --env PWD=/tmp --env NUTRIA_JSONPATH_CTS=/tmp/jsonpath-cts.json "$RUNNER_TEMP/jsonpath-wasi.test" \
+            --env TMPDIR=/tmp --env PWD=/tmp --env NUTRIA_JSONPATH_CTS=/tmp/jsonpath-cts.json --env NUTRIA_JSONPATH_CTS_EXPECTED_CASES=753 "$RUNNER_TEMP/jsonpath-wasi.test" \
             -test.run='^TestJSONPath' -test.count=1 -test.timeout=90s
           GOOS=wasip1 GOARCH=wasm CGO_ENABLED=0 go test -tags nutria_experimental_conditional_transform -c -o "$RUNNER_TEMP/conditional-wasi.test" ./compiler
           "$RUNNER_TEMP/wasmtime/wasmtime" run -W max-wasm-stack=8388608 \
