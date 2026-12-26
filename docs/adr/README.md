@@ -51,6 +51,7 @@ They are not new language requirements or guarantees of universal speedups.
 | [0039](0039-direct-self-tail-calls.md) | Reuse physical frames for direct self-tail calls | Experimental (issue #111) |
 | [0040](0040-flat-numeric-json-decoding.md) | Decode validated flat numeric arrays into exactly sized Lists | Accepted (PR #115) |
 | [0041](0041-bounded-jsonpath.md) | Bounded RFC 9535 JSONPath over existing Nutria JSON values | Experimental (issue #112) |
+| [0042](0042-adaptive-lexer-token-capacity.md) | Bounded, lazy lexer token preallocation | Proposed |
 
 ## How to maintain these records
 
