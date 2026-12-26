@@ -1,6 +1,6 @@
 # ADR 0040: Decode validated flat numeric JSON arrays directly
 
-**Status:** Proposed; local implementation of [issue #91](https://github.com/nutria-lang/nutriac/issues/91).
+**Status:** Accepted ([PR #115](https://github.com/nutria-lang/nutriac/pull/115), [issue #91](https://github.com/nutria-lang/nutriac/issues/91)).
 
 ## Context
 

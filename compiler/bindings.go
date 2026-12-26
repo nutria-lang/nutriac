@@ -237,6 +237,7 @@ func (m *machine) validateBindingsIn(fn *function, visible map[string]token.Pos)
 				m.checkFormatLiteral(e, fn, visible)
 				if m.check != nil {
 					m.checkPatternLiteral(e, fn, visible)
+					m.checkJSONPathLiteral(e, fn, visible)
 					if e.Kind == "call" {
 						target := m.checkCallArity(e, fn, visible)
 						// Only annotated calls and potential methods need a second visit.

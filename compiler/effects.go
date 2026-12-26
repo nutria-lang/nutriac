@@ -31,7 +31,7 @@ type EffectSummary struct {
 	Pure    bool     `json:"pure"`
 }
 
-type effectSet uint16
+type effectSet jpEffectSet
 
 const (
 	effectStdout effectSet = 1 << iota
@@ -156,7 +156,7 @@ func (n *effectNode) summary(root string) EffectSummary {
 	}
 	s := EffectSummary{Package: n.fn.pkg.name, Name: name, File: filepath.ToSlash(file), Line: d.Name.At.Line,
 		Effects: make([]string, 0), Unknown: n.effects&effectUnknown != 0, MayFail: n.effects&effectFailure != 0,
-		Pure: n.effects&^(effectFailure|effectLocalMutation) == 0}
+		Pure: n.effects&^(effectFailure|effectLocalMutation|effectNoParallel) == 0}
 	for _, e := range effectLabels {
 		if n.effects&e.bit != 0 {
 			s.Effects = append(s.Effects, e.name)
@@ -355,7 +355,7 @@ func (s *effectScanner) value(e *ast.Expr, depth int) effectValue {
 		case "text.Load", "json.Load", "json.Loads":
 			return effectValue{nonstream: true}
 		default:
-			if (parallelExperimentEnabled && isParallelTransform(c.native)) || strings.Contains("|set.New|set.FromList|random.New|list.Reverse|list.Slice|list.Sorted|text.Split|text.Words|text.WordCounts|cli.Args|", "|"+c.native+"|") {
+			if jpNative(c.native) || (parallelExperimentEnabled && isParallelTransform(c.native)) || strings.Contains("|set.New|set.FromList|random.New|list.Reverse|list.Slice|list.Sorted|text.Split|text.Words|text.WordCounts|cli.Args|", "|"+c.native+"|") {
 				return effectValue{nonstream: true, owner: freshObject}
 			}
 		}
@@ -570,7 +570,7 @@ func nativeEffect(name string) (effectSet, bool) {
 			return group.effect, true
 		}
 	}
-	return effectUnknown, false
+	return jpNativeEffect(name)
 }
 
 var nativeEffectGroups = []struct {
@@ -590,9 +590,9 @@ var nativeEffectGroups = []struct {
 	{effectAssert, "|test.Equal|test.ExpectError|"},
 	{effectBorrowAll, "|core.Len|"},
 	{effectBorrowFirst, "|list.Reverse|list.Sorted|list.Slice|dict.Get|set.FromList|set.Contains|"},
-	{0, "|set.New|"},
-	{0, "|text.WordCounts|text.Repeat|text.Split|text.TrimSpace|text.Join|text.Format|text.HasPrefix|text.HasAnySuffix|text.IsBlank|text.HasSuffix|text.Contains|text.NewReplacer|text.TryNewReplacer|text.Replace|text.Words|text.Lower|"},
-	{0, "|json.Loads|json.Dumps|random.New|datetime.Parse|datetime.TryParse|datetime.Format|datetime.FormatUTC|datetime.Compare|datetime.Between|datetime.DurationParts|"},
-	{0, "|cli.Fail|result.Ok|result.Value|result.Code|result.Error|glob.Compile|glob.TryCompile|glob.Match|regex.Compile|regex.TryCompile|regex.Match|regex.FindFirst|"},
-	{0, "|strconv.FormatInt|strconv.ParseInt|strconv.TryParseInt|strconv.ParseFloat|strconv.TryParseFloat|math.Abs|math.TryAbs|math.Sqrt|math.Min|math.Max|math.ToFloat|math.ToInt|math.FloorToInt|math.CeilToInt|math.TruncToInt|math.TryFloorToInt|math.TryCeilToInt|math.TryTruncToInt|"},
+	{0, "|set.New|" +
+		"text.WordCounts|text.Repeat|text.Split|text.TrimSpace|text.Join|text.Format|text.HasPrefix|text.HasAnySuffix|text.IsBlank|text.HasSuffix|text.Contains|text.NewReplacer|text.TryNewReplacer|text.Replace|text.Words|text.Lower|" +
+		"json.Loads|json.Dumps|random.New|datetime.Parse|datetime.TryParse|datetime.Format|datetime.FormatUTC|datetime.Compare|datetime.Between|datetime.DurationParts|" +
+		"cli.Fail|result.Ok|result.Value|result.Code|result.Error|glob.Compile|glob.TryCompile|glob.Match|regex.Compile|regex.TryCompile|regex.Match|regex.FindFirst|" +
+		"strconv.FormatInt|strconv.ParseInt|strconv.TryParseInt|strconv.ParseFloat|strconv.TryParseFloat|math.Abs|math.TryAbs|math.Sqrt|math.Min|math.Max|math.ToFloat|math.ToInt|math.FloorToInt|math.CeilToInt|math.TruncToInt|math.TryFloorToInt|math.TryCeilToInt|math.TryTruncToInt|"},
 }

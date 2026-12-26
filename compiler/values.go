@@ -100,7 +100,7 @@ func typeName(v any) string {
 	case *function, builtin, lineBuiltin:
 		return "function"
 	default:
-		return "unknown value"
+		return jpType(v)
 	}
 }
 func (m *machine) boolean(at token.Pos, v any) bool {

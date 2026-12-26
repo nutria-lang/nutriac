@@ -49,7 +49,8 @@ They are not new language requirements or guarantees of universal speedups.
 | [0037](0037-typed-conditional-collection-callbacks.md) | Prove complete scalar conditional returns with exact dynamic path metering | Experimental (issue #92) |
 | [0038](0038-specialized-numeric-list-storage.md) | Investigate homogeneous numeric backing for mutable Lists | Proposed; isolated feasibility |
 | [0039](0039-direct-self-tail-calls.md) | Reuse physical frames for direct self-tail calls | Experimental (issue #111) |
-| [0040](0040-flat-numeric-json-decoding.md) | Decode validated flat numeric arrays into exactly sized Lists | Proposed (issue #91) |
+| [0040](0040-flat-numeric-json-decoding.md) | Decode validated flat numeric arrays into exactly sized Lists | Accepted (PR #115) |
+| [0041](0041-bounded-jsonpath.md) | Bounded RFC 9535 JSONPath over existing Nutria JSON values | Experimental (issue #112) |
 
 ## How to maintain these records
 
