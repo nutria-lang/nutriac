@@ -11,6 +11,7 @@ import (
 
 type scanner struct {
 	runes      []rune
+	source     string
 	i          int
 	pos        token.Pos
 	out        []token.Token
@@ -29,7 +30,14 @@ func newScanner(file, src string) (scanner, error) {
 		return scanner{}, &token.Diagnostic{At: at, Message: "source must be valid UTF-8"}
 	}
 	src = strings.ReplaceAll(strings.ReplaceAll(src, "\r\n", "\n"), "\r", "\n")
-	return scanner{runes: []rune(strings.TrimPrefix(src, "\ufeff")), pos: at}, nil
+	src = strings.TrimPrefix(src, "\ufeff")
+	runes := []rune(src)
+	// The probe runs only on small sources with a substantial unread suffix.
+	// Do not keep a second large normalized source buffer live.
+	if len(runes) < 384 || len(runes) > 2048 {
+		src = ""
+	}
+	return scanner{runes: runes, source: src, pos: at}, nil
 }
 
 func Scan(file, src string) ([]token.Token, error) {
@@ -136,7 +144,12 @@ func (s *scanner) emit(k token.Kind, v string, at token.Pos) {
 			s.out = make([]token.Token, 0, min(16, remaining/3+8))
 		}
 	} else if len(s.out) == 16 && len(s.runes) <= 2048 {
-		capacity := min(512, 16+(len(s.runes)-s.i)/3)
+		remaining := len(s.runes) - s.i
+		capacity := 16 + remaining/3
+		if remaining >= 384 {
+			capacity = 16 + s.estimatedTokenSlots()
+		}
+		capacity = min(512, capacity)
 		if capacity > 2*cap(s.out) {
 			out := make([]token.Token, len(s.out), capacity)
 			copy(out, s.out)
@@ -144,6 +157,88 @@ func (s *scanner) emit(k token.Kind, v string, at token.Pos) {
 		}
 	}
 	s.out = append(s.out, token.Token{Kind: k, Text: v, At: at, End: s.pos.Point()})
+}
+
+// Estimate only the allocation hint, not the token stream. Long comments and trailing
+// horizontal whitespace can reduce the estimate. Normal append growth
+// handles underestimates. The caller bounds the normalized source to 2048 runes.
+func (s *scanner) estimatedTokenSlots() int {
+	newlines := 0
+	remaining := len(s.runes) - s.i
+	at := s.i
+	if len(s.source) != len(s.runes) {
+		at = 0
+		for i := 0; i < s.i; i++ {
+			_, n := utf8.DecodeRuneInString(s.source[at:])
+			at += n
+		}
+	}
+	src := s.source[at:]
+	// Trailing spaces and tabs need no token slots.
+	trimmed := strings.TrimRight(src, " \t")
+	remaining -= len(src) - len(trimmed)
+	src = trimmed
+	// One cheap no-slash fast path, then a forward-only probe. Never
+	// search ahead to the same slash repeatedly while skipping quotes.
+	if strings.IndexByte(src, '/') < 0 {
+		return max(0, remaining) / 3
+	}
+	for {
+		i := strings.IndexAny(src, `/"`)
+		if i < 0 || i+1 >= len(src) {
+			break
+		}
+		src = src[i:]
+		if src[0] == '"' {
+			// Do not interpret comment markers inside a quoted token. Raw
+			// multiline strings use indentation-aware closing delimiters:
+			// conservatively stop probing the suffix rather than duplicate
+			// that lexer here.
+			if strings.HasPrefix(src, `"""`) {
+				break
+			}
+			j := 1
+			for j < len(src) && src[j] != '"' {
+				if src[j] == '\\' {
+					j++
+				}
+				j++
+			}
+			if j >= len(src) {
+				break
+			}
+			src = src[j+1:]
+			continue
+		}
+		var end int
+		switch src[1] {
+		case '/':
+			end = strings.IndexByte(src[2:], '\n')
+			if end < 0 {
+				end = len(src)
+			} else {
+				end += 2
+			}
+		case '*':
+			end = strings.Index(src[2:], "*/")
+			if end < 0 {
+				end = len(src)
+			} else {
+				end += 4
+			}
+		default:
+			src = src[1:]
+			continue
+		}
+		if end >= 128 {
+			// Block comment newlines are real tokens. Preserve their contribution.
+			part := src[:end]
+			remaining -= utf8.RuneCountInString(part)
+			newlines += strings.Count(part, "\n")
+		}
+		src = src[end:]
+	}
+	return max(0, remaining)/3 + newlines
 }
 func digit(r rune) bool { return r >= '0' && r <= '9' }
 func ident(r rune) bool { return r == '_' || unicode.IsLetter(r) }
