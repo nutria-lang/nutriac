@@ -70,12 +70,21 @@ func TestTokenReservationScansAgree(t *testing.T) {
 	if err != nil || !reflect.DeepEqual(layout, want) {
 		t.Fatalf("layout token stream differs: %v", err)
 	}
-	if len(pieces) == 0 || want[0].At.Line != 1 || want[0].At.Column != 1 || want[len(want)-1].Kind != token.EOF {
+	if len(want) == 0 || len(pieces) == 0 || want[0].At.Line != 1 || want[0].At.Column != 1 || want[len(want)-1].Kind != token.EOF {
 		t.Fatal("lost layout or normalized source positions")
 	}
 	incompleteTokens, incomplete, err := ScanInteractive("test", src+"/* unfinished")
-	if err == nil || !incomplete || !reflect.DeepEqual(incompleteTokens[:len(incompleteTokens)-1], want[:len(want)-1]) {
-		t.Fatalf("recoverable EOF changed the preceding token stream: incomplete=%t err=%v", incomplete, err)
+	if err == nil || !incomplete {
+		t.Fatalf("expected recoverable EOF: incomplete=%t err=%v", incomplete, err)
+	}
+	if len(incompleteTokens) != len(want) {
+		t.Fatalf("recoverable EOF returned %d tokens, want %d", len(incompleteTokens), len(want))
+	}
+	if incompleteTokens[len(incompleteTokens)-1].Kind != token.EOF {
+		t.Fatal("recoverable EOF did not end with EOF token")
+	}
+	if !reflect.DeepEqual(incompleteTokens[:len(incompleteTokens)-1], want[:len(want)-1]) {
+		t.Fatal("recoverable EOF changed the preceding token stream")
 	}
 }
 
