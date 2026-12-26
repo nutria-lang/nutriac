@@ -12,7 +12,7 @@ const exampleBaseline = `{"darwin-amd64":100,"darwin-arm64":100,"linux-amd64":10
 
 func TestBudgetBoundary(t *testing.T) {
 	for _, tt := range []struct{ baseline, want int64 }{{100, 107}, {101, 108}, {3_000_000, 3_210_000}, {3_205_460, 3_429_842}} {
-		if got := budget(tt.baseline); got != tt.want {
+		if got := budget(tt.baseline, maxGrowthPercent); got != tt.want {
 			t.Fatalf("baseline %d: got %d, want %d", tt.baseline, got, tt.want)
 		}
 	}
@@ -53,18 +53,69 @@ func TestCheckFailsOverBudgetAndMissingTarget(t *testing.T) {
 		baseline[target] = n
 	}
 	var out bytes.Buffer
-	if err := check(dir, baseline, &out); err != nil || strings.Count(out.String(), "PASS") != len(targets) {
+	if err := check(dir, baseline, &out, false); err != nil || strings.Count(out.String(), "PASS") != len(targets) {
 		t.Fatalf("expected all targets to pass: %v\n%s", err, &out)
 	}
 	baseline["darwin-amd64"] /= 2
 	out.Reset()
-	if err := check(dir, baseline, &out); err == nil || !strings.Contains(err.Error(), "darwin-amd64") || strings.Count(out.String(), "FAIL") != 1 {
+	if err := check(dir, baseline, &out, false); err == nil || !strings.Contains(err.Error(), "darwin-amd64") || strings.Count(out.String(), "FAIL") != 1 {
 		t.Fatalf("expected exactly the oversized target to fail: %v\n%s", err, &out)
 	}
 	if err := os.Remove(filepath.Join(dir, "nutria-linux-arm64")); err != nil {
 		t.Fatal(err)
 	}
-	if err := check(dir, baseline, &out); err == nil {
+	if err := check(dir, baseline, &out, false); err == nil {
 		t.Fatal("missing executable passed")
+	}
+}
+
+func TestAcceleratedProfileSeparateGate(t *testing.T) {
+	dir := t.TempDir()
+	baseline := make(map[string]int64)
+	// Pick a payload large enough to distinguish integer-rounded 7% and 9%.
+	payload := make([]byte, 4096)
+	for i := range payload {
+		payload[i] = byte((i*i + 97*i + i/17) % 251)
+	}
+	for _, target := range targets {
+		name := filepath.Join(dir, "nutria-accelerated-"+target)
+		if err := os.WriteFile(name, payload, 0600); err != nil {
+			t.Fatal(err)
+		}
+		size, err := measureFile(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		base := size * 100 / 108
+		if size <= budget(base, maxGrowthPercent) || size > budget(base, acceleratedMaxGrowthPercent) {
+			t.Fatalf("test payload %d does not distinguish gates for baseline %d", size, base)
+		}
+		baseline[target] = base
+		if err := os.WriteFile(filepath.Join(dir, "nutria-"+target), payload, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var out bytes.Buffer
+	if err := check(dir, baseline, &out, false); err == nil || strings.Count(out.String(), "FAIL") != len(targets) {
+		t.Fatalf("stock gate accepted accelerated-size payload: %v\n%s", err, &out)
+	}
+	out.Reset()
+	if err := check(dir, baseline, &out, true); err != nil || strings.Count(out.String(), "PASS") != len(targets) {
+		t.Fatalf("accelerated gate rejected payload: %v\n%s", err, &out)
+	}
+	if err := os.Remove(filepath.Join(dir, "nutria-accelerated-linux-arm64")); err != nil {
+		t.Fatal(err)
+	}
+	if err := check(dir, baseline, &out, true); err == nil {
+		t.Fatal("missing accelerated executable passed using stock file")
+	}
+	// Passing the accelerated threshold must not accept arbitrarily large files.
+	baseline["darwin-amd64"] /= 2
+	if err := os.WriteFile(filepath.Join(dir, "nutria-accelerated-linux-arm64"), payload, 0600); err != nil {
+		t.Fatal(err)
+	}
+	out.Reset()
+	if err := check(dir, baseline, &out, true); err == nil || strings.Count(out.String(), "FAIL") != 1 {
+		t.Fatalf("expected accelerated gate to reject oversized target: %v\n%s", err, &out)
 	}
 }

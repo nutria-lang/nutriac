@@ -1,6 +1,6 @@
 # Release binary size budget
 
-CI rejects an executable whose compressed size is more than **7% above the reviewed baseline** for its target. It checks macOS and Linux, each on AMD64 and ARM64, independently. The baseline is fixed rather than rolling with the preceding commit, so a series of small increases cannot bypass the budget.
+CI rejects a regular executable whose compressed size is more than **7% above the reviewed baseline** for its target. It checks macOS and Linux, each on AMD64 and ARM64, independently. The baseline is fixed rather than rolling with the preceding commit, so a series of small increases cannot bypass the budget.
 
 The metric is the executable alone, compressed with Go's `compress/gzip` at level 9, without a timestamp or filename. It does not count examples, documentation, tar headers, or differences between system gzip versions. CI and release preparation use the same patch-pinned Go toolchain and stripped linker flags, so the comparison measures a reproducible release payload rather than fluctuating GitHub Runner features or host tools.
 
@@ -29,6 +29,38 @@ go run ./internal/cmd/checkbinaries -print-baseline "$out"
 ```
 
 This prints values for review and does not change the budget file. Do not replace or retag already published artifacts.
+
+## Separate experimental accelerated edition
+
+The accelerated native edition uses the four tags listed in
+`scripts/accelerated-build-tags.txt`. It includes the fused VM, typed numeric
+loops, explicit parallel collection transforms, and typed conditional callbacks.
+It excludes LLVM, self-tail-call optimization, JSONPath, and WASI packaging.
+It is separately installable and has its own fixed **9%** gate against exactly
+the same baseline; the regular 7% gate and default build remain unchanged.
+
+```sh
+out=$(mktemp -d)
+for target in darwin-amd64 darwin-arm64 linux-amd64 linux-arm64; do
+    scripts/build-release-binary.sh --accelerated "${target%-*}" "${target#*-}" "$out/nutria-accelerated-$target"
+done
+scripts/check-release-size.sh --accelerated "$out"
+```
+
+Package those exact binaries as `nutria-accelerated` in separate
+`nutria-accelerated-vX.Y.Z-$target.tar.gz` archives with LICENSE, NOTICE and
+licenses. Publish a separate `SHA256SUMS-accelerated` manifest and update
+`Formula/nutria-accelerated.rb` in the Homebrew tap. Do not change the stock
+assets or formula. The separate CI job uses the same script and exact tags.
+
+```sh
+brew install nutria-lang/brew/nutria-accelerated
+nutria-accelerated --experimental-vm main.nutria
+```
+
+The hybrid executor requires explicit opt-in on native script runs; conditional
+collection specialization is compiled in. All other CLI operations keep
+their usual interfaces. See [ADR 0043](adr/0043-separate-accelerated-edition.md).
 
 ## Datetime and bundled time-zone data
 

@@ -1,8 +1,13 @@
 #!/bin/sh
 # Build the exact binary format measured by the size budget.
 set -eu
+accelerated=false
+if [ "${1:-}" = --accelerated ]; then
+    accelerated=true
+    shift
+fi
 if [ "$#" -ne 3 ]; then
-    echo "usage: $0 GOOS GOARCH OUTPUT" >&2
+    echo "usage: $0 [--accelerated] GOOS GOARCH OUTPUT" >&2
     exit 2
 fi
 case "$1/$2" in
@@ -29,4 +34,9 @@ ldflags='-s -w'
 if [ -n "$version" ] && [ -z "$(git status --porcelain)" ] && printf '%s\n' "$version" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
     ldflags="$ldflags -X main.releaseVersion=$version"
 fi
-GOOS=$target_os GOARCH=$target_arch go build -trimpath -buildvcs=true -ldflags="$ldflags" -o "$output" ./cmd/nutria
+if [ "$accelerated" = true ]; then
+    tags=$(cat scripts/accelerated-build-tags.txt)
+    GOOS=$target_os GOARCH=$target_arch go build -tags "$tags" -trimpath -buildvcs=true -ldflags="$ldflags" -o "$output" ./cmd/nutria
+else
+    GOOS=$target_os GOARCH=$target_arch go build -trimpath -buildvcs=true -ldflags="$ldflags" -o "$output" ./cmd/nutria
+fi
