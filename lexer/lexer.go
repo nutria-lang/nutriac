@@ -122,7 +122,27 @@ func (s *scanner) take() rune {
 	}
 	return r
 }
+
+// Keep the shared append path out of the many token-specific branches.
+//
+//go:noinline
 func (s *scanner) emit(k token.Kind, v string, at token.Pos) {
+	// Delay reservation until a token is actually emitted. For small
+	// sources, reserve a modest batch; for medium sources, wait for a
+	// full batch before estimating additional capacity.
+	if s.out == nil {
+		remaining := len(s.runes) - s.i
+		if remaining >= 16 && len(s.runes) <= 2048 {
+			s.out = make([]token.Token, 0, min(16, remaining/3+8))
+		}
+	} else if len(s.out) == 16 && len(s.runes) <= 2048 {
+		capacity := min(512, 16+(len(s.runes)-s.i)/3)
+		if capacity > 2*cap(s.out) {
+			out := make([]token.Token, len(s.out), capacity)
+			copy(out, s.out)
+			s.out = out
+		}
+	}
 	s.out = append(s.out, token.Token{Kind: k, Text: v, At: at, End: s.pos.Point()})
 }
 func digit(r rune) bool { return r >= '0' && r <= '9' }
