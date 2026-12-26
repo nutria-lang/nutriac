@@ -12,7 +12,10 @@ import (
 	"path/filepath"
 )
 
-const maxGrowthPercent = 7
+const (
+	maxGrowthPercent            = 7
+	acceleratedMaxGrowthPercent = 9
+)
 
 var targets = []string{"darwin-amd64", "darwin-arm64", "linux-amd64", "linux-arm64"}
 
@@ -104,19 +107,28 @@ func validTarget(s string) bool {
 	return false
 }
 
-func budget(base int64) int64 { return base * (100 + maxGrowthPercent) / 100 }
+func budget(base, percent int64) int64 { return base * (100 + percent) / 100 }
 
-func check(dir string, baseline map[string]int64, out io.Writer) error {
+// A separate filename namespace prevents checking the wrong edition by accident.
+func profile(accelerated bool) (prefix string, percent int64) {
+	if accelerated {
+		return "nutria-accelerated-", acceleratedMaxGrowthPercent
+	}
+	return "nutria-", maxGrowthPercent
+}
+
+func check(dir string, baseline map[string]int64, out io.Writer, accelerated bool) error {
+	prefix, percent := profile(accelerated)
 	fmt.Fprintln(out, "| Target | Baseline gzip bytes | Build gzip bytes | Change | Limit | Result |")
 	fmt.Fprintln(out, "|---|---:|---:|---:|---:|---|")
 	var over []string
 	for _, target := range targets {
-		n, err := measureFile(filepath.Join(dir, "nutria-"+target))
+		n, err := measureFile(filepath.Join(dir, prefix+target))
 		if err != nil {
 			return err
 		}
 		base := baseline[target]
-		limit := budget(base)
+		limit := budget(base, percent)
 		result := "PASS"
 		if n > limit {
 			result = "FAIL"
@@ -135,18 +147,20 @@ func run(args []string, out, errOut io.Writer) error {
 	flags := flag.NewFlagSet("checkbinaries", flag.ContinueOnError)
 	flags.SetOutput(errOut)
 	baselinePath := flags.String("baseline", "scripts/release-size-baseline.json", "reviewed compressed-byte baseline")
+	accelerated := flags.Bool("accelerated", false, "check separately named accelerated binaries against the 9% limit")
 	printBaseline := flags.Bool("print-baseline", false, "print measurements; does not enforce or update a baseline")
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
 	if flags.NArg() != 1 {
-		return fmt.Errorf("usage: checkbinaries [-baseline file] [-print-baseline] BINARY_DIRECTORY")
+		return fmt.Errorf("usage: checkbinaries [-baseline file] [-accelerated] [-print-baseline] BINARY_DIRECTORY")
 	}
 	dir := flags.Arg(0)
 	if *printBaseline {
+		prefix, _ := profile(*accelerated)
 		measured := make(map[string]int64, len(targets))
 		for _, target := range targets {
-			n, err := measureFile(filepath.Join(dir, "nutria-"+target))
+			n, err := measureFile(filepath.Join(dir, prefix+target))
 			if err != nil {
 				return err
 			}
@@ -165,7 +179,7 @@ func run(args []string, out, errOut io.Writer) error {
 	if err != nil {
 		return err
 	}
-	return check(dir, baseline, out)
+	return check(dir, baseline, out, *accelerated)
 }
 
 func main() {

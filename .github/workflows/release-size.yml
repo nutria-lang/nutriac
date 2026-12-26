@@ -45,3 +45,50 @@ jobs:
           result=$("$bin" examples/records/main.nutria)
           test "$result" = "$(printf 'original: 7\nupdated: 9')"
           "$bin" test examples/records/main.nutria
+
+  accelerated-release-size:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          persist-credentials: false
+      - name: Read the release Go version
+        id: toolchain
+        run: printf 'version=%s\n' "$(cat scripts/release-go-version.txt)" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ steps.toolchain.outputs.version }}
+          cache: false
+      - name: Build the four accelerated release binaries
+        shell: bash
+        run: |
+          bin="$RUNNER_TEMP/nutria-accelerated-binaries"
+          for target in darwin-amd64 darwin-arm64 linux-amd64 linux-arm64; do
+            scripts/build-release-binary.sh --accelerated "${target%-*}" "${target#*-}" "$bin/nutria-accelerated-$target"
+          done
+      - name: Enforce the separate compressed size budget
+        shell: bash
+        run: |
+          scripts/check-release-size.sh --accelerated "$RUNNER_TEMP/nutria-accelerated-binaries" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Test the exact accelerated profile
+        shell: bash
+        run: |
+          tags=$(cat scripts/accelerated-build-tags.txt)
+          CGO_ENABLED=0 go test -tags "$tags" ./...
+          CGO_ENABLED=0 go vet -tags "$tags" ./...
+      - name: Smoke-test the accelerated executable
+        shell: bash
+        run: |
+          bin="$RUNNER_TEMP/nutria-accelerated-binaries/nutria-accelerated-linux-amd64"
+          version=$("$bin" --version)
+          tag=$(git describe --tags --exact-match --match 'v[0-9]*' HEAD 2>/dev/null || true)
+          if printf '%s\n' "$tag" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
+            test "$version" = "nutria $tag"
+          else
+            test "$version" = "nutria devel"
+          fi
+          result=$("$bin" --experimental-vm examples/records/main.nutria)
+          test "$result" = "$(printf 'original: 7\nupdated: 9')"
+          "$bin" --check --tests examples/records/main.nutria
+          "$bin" test examples/records/main.nutria

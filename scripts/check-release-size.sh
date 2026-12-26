@@ -1,8 +1,13 @@
 #!/bin/sh
 set -eu
+accelerated=false
+if [ "${1:-}" = --accelerated ]; then
+    accelerated=true
+    shift
+fi
 root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 if [ "$#" -ne 1 ]; then
-    echo "usage: $0 BINARY_DIRECTORY" >&2
+    echo "usage: $0 [--accelerated] BINARY_DIRECTORY" >&2
     exit 2
 fi
 dir=$(CDPATH= cd -- "$1" && pwd)
@@ -15,4 +20,7 @@ if [ "$actual" != "$expected" ]; then
     exit 1
 fi
 cd "$root"
+if [ "$accelerated" = true ]; then
+    exec go run ./internal/cmd/checkbinaries -accelerated "$dir"
+fi
 exec go run ./internal/cmd/checkbinaries "$dir"
