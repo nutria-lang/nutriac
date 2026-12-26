@@ -1,6 +1,6 @@
 # ADR 0042: Bounded, lazy lexer token preallocation
 
-Status: Proposed (local experiment, 2026-12-26)
+Status: Accepted in v0.52.0 (PR #126); comment-aware refinement below.
 
 ## Context
 
@@ -60,3 +60,34 @@ This primarily reduces work in ordinary scripts, tests and formatting;
 it does not guarantee a speedup for generated dense files or the whole CLI.
 The bounded capacities are heuristic and should be revisited only with
 representative workloads and exact token, diagnostic and size parity.
+
+## Follow-up: long trivia after a dense prefix (2026-12-26)
+
+The original estimate could reserve 512 tokens for a small valid program
+followed by an 1,800-character comment. Reducing the universal reserve cap
+or using staged 4x/8x growth recovered that case but increased allocations
+and latency for representative ordinary scripts.
+
+Only when the same 17th-token estimate has at least 384 normalized runes
+remaining, use the normalized source bytes aligned to the current rune
+position to conservatively discount trailing horizontal whitespace and
+long potential line/block comment spans (128 bytes or more). Preserve
+block-comment newline contributions and count Unicode runes instead of
+bytes. This is a bounded allocation hint, not a second authoritative
+lexer: comment markers inside strings may cause underestimation, which
+ordinary append growth handles. No token, diagnostic, position or layout
+decisions use the hint. No extra allocation is required for the probe; the
+previous 2,048-rune source limit and 512-token estimate cap still apply.
+
+On Apple M1, Go 1.27.4, five randomized paired 100 ms blocks against the
+released lexer, the valid 1,800-character trailing line or block comment
+reduced lexer allocation traffic from 50,704 to 12,432 B/op (75.5%).
+Parser traffic dropped from 53,408 to 15,136 B/op and paired parsing time
+fell 15.9% for line comments and 12.1% for block comments. The same
+recovery applies to trailing spaces and long comments in the middle of a
+program. The five pinned ordinary workloads preserved allocation bytes
+and counts; paired Scan/Parse/Layout timing changes were all within 2%.
+Complete Scan, ScanInteractive and ScanLayout output matched across 2,074
+inputs, including comments, Unicode, malformed input and generated cases.
+Default/accelerated Go tests, lexer/parser race and Go 1.21.13 tests,
+vet, and all eight separate native size gates passed locally.
