@@ -59,6 +59,7 @@ type shape struct {
 	Element      *shape             `json:"element,omitempty"`
 	Success      *shape             `json:"success,omitempty"`
 	Reason       string             `json:"reason,omitempty"`
+	RefinedKind  string             `json:"refined_kind,omitempty"`
 	Relationship *shapeRelationship `json:"relationship,omitempty"`
 	Options      []shape            `json:"options,omitempty"`
 	Fields       []shapeField       `json:"fields,omitempty"`
@@ -136,6 +137,10 @@ func checkShape(s shape, r *argumentRule, typeOperand, depth int) bool {
 	if depth > 16 {
 		return false
 	}
+	// A refinement extends a legacy unknown shape without redefining its kind.
+	if s.RefinedKind != "" && (s.Kind != "unknown" || s.RefinedKind != "json_value" || s.Relationship != nil) {
+		return false
+	}
 	plain := s.Element == nil && s.Success == nil && s.Reason == "" && s.Relationship == nil && len(s.Options) == 0 && len(s.Fields) == 0
 	switch s.Kind {
 	case "Int", "Float", "String", "Bool", "null", "never", "JSON Document", "json_value", "compiled JSONPath":
@@ -177,6 +182,10 @@ func checkShape(s shape, r *argumentRule, typeOperand, depth int) bool {
 			return true
 		}
 		var expected string
+		// Only a type_operand relationship can refer to a syntax-only operand.
+		if typeOperand >= 0 && s.Relationship.ArgumentIndex != nil && *s.Relationship.ArgumentIndex == typeOperand && s.Relationship.Kind != "type_operand" {
+			return false
+		}
 		switch s.Relationship.Kind {
 		case "argument":
 		case "type_operand":
@@ -206,6 +215,33 @@ func returnsResult(returns []shape) bool {
 		}
 	}
 	return len(returns) != 0
+}
+
+// Static codes may be returned directly or emitted by the explicit JSON
+// item stream. A Result nested inside an ordinary List/Dict is merely data.
+func canReportCode(s shape, allowStream bool) bool {
+	switch s.Kind {
+	case "Result":
+		return true
+	case "JSON item stream":
+		return allowStream && s.Element != nil && canReportCode(*s.Element, false)
+	case "union":
+		for _, option := range s.Options {
+			if canReportCode(option, allowStream) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func hasRecoverableReturn(returns []shape) bool {
+	for _, s := range returns {
+		if canReportCode(s, true) {
+			return true
+		}
+	}
+	return false
 }
 
 // Track the agreed pilot independently of source rows so deleting a whole
@@ -366,6 +402,9 @@ func generate(check bool) {
 					if len(code) != 5 || code[0] != 'N' || strings.Trim(code[1:], "0123456789") != "" {
 						fail("invalid fatal diagnostic: %s", key)
 					}
+				}
+				if len(c.Failures.RecoverableCodes) != 0 && !hasRecoverableReturn(c.Returns) {
+					fail("recoverable codes require a Result or Result item stream: %s", key)
 				}
 				for _, code := range c.Failures.RecoverableCodes {
 					if strings.Trim(code, "abcdefghijklmnopqrstuvwxyz0123456789_") != "" || code[0] < 'a' || code[0] > 'z' {

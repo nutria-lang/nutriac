@@ -194,8 +194,12 @@ func TestNativeDescriptorJSONPathValue(t *testing.T) {
 	}
 	query := descriptorContract(t, "json.Query")["returns"].([]any)[0].(map[string]any)
 	tryQuery := descriptorContract(t, "json.TryQuery")["returns"].([]any)[0].(map[string]any)["success"].(map[string]any)
-	if !reflect.DeepEqual(query, tryQuery) || !reflect.DeepEqual(query["element"], map[string]any{"kind": "json_value"}) {
-		t.Fatalf("Query/TryQuery shapes differ: %v %v", query, tryQuery)
+	if query["kind"] != "List" || tryQuery["kind"] != "List" ||
+		!reflect.DeepEqual(query["element"], map[string]any{"kind": "json_value"}) ||
+		!reflect.DeepEqual(tryQuery["element"], map[string]any{
+			"kind": "unknown", "reason": "selected JSON-compatible value", "refined_kind": "json_value",
+		}) {
+		t.Fatalf("Query/TryQuery shapes or v1 compatibility differ: %v %v", query, tryQuery)
 	}
 	var out bytes.Buffer
 	src := `pkg main

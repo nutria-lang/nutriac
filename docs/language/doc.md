@@ -102,7 +102,10 @@ shape. A Dict can describe either its value `element` or its fixed
 `fields` (name and shape). A `union` has ordered `options`; `null` is a
 value and `never` means there is no possible success payload.
 `json_value` describes a JSON-compatible dynamic value rather than a
-language type. Opaque JSON Document, compiled JSONPath and JSON item stream
+language type. To preserve schema-v1 compatibility, `json.TryQuery` retains
+its existing element `kind: "unknown"` and `reason` and adds the optional
+`refined_kind: "json_value"`. Consumers may use this refinement when recognized;
+older consumers can continue reading the original fields. Opaque JSON Document, compiled JSONPath and JSON item stream
 shapes identify their distinct runtime values.
 
 An `unknown` shape has a reason and may have a bounded `relationship` with
@@ -118,7 +121,8 @@ These relationships describe successful returns, not permanent element kind
 facts for mutable values, implicit coercion, or generic inference.
 
 `failures.recoverable_codes` describes error-valued Results returned directly
-by the native export (not a Result inside a list, for example). For an
+by the native export (including a possible direct Result in a union or return
+alternative, but not a Result inside an ordinary List or Dict). For an
 explicit JSON item stream these codes are emitted during consumption.
 `recoverable_code_argument_index` indicates a user-supplied code, as in
 `result.Failure`; it is data, not authority. This field requires a directly returned Result.

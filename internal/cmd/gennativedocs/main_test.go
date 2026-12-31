@@ -112,6 +112,48 @@ func TestGeneratorRejectsMalformedSource(t *testing.T) {
 		{"type-operand-without-build-condition", func(d documentMap) {
 			delete(findExport(t, d, "enc/json", "Decode"), "build_condition")
 		}, "invalid return shape: enc/json.Decode"},
+		{"ordinary-argument-refers-to-type-operand", func(d documentMap) {
+			s := findExport(t, d, "enc/json", "Decode")["contract"].(documentMap)["returns"].([]any)[0].(documentMap)
+			s["relationship"].(documentMap)["kind"] = "argument"
+		}, "invalid return shape: enc/json.Decode"},
+		{"nested-argument-refers-to-type-operand", func(d documentMap) {
+			s := findExport(t, d, "enc/json", "TryDecode")["contract"].(documentMap)["returns"].([]any)[0].(documentMap)["success"].(documentMap)
+			s["relationship"].(documentMap)["kind"] = "argument"
+		}, "invalid return shape: enc/json.TryDecode"},
+		{"static-code-opaque-return", func(d documentMap) {
+			f := findExport(t, d, "enc/json", "CompilePath")["contract"].(documentMap)["failures"].(documentMap)
+			f["recoverable_codes"] = []string{"invalid_jsonpath"}
+		}, "recoverable codes require a Result or Result item stream: enc/json.CompilePath"},
+		{"static-code-nested-result-data", func(d documentMap) {
+			c := findExport(t, d, "enc/json", "Query")["contract"].(documentMap)
+			c["returns"] = []documentMap{{"kind": "List", "element": documentMap{"kind": "Result", "success": documentMap{"kind": "String"}}}}
+			c["failures"].(documentMap)["recoverable_codes"] = []string{"invalid_jsonpath"}
+		}, "recoverable codes require a Result or Result item stream: enc/json.Query"},
+		{"static-code-non-result-stream", func(d documentMap) {
+			c := findExport(t, d, "enc/json", "TryStdinItems")["contract"].(documentMap)
+			c["returns"] = []documentMap{{"kind": "JSON item stream", "element": documentMap{"kind": "String"}}}
+		}, "recoverable codes require a Result or Result item stream: enc/json.TryStdinItems"},
+		{"static-code-result-stream", func(d documentMap) {
+			f := findExport(t, d, "enc/json", "TryStdinItems")["contract"].(documentMap)["failures"].(documentMap)
+			f["recoverable_codes"] = []string{"invalid_json_shape"}
+		}, ""},
+		{"static-code-direct-result-union", func(d documentMap) {
+			c := findExport(t, d, "enc/json", "CompilePath")["contract"].(documentMap)
+			c["returns"] = []documentMap{{"kind": "union", "options": []documentMap{{"kind": "compiled JSONPath"}, {"kind": "Result", "success": documentMap{"kind": "never"}}}}}
+			c["failures"].(documentMap)["recoverable_codes"] = []string{"invalid_jsonpath"}
+		}, ""},
+		{"unknown-refinement", func(d documentMap) {
+			s := findExport(t, d, "enc/json", "TryQuery")["contract"].(documentMap)["returns"].([]any)[0].(documentMap)["success"].(documentMap)["element"].(documentMap)
+			s["refined_kind"] = "NotAValueKind"
+		}, "invalid return shape: enc/json.TryQuery"},
+		{"refinement-on-known-shape", func(d documentMap) {
+			s := findExport(t, d, "enc/json", "Query")["contract"].(documentMap)["returns"].([]any)[0].(documentMap)["element"].(documentMap)
+			s["refined_kind"] = "json_value"
+		}, "invalid return shape: enc/json.Query"},
+		{"refinement-with-relationship", func(d documentMap) {
+			s := findExport(t, d, "enc/json", "TryQuery")["contract"].(documentMap)["returns"].([]any)[0].(documentMap)["success"].(documentMap)["element"].(documentMap)
+			s["relationship"] = documentMap{"kind": "argument", "argument_index": 0}
+		}, "invalid return shape: enc/json.TryQuery"},
 		{"dynamic-code-non-result", func(d documentMap) {
 			f := findExport(t, d, "enc/json", "CompilePath")["contract"].(documentMap)["failures"].(documentMap)
 			f["recoverable_code_argument_index"], f["recoverable_complete"] = 0, false

@@ -1816,7 +1816,9 @@
                 "success": {
                   "kind": "List",
                   "element": {
-                    "kind": "json_value"
+                    "kind": "unknown",
+                    "reason": "selected JSON-compatible value",
+                    "refined_kind": "json_value"
                   }
                 }
               }

@@ -111,7 +111,7 @@ func TestNativeDescriptorPilot(t *testing.T) {
 	}
 	if jpDocs != "" {
 		_, c = pilotExport(t, "json.TryQuery")
-		if c.Returns[0].Kind != "Result" || c.Returns[0].Success.Kind != "List" || c.Returns[0].Success.Element.Kind != "json_value" || !reflect.DeepEqual(c.Failures.Recoverable, []string{"invalid_jsonpath", "invalid_json_value"}) || c.Availability.BuildCondition != "nutria_experimental_jsonpath" {
+		if c.Returns[0].Kind != "Result" || c.Returns[0].Success.Kind != "List" || c.Returns[0].Success.Element.Kind != "unknown" || c.Returns[0].Success.Element.Reason != "selected JSON-compatible value" || !reflect.DeepEqual(c.Failures.Recoverable, []string{"invalid_jsonpath", "invalid_json_value"}) || c.Availability.BuildCondition != "nutria_experimental_jsonpath" {
 			t.Fatal(c)
 		}
 	} else if _, d := Document("json.TryQuery"); d == nil {
