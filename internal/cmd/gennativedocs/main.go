@@ -102,7 +102,7 @@ const mapCondition = "!nutria_experimental_typed_loop || nutria_experimental_par
 func fail(format string, args ...any) { fmt.Fprintf(os.Stderr, format+"\n", args...); os.Exit(1) }
 
 // Require every referenced argument to be present and compatible in all
-// alternatives. An empty expected kind means an arbitrary value or type operand.
+// alternatives. An empty expected kind means no value-kind restriction.
 func relationshipArgument(r *argumentRule, index *int, expected string) bool {
 	if index == nil || *index < 0 || *index >= *r.MinArgs {
 		return false
@@ -117,7 +117,22 @@ func relationshipArgument(r *argumentRule, index *int, expected string) bool {
 	}
 	return len(r.Alternatives) > 0
 }
-func checkShape(s shape, r *argumentRule, depth int) bool {
+
+// Type operands are syntax, not arbitrary wildcard value arguments. Keep the
+// validation keyed to the typed JSON special forms and their build tag.
+func typeOperandIndex(key, condition string) int {
+	if condition == typedJSONTag {
+		switch key {
+		case "enc/json.Decode", "enc/json.TryDecode", "enc/json.Encode", "enc/json.TryEncode":
+			return 1
+		case "enc/json.Schema":
+			return 0
+		}
+	}
+	return -1
+}
+
+func checkShape(s shape, r *argumentRule, typeOperand, depth int) bool {
 	if depth > 16 {
 		return false
 	}
@@ -126,30 +141,30 @@ func checkShape(s shape, r *argumentRule, depth int) bool {
 	case "Int", "Float", "String", "Bool", "null", "never", "JSON Document", "json_value", "compiled JSONPath":
 		return plain
 	case "List", "JSON item stream":
-		return s.Element != nil && checkShape(*s.Element, r, depth+1) && s.Success == nil && s.Reason == "" && s.Relationship == nil && len(s.Options) == 0 && len(s.Fields) == 0
+		return s.Element != nil && checkShape(*s.Element, r, typeOperand, depth+1) && s.Success == nil && s.Reason == "" && s.Relationship == nil && len(s.Options) == 0 && len(s.Fields) == 0
 	case "Dict":
 		if s.Success != nil || s.Reason != "" || s.Relationship != nil || len(s.Options) != 0 {
 			return false
 		}
 		if s.Element != nil {
-			return len(s.Fields) == 0 && checkShape(*s.Element, r, depth+1)
+			return len(s.Fields) == 0 && checkShape(*s.Element, r, typeOperand, depth+1)
 		}
 		seen := map[string]bool{}
 		for _, field := range s.Fields {
-			if field.Name == "" || seen[field.Name] || !checkShape(field.Shape, r, depth+1) {
+			if field.Name == "" || seen[field.Name] || !checkShape(field.Shape, r, typeOperand, depth+1) {
 				return false
 			}
 			seen[field.Name] = true
 		}
 		return len(s.Fields) > 0
 	case "Result":
-		return s.Success != nil && checkShape(*s.Success, r, depth+1) && s.Element == nil && s.Reason == "" && s.Relationship == nil && len(s.Options) == 0 && len(s.Fields) == 0
+		return s.Success != nil && checkShape(*s.Success, r, typeOperand, depth+1) && s.Element == nil && s.Reason == "" && s.Relationship == nil && len(s.Options) == 0 && len(s.Fields) == 0
 	case "union":
 		if s.Element != nil || s.Success != nil || s.Reason != "" || s.Relationship != nil || len(s.Fields) != 0 || len(s.Options) < 2 {
 			return false
 		}
 		for _, option := range s.Options {
-			if !checkShape(option, r, depth+1) {
+			if !checkShape(option, r, typeOperand, depth+1) {
 				return false
 			}
 		}
@@ -163,7 +178,11 @@ func checkShape(s shape, r *argumentRule, depth int) bool {
 		}
 		var expected string
 		switch s.Relationship.Kind {
-		case "argument", "type_operand":
+		case "argument":
+		case "type_operand":
+			if typeOperand < 0 || s.Relationship.ArgumentIndex == nil || *s.Relationship.ArgumentIndex != typeOperand {
+				return false
+			}
 		case "argument_element":
 			expected = "List"
 		case "callback_return":
@@ -177,6 +196,34 @@ func checkShape(s shape, r *argumentRule, depth int) bool {
 	}
 	return false
 }
+
+// Dynamic codes describe a directly returned Result, not an arbitrary
+// successful value or an opaque handle. All return alternatives must qualify.
+func returnsResult(returns []shape) bool {
+	for _, s := range returns {
+		if s.Kind != "Result" {
+			return false
+		}
+	}
+	return len(returns) != 0
+}
+
+// Track the agreed pilot independently of source rows so deleting a whole
+// export (or package) cannot silently reduce coverage. New JSON/Result exports
+// also need contracts; runtime registry parity remains a separate check.
+var requiredPilotExports = []string{
+	"collections/list.Filter", "collections/list.Map",
+	"collections/list.ParallelFilter", "collections/list.ParallelMap",
+	"core/result.Code", "core/result.Error", "core/result.Failure",
+	"core/result.Ok", "core/result.Success", "core/result.Value", "core/result.Details",
+	"enc/json.Dumps", "enc/json.Load", "enc/json.Loads", "enc/json.TryLoad", "enc/json.TryStdinItems",
+	"enc/json.CompilePath", "enc/json.Query", "enc/json.QueryPaths",
+	"enc/json.TryCompilePath", "enc/json.TryQuery", "enc/json.TryQueryPaths",
+	"enc/json.Parse", "enc/json.TryParse", "enc/json.Decode", "enc/json.TryDecode",
+	"enc/json.Encode", "enc/json.TryEncode", "enc/json.Schema",
+	"io/text.ByteLen", "io/text.Split", "io/text.TryCreate", "io/text.TryLoad", "math.Min",
+}
+
 func distinct(values []string) bool {
 	if values == nil {
 		return false
@@ -230,7 +277,10 @@ func generate(check bool) {
 		fail("missing kind codes")
 	}
 	seen := map[string]bool{}
-	pilot := 0
+	pilot := map[string]bool{}
+	for _, key := range requiredPilotExports {
+		pilot[key] = true
+	}
 	standard.WriteByte('\n')
 	jp.WriteByte('\n')
 	typedJSON.WriteByte('\n')
@@ -286,23 +336,20 @@ func generate(check bool) {
 			if e.Arguments != nil {
 				fmt.Fprintf(out, " | %s", encodeArgumentRule(key, e.Arguments, tags))
 			}
-			if e.Contract == nil && (p.Path == "enc/json" || p.Path == "core/result" ||
-				p.Path == "collections/list" && (e.Name == "Map" || e.Name == "Filter" || e.Name == "ParallelMap" || e.Name == "ParallelFilter") ||
-				p.Path == "io/text" && (e.Name == "ByteLen" || e.Name == "Split" || e.Name == "TryCreate" || e.Name == "TryLoad") ||
-				p.Path == "math" && e.Name == "Min") {
+			if e.Contract == nil && (pilot[key] || p.Path == "enc/json" || p.Path == "core/result") {
 				fail("missing pilot contract: %s", key)
 			}
 			if c := e.Contract; c != nil {
-				pilot++
+				delete(pilot, key)
 				if e.Arguments == nil || len(c.Returns) == 0 || len(c.Returns) != 1 && len(c.Returns) != len(e.Arguments.Alternatives) {
 					fail("return alternatives do not match arguments: %s", key)
 				}
 				for _, s := range c.Returns {
-					if !checkShape(s, e.Arguments, 0) {
+					if !checkShape(s, e.Arguments, typeOperandIndex(key, e.BuildCondition), 0) {
 						fail("invalid return shape: %s", key)
 					}
 				}
-				if c.Failures.RecoverableCodeArgumentIndex != nil && (!relationshipArgument(e.Arguments, c.Failures.RecoverableCodeArgumentIndex, "String") || c.Failures.RecoverableComplete == nil || *c.Failures.RecoverableComplete) {
+				if c.Failures.RecoverableCodeArgumentIndex != nil && (!returnsResult(c.Returns) || !relationshipArgument(e.Arguments, c.Failures.RecoverableCodeArgumentIndex, "String") || c.Failures.RecoverableComplete == nil || *c.Failures.RecoverableComplete) {
 					fail("invalid dynamic recoverable code: %s", key)
 				}
 				if c.Failures.RecoverableComplete == nil || c.Capabilities.Complete == nil || !distinct(c.Failures.RecoverableCodes) || !distinct(c.Failures.FatalCategories) || !distinct(c.Failures.FatalCodes) || c.Capabilities.Requirements == nil || !distinct(c.Availability.Platforms) || len(c.Availability.Platforms) == 0 || c.Availability.Installed != nil || c.Availability.BuildCondition != "" {
@@ -354,8 +401,10 @@ func generate(check bool) {
 			out.WriteByte('\n')
 		}
 	}
-	if pilot == 0 {
-		fail("missing native descriptors")
+	for _, key := range requiredPilotExports {
+		if pilot[key] {
+			fail("missing pilot export: %s", key)
+		}
 	}
 	var outputs []generatedOutput
 	gen := func(path, tag, name, doc string) {

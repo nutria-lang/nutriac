@@ -55,6 +55,67 @@ func TestGeneratorRejectsMalformedSource(t *testing.T) {
 		{"missing-pilot-contract", func(d documentMap) {
 			delete(findExport(t, d, "enc/json", "Parse"), "contract")
 		}, "missing pilot contract"},
+		{"missing-pilot-export", func(d documentMap) {
+			for _, raw := range d["packages"].([]any) {
+				p := raw.(documentMap)
+				if p["path"] == "collections/list" {
+					exports := p["exports"].([]any)
+					for i, raw := range exports {
+						if raw.(documentMap)["name"] == "Map" {
+							p["exports"] = append(exports[:i], exports[i+1:]...)
+							return
+						}
+					}
+				}
+			}
+			t.Fatal("missing fixture")
+		}, "missing pilot export: collections/list.Map"},
+		{"missing-pilot-package", func(d documentMap) {
+			pkgs := d["packages"].([]any)
+			for i, raw := range pkgs {
+				if raw.(documentMap)["path"] == "core/result" {
+					d["packages"] = append(pkgs[:i], pkgs[i+1:]...)
+					return
+				}
+			}
+			t.Fatal("missing fixture")
+		}, "missing pilot export: core/result.Code"},
+		{"new-json-export-without-contract", func(d documentMap) {
+			for _, raw := range d["packages"].([]any) {
+				p := raw.(documentMap)
+				if p["path"] == "enc/json" {
+					e := findExport(t, d, "enc/json", "Loads")
+					e2 := documentMap{}
+					for k, v := range e {
+						e2[k] = v
+					}
+					e2["name"], e2["declaration"] = "NewLoads", "NewLoads(s: String)"
+					delete(e2, "contract")
+					p["exports"] = append(p["exports"].([]any), e2)
+					return
+				}
+			}
+			t.Fatal("missing fixture")
+		}, "missing pilot contract: enc/json.NewLoads"},
+		{"wrong-type-operand-index", func(d documentMap) {
+			s := findExport(t, d, "enc/json", "Decode")["contract"].(documentMap)["returns"].([]any)[0].(documentMap)
+			s["relationship"].(documentMap)["argument_index"] = 0
+		}, "invalid return shape: enc/json.Decode"},
+		{"wrong-nested-type-operand-index", func(d documentMap) {
+			s := findExport(t, d, "enc/json", "TryDecode")["contract"].(documentMap)["returns"].([]any)[0].(documentMap)["success"].(documentMap)
+			s["relationship"].(documentMap)["argument_index"] = 0
+		}, "invalid return shape: enc/json.TryDecode"},
+		{"type-operand-on-ordinary-value", func(d documentMap) {
+			s := findExport(t, d, "core/result", "Success")["contract"].(documentMap)["returns"].([]any)[0].(documentMap)["success"].(documentMap)
+			s["relationship"].(documentMap)["kind"] = "type_operand"
+		}, "invalid return shape: core/result.Success"},
+		{"type-operand-without-build-condition", func(d documentMap) {
+			delete(findExport(t, d, "enc/json", "Decode"), "build_condition")
+		}, "invalid return shape: enc/json.Decode"},
+		{"dynamic-code-non-result", func(d documentMap) {
+			f := findExport(t, d, "enc/json", "CompilePath")["contract"].(documentMap)["failures"].(documentMap)
+			f["recoverable_code_argument_index"], f["recoverable_complete"] = 0, false
+		}, "invalid dynamic recoverable code: enc/json.CompilePath"},
 		{"relationship-out-of-range", func(d documentMap) {
 			s := findExport(t, d, "collections/list", "Map")["contract"].(documentMap)["returns"].([]any)[0].(documentMap)["element"].(documentMap)
 			s["relationship"].(documentMap)["argument_index"] = 2
@@ -192,7 +253,7 @@ func TestGeneratorRejectsMalformedSource(t *testing.T) {
 			cmd.Dir = compilerDir
 			cmd.Env = append(os.Environ(), "NUTRIA_GENERATOR_TEST_CHILD=1")
 			out, err := cmd.CombinedOutput()
-			outputs := []string{filepath.Join(compilerDir, "doc_native_generated.go"), filepath.Join(compilerDir, "doc_jsonpath_generated.go"), filepath.Join(root, "docs/generated/native-api-catalog.json")}
+			outputs := []string{filepath.Join(compilerDir, "doc_native_generated.go"), filepath.Join(compilerDir, "doc_jsonpath_generated.go"), filepath.Join(compilerDir, "doc_typed_json_generated.go"), filepath.Join(compilerDir, "doc_typed_result_generated.go"), filepath.Join(root, "docs/generated/native-api-catalog.json")}
 			if tc.message == "" {
 				if err != nil {
 					t.Fatalf("valid source: %v %s", err, out)

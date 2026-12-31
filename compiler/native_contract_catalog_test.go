@@ -140,3 +140,73 @@ fun Main() {
 		t.Fatalf("%q %v", out.String(), err)
 	}
 }
+
+func descriptorContract(t *testing.T, name string) map[string]any {
+	t.Helper()
+	d, err := Document(name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var c map[string]any
+	if err := json.Unmarshal(d.Packages[0].Exports[0].Contract, &c); err != nil {
+		t.Fatal(err)
+	}
+	return c
+}
+
+// These assertions are independent of the source catalog parity test: they
+// lock the contract to observed runtime behavior, including forwarded data.
+func TestNativeDescriptorForwardedResult(t *testing.T) {
+	c := descriptorContract(t, "result.Value")
+	f := c["failures"].(map[string]any)
+	if f["recoverable_complete"] != false || len(f["recoverable_codes"].([]any)) != 0 {
+		t.Fatalf("forwarded Result can carry arbitrary codes: %v", f)
+	}
+	var out bytes.Buffer
+	src := `pkg main
+import core/result
+fun Main() {
+    let nested = result.Success(result.Failure("forwarded_code", "inner error"))
+    let inner = result.Value(nested)
+    Println(result.Code(inner), result.Error(inner))
+}`
+	if err := RunEmbedded(context.Background(), EmbeddedOptions{Source: src, Stdout: &out}); err != nil || out.String() != "forwarded_code inner error\n" {
+		t.Fatalf("%q %v", out.String(), err)
+	}
+}
+
+func TestNativeDescriptorStdinRegistration(t *testing.T) {
+	c := descriptorContract(t, "json.TryStdinItems")
+	f := c["failures"].(map[string]any)
+	if f["recoverable_complete"] != true || !reflect.DeepEqual(f["recoverable_codes"], []any{"invalid_json", "invalid_json_shape", "invalid_utf8", "io_error"}) {
+		t.Fatalf("incorrect stream failure codes: %v", f)
+	}
+	a := c["availability"].(map[string]any)
+	if a["installed"] != true || !reflect.DeepEqual(a["platforms"], []any{"native", "js/wasm", "wasip1/wasm"}) ||
+		!reflect.DeepEqual(a["runtime_requirements"], map[string]any{"native": "run_with_stdin", "playground": "unavailable", "wasi": "unavailable"}) {
+		t.Fatalf("incorrect registration or execution availability: %v", a)
+	}
+}
+
+func TestNativeDescriptorJSONPathValue(t *testing.T) {
+	if jpDocs == "" {
+		t.Skip("experimental profile disabled")
+	}
+	query := descriptorContract(t, "json.Query")["returns"].([]any)[0].(map[string]any)
+	tryQuery := descriptorContract(t, "json.TryQuery")["returns"].([]any)[0].(map[string]any)["success"].(map[string]any)
+	if !reflect.DeepEqual(query, tryQuery) || !reflect.DeepEqual(query["element"], map[string]any{"kind": "json_value"}) {
+		t.Fatalf("Query/TryQuery shapes differ: %v %v", query, tryQuery)
+	}
+	var out bytes.Buffer
+	src := `pkg main
+import enc/json
+import core/result
+fun Main() {
+    let data = [1, null, {"name": "a"}]
+    Println(json.Dumps(json.Query(data, "$[*]")))
+    Println(json.Dumps(result.Value(json.TryQuery(data, "$[*]"))))
+}`
+	if err := RunEmbedded(context.Background(), EmbeddedOptions{Source: src, Stdout: &out}); err != nil || out.String() != "[1,null,{\"name\":\"a\"}]\n[1,null,{\"name\":\"a\"}]\n" {
+		t.Fatalf("%q %v", out.String(), err)
+	}
+}

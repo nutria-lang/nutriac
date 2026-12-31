@@ -121,9 +121,11 @@ facts for mutable values, implicit coercion, or generic inference.
 by the native export (not a Result inside a list, for example). For an
 explicit JSON item stream these codes are emitted during consumption.
 `recoverable_code_argument_index` indicates a user-supplied code, as in
-`result.Failure`; it is data, not authority.
+`result.Failure`; it is data, not authority. This field requires a directly returned Result.
 `recoverable_complete` distinguishes an audited empty set from an incomplete
-enumeration. `fatal_categories` and `fatal_codes` are known examples, not an
+enumeration. For example, `result.Value` can forward an inner failed Result
+with a code supplied by the caller; its enumeration is incomplete.
+`fatal_categories` and `fatal_codes` are known examples, not an
 exhaustive fatal list: cancellation, resource exhaustion, argument errors
 and capability denials remain fatal where applicable. See [diagnostics](diagnostics.md).
 
@@ -137,6 +139,8 @@ remain authoritative.
 `availability.installed` is true only for an export actually present in the
 current build's registry. Platform classes and build condition describe where
 the export can exist, not authority or guarantee of successful execution.
+For example, `json.TryStdinItems` is registered on native, JS/WASM and WASI,
+but only native script execution with exclusive stdin can consume items.
 The separate [all-build source catalog](../generated/native-api-catalog.json)
 has no installed claim and is explicitly marked incomplete during the pilot;
 it includes build-gated names. Its argument rule diagnostic fields are null

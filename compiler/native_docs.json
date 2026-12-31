@@ -911,7 +911,7 @@
             ],
             "failures": {
               "recoverable_codes": [],
-              "recoverable_complete": true,
+              "recoverable_complete": false,
               "fatal_categories": [
                 "argument",
                 "result_state",
@@ -1538,6 +1538,7 @@
             "failures": {
               "recoverable_codes": [
                 "invalid_json",
+                "invalid_json_shape",
                 "invalid_utf8",
                 "io_error"
               ],
@@ -1563,7 +1564,9 @@
             },
             "availability": {
               "platforms": [
-                "native"
+                "native",
+                "js/wasm",
+                "wasip1/wasm"
               ],
               "runtime_requirements": {
                 "native": "run_with_stdin",
@@ -1813,8 +1816,7 @@
                 "success": {
                   "kind": "List",
                   "element": {
-                    "kind": "unknown",
-                    "reason": "selected JSON-compatible value"
+                    "kind": "json_value"
                   }
                 }
               }
