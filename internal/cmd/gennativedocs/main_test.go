@@ -52,6 +52,34 @@ func TestGeneratorRejectsMalformedSource(t *testing.T) {
 		mutate  func(documentMap)
 		message string
 	}{
+		{"missing-pilot-contract", func(d documentMap) {
+			delete(findExport(t, d, "enc/json", "Parse"), "contract")
+		}, "missing pilot contract"},
+		{"relationship-out-of-range", func(d documentMap) {
+			s := findExport(t, d, "collections/list", "Map")["contract"].(documentMap)["returns"].([]any)[0].(documentMap)["element"].(documentMap)
+			s["relationship"].(documentMap)["argument_index"] = 2
+		}, "invalid return shape"},
+		{"relationship-wrong-kind", func(d documentMap) {
+			s := findExport(t, d, "collections/list", "Map")["contract"].(documentMap)["returns"].([]any)[0].(documentMap)["element"].(documentMap)
+			s["relationship"].(documentMap)["argument_index"] = 0
+		}, "invalid return shape"},
+		{"relationship-no-index", func(d documentMap) {
+			s := findExport(t, d, "collections/list", "Map")["contract"].(documentMap)["returns"].([]any)[0].(documentMap)["element"].(documentMap)
+			delete(s["relationship"].(documentMap), "argument_index")
+		}, "invalid return shape"},
+		{"relationship-unknown-kind", func(d documentMap) {
+			s := findExport(t, d, "collections/list", "Map")["contract"].(documentMap)["returns"].([]any)[0].(documentMap)["element"].(documentMap)
+			s["relationship"].(documentMap)["kind"] = "arbitrary_expression"
+		}, "invalid return shape"},
+		{"dynamic-code-invalid-index", func(d documentMap) {
+			findExport(t, d, "core/result", "Failure")["contract"].(documentMap)["failures"].(documentMap)["recoverable_code_argument_index"] = 7
+		}, "invalid dynamic recoverable code"},
+		{"invalid-union", func(d documentMap) {
+			findExport(t, d, "core/result", "Details")["contract"].(documentMap)["returns"].([]any)[0].(documentMap)["options"] = []documentMap{{"kind": "null"}}
+		}, "invalid return shape"},
+		{"invalid-platform", func(d documentMap) {
+			findExport(t, d, "enc/json", "Loads")["contract"].(documentMap)["availability"].(documentMap)["platforms"] = []string{"unknown"}
+		}, "invalid contract platform"},
 		{"valid", func(documentMap) {}, ""},
 		{"contradictory-parameter-kind", func(d documentMap) {
 			findExport(t, d, "io/text", "TryLoad")["arguments"].(map[string]any)["alternatives"] = [][][]string{{{"Int"}}}

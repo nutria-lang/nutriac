@@ -12,7 +12,6 @@ type jpEffectSet = uint16
 const effectNoParallel effectSet = 0
 
 const jpDocs = ""
-const jpDocsContracts = ""
 
 func registerJSONPath(m *module) *module                                         { return m }
 func jpNative(string) bool                                                       { return false }

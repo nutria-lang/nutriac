@@ -19,6 +19,4 @@ func typedJSONFailureHasDetails(*inputFailure) bool { return false }
 func typedJSONNative(string) bool                   { return false }
 
 const typedJSONDocs = ""
-const typedJSONDocsContracts = ""
 const typedResultDocs = ""
-const typedResultDocsContracts = ""

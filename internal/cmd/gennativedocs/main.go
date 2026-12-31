@@ -55,16 +55,28 @@ type contract struct {
 	Availability availability `json:"availability"`
 }
 type shape struct {
-	Kind    string `json:"kind"`
-	Element *shape `json:"element,omitempty"`
-	Success *shape `json:"success,omitempty"`
-	Reason  string `json:"reason,omitempty"`
+	Kind         string             `json:"kind"`
+	Element      *shape             `json:"element,omitempty"`
+	Success      *shape             `json:"success,omitempty"`
+	Reason       string             `json:"reason,omitempty"`
+	Relationship *shapeRelationship `json:"relationship,omitempty"`
+	Options      []shape            `json:"options,omitempty"`
+	Fields       []shapeField       `json:"fields,omitempty"`
+}
+type shapeRelationship struct {
+	Kind          string `json:"kind"`
+	ArgumentIndex *int   `json:"argument_index"`
+}
+type shapeField struct {
+	Name  string `json:"name"`
+	Shape shape  `json:"shape"`
 }
 type failures struct {
-	RecoverableCodes    []string `json:"recoverable_codes"`
-	RecoverableComplete *bool    `json:"recoverable_complete"`
-	FatalCategories     []string `json:"fatal_categories"`
-	FatalCodes          []string `json:"fatal_codes"`
+	RecoverableCodes             []string `json:"recoverable_codes"`
+	RecoverableCodeArgumentIndex *int     `json:"recoverable_code_argument_index,omitempty"`
+	RecoverableComplete          *bool    `json:"recoverable_complete"`
+	FatalCategories              []string `json:"fatal_categories"`
+	FatalCodes                   []string `json:"fatal_codes"`
 }
 type capability struct {
 	Category      string `json:"category"`
@@ -88,16 +100,80 @@ const jsonPathTag = "nutria_experimental_jsonpath"
 const mapCondition = "!nutria_experimental_typed_loop || nutria_experimental_parallel"
 
 func fail(format string, args ...any) { fmt.Fprintf(os.Stderr, format+"\n", args...); os.Exit(1) }
-func checkShape(s shape) bool {
+
+// Require every referenced argument to be present and compatible in all
+// alternatives. An empty expected kind means an arbitrary value or type operand.
+func relationshipArgument(r *argumentRule, index *int, expected string) bool {
+	if index == nil || *index < 0 || *index >= *r.MinArgs {
+		return false
+	}
+	if expected == "" {
+		return true
+	}
+	for _, form := range r.Alternatives {
+		if *index >= len(form) || len(form[*index]) != 1 || form[*index][0] != expected {
+			return false
+		}
+	}
+	return len(r.Alternatives) > 0
+}
+func checkShape(s shape, r *argumentRule, depth int) bool {
+	if depth > 16 {
+		return false
+	}
+	plain := s.Element == nil && s.Success == nil && s.Reason == "" && s.Relationship == nil && len(s.Options) == 0 && len(s.Fields) == 0
 	switch s.Kind {
-	case "Int", "Float", "String", "Bool":
-		return s.Element == nil && s.Success == nil && s.Reason == ""
-	case "List":
-		return s.Element != nil && checkShape(*s.Element) && s.Success == nil && s.Reason == ""
+	case "Int", "Float", "String", "Bool", "null", "never", "JSON Document", "json_value", "compiled JSONPath":
+		return plain
+	case "List", "JSON item stream":
+		return s.Element != nil && checkShape(*s.Element, r, depth+1) && s.Success == nil && s.Reason == "" && s.Relationship == nil && len(s.Options) == 0 && len(s.Fields) == 0
+	case "Dict":
+		if s.Success != nil || s.Reason != "" || s.Relationship != nil || len(s.Options) != 0 {
+			return false
+		}
+		if s.Element != nil {
+			return len(s.Fields) == 0 && checkShape(*s.Element, r, depth+1)
+		}
+		seen := map[string]bool{}
+		for _, field := range s.Fields {
+			if field.Name == "" || seen[field.Name] || !checkShape(field.Shape, r, depth+1) {
+				return false
+			}
+			seen[field.Name] = true
+		}
+		return len(s.Fields) > 0
 	case "Result":
-		return s.Success != nil && checkShape(*s.Success) && s.Element == nil && s.Reason == ""
+		return s.Success != nil && checkShape(*s.Success, r, depth+1) && s.Element == nil && s.Reason == "" && s.Relationship == nil && len(s.Options) == 0 && len(s.Fields) == 0
+	case "union":
+		if s.Element != nil || s.Success != nil || s.Reason != "" || s.Relationship != nil || len(s.Fields) != 0 || len(s.Options) < 2 {
+			return false
+		}
+		for _, option := range s.Options {
+			if !checkShape(option, r, depth+1) {
+				return false
+			}
+		}
+		return true
 	case "unknown":
-		return s.Reason != "" && s.Element == nil && s.Success == nil
+		if s.Reason == "" || s.Element != nil || s.Success != nil || len(s.Options) != 0 || len(s.Fields) != 0 {
+			return false
+		}
+		if s.Relationship == nil {
+			return true
+		}
+		var expected string
+		switch s.Relationship.Kind {
+		case "argument", "type_operand":
+		case "argument_element":
+			expected = "List"
+		case "callback_return":
+			expected = "Function"
+		case "result_success":
+			expected = "Result"
+		default:
+			return false
+		}
+		return relationshipArgument(r, s.Relationship.ArgumentIndex, expected)
 	}
 	return false
 }
@@ -138,10 +214,6 @@ func generate(check bool) {
 		fail("unexpected trailing source data")
 	}
 	var standard, jp, typedJSON, typedResult, examples strings.Builder
-	pools := map[*strings.Builder]*contractPool{
-		&standard: {prefix: "s"}, &jp: {prefix: "p"},
-		&typedJSON: {prefix: "j"}, &typedResult: {prefix: "r"},
-	}
 	tags := map[string]string{}
 	var keys, labels, offsets strings.Builder
 	offsets.WriteByte(0)
@@ -214,18 +286,34 @@ func generate(check bool) {
 			if e.Arguments != nil {
 				fmt.Fprintf(out, " | %s", encodeArgumentRule(key, e.Arguments, tags))
 			}
+			if e.Contract == nil && (p.Path == "enc/json" || p.Path == "core/result" ||
+				p.Path == "collections/list" && (e.Name == "Map" || e.Name == "Filter" || e.Name == "ParallelMap" || e.Name == "ParallelFilter") ||
+				p.Path == "io/text" && (e.Name == "ByteLen" || e.Name == "Split" || e.Name == "TryCreate" || e.Name == "TryLoad") ||
+				p.Path == "math" && e.Name == "Min") {
+				fail("missing pilot contract: %s", key)
+			}
 			if c := e.Contract; c != nil {
 				pilot++
 				if e.Arguments == nil || len(c.Returns) == 0 || len(c.Returns) != 1 && len(c.Returns) != len(e.Arguments.Alternatives) {
 					fail("return alternatives do not match arguments: %s", key)
 				}
 				for _, s := range c.Returns {
-					if !checkShape(s) {
+					if !checkShape(s, e.Arguments, 0) {
 						fail("invalid return shape: %s", key)
 					}
 				}
+				if c.Failures.RecoverableCodeArgumentIndex != nil && (!relationshipArgument(e.Arguments, c.Failures.RecoverableCodeArgumentIndex, "String") || c.Failures.RecoverableComplete == nil || *c.Failures.RecoverableComplete) {
+					fail("invalid dynamic recoverable code: %s", key)
+				}
 				if c.Failures.RecoverableComplete == nil || c.Capabilities.Complete == nil || !distinct(c.Failures.RecoverableCodes) || !distinct(c.Failures.FatalCategories) || !distinct(c.Failures.FatalCodes) || c.Capabilities.Requirements == nil || !distinct(c.Availability.Platforms) || len(c.Availability.Platforms) == 0 || c.Availability.Installed != nil || c.Availability.BuildCondition != "" {
 					fail("incomplete contract: %s", key)
+				}
+				for _, platform := range c.Availability.Platforms {
+					switch platform {
+					case "native", "js/wasm", "wasip1/wasm":
+					default:
+						fail("invalid contract platform: %s", key)
+					}
 				}
 				for _, code := range c.Failures.FatalCodes {
 					if len(code) != 5 || code[0] != 'N' || strings.Trim(code[1:], "0123456789") != "" {
@@ -253,23 +341,29 @@ func generate(check bool) {
 				c.Availability.BuildCondition = e.BuildCondition
 				installed := true
 				c.Availability.Installed = &installed
-				fmt.Fprintf(out, " | %s", pools[out].encode(c))
+				b, err := json.Marshal(c)
+				if err != nil {
+					fail("%v", err)
+				}
+				if strings.ContainsRune(string(b), '`') {
+					fail("backtick in contract")
+				}
+				fmt.Fprintf(out, " | %s", b)
 				c.Availability.Installed = nil
 			}
 			out.WriteByte('\n')
 		}
 	}
-	if pilot != 7 {
-		fail("pilot has %d descriptors; want seven", pilot)
+	if pilot == 0 {
+		fail("missing native descriptors")
 	}
 	var outputs []generatedOutput
-	gen := func(path, tag, name, doc, pool string) {
+	gen := func(path, tag, name, doc string) {
 		header := "// Code generated by gennativedocs; DO NOT EDIT.\n\n"
 		if tag != "" {
 			header = "//go:build " + tag + "\n\n" + header
 		}
 		contents := header + "package compiler\n\nconst " + name + " = `" + doc + "`\n"
-		contents += "\nconst " + name + "Contracts = " + strconv.Quote(pool) + "\n"
 		if tag == "" {
 			contents += "\nconst nativeExamples = " + strconv.Quote(examples.String()) + "\n"
 			contents += "\nconst nativeKindKeys = " + strconv.Quote(keys.String()) + "\nconst nativeKindText = " + strconv.Quote(labels.String()) + "\nconst nativeKindOffsets = " + strconv.Quote(offsets.String()) + "\n"
@@ -280,10 +374,10 @@ func generate(check bool) {
 		}
 		outputs = append(outputs, generatedOutput{path, b})
 	}
-	gen("doc_native_generated.go", "", "standardDocs", standard.String(), pools[&standard].data.String())
-	gen("doc_jsonpath_generated.go", jsonPathTag, "jpDocs", jp.String(), pools[&jp].data.String())
-	gen("doc_typed_json_generated.go", typedJSONTag, "typedJSONDocs", typedJSON.String(), pools[&typedJSON].data.String())
-	gen("doc_typed_result_generated.go", typedJSONTag, "typedResultDocs", typedResult.String(), pools[&typedResult].data.String())
+	gen("doc_native_generated.go", "", "standardDocs", standard.String())
+	gen("doc_jsonpath_generated.go", jsonPathTag, "jpDocs", jp.String())
+	gen("doc_typed_json_generated.go", typedJSONTag, "typedJSONDocs", typedJSON.String())
+	gen("doc_typed_result_generated.go", typedJSONTag, "typedResultDocs", typedResult.String())
 	// External source catalog is deliberately marked partial until every export
 	// has enriched metadata. Build conditions are not claims about this binary.
 	catalog := struct {

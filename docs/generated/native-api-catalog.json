@@ -136,7 +136,46 @@
             "count_diagnostic": "N3025",
             "kind_diagnostic": null
           },
-          "build_condition": "!nutria_experimental_typed_loop || nutria_experimental_parallel"
+          "build_condition": "!nutria_experimental_typed_loop || nutria_experimental_parallel",
+          "contract": {
+            "returns": [
+              {
+                "kind": "List",
+                "element": {
+                  "kind": "unknown",
+                  "reason": "selected input element",
+                  "relationship": {
+                    "kind": "argument_element",
+                    "argument_index": 0
+                  }
+                }
+              }
+            ],
+            "failures": {
+              "recoverable_codes": [],
+              "recoverable_complete": true,
+              "fatal_categories": [
+                "argument",
+                "callback",
+                "resource_limit"
+              ],
+              "fatal_codes": [
+                "N3025"
+              ]
+            },
+            "capabilities": {
+              "requirements": [],
+              "complete": false
+            },
+            "availability": {
+              "platforms": [
+                "native",
+                "js/wasm",
+                "wasip1/wasm"
+              ],
+              "build_condition": "!nutria_experimental_typed_loop || nutria_experimental_parallel"
+            }
+          }
         },
         {
           "name": "Map",
@@ -165,7 +204,11 @@
                 "kind": "List",
                 "element": {
                   "kind": "unknown",
-                  "reason": "callback-dependent"
+                  "reason": "callback-dependent",
+                  "relationship": {
+                    "kind": "callback_return",
+                    "argument_index": 1
+                  }
                 }
               }
             ],
@@ -215,7 +258,53 @@
             "count_diagnostic": "N3025",
             "kind_diagnostic": null
           },
-          "build_condition": "!nutria_experimental_typed_loop || nutria_experimental_parallel"
+          "build_condition": "!nutria_experimental_typed_loop || nutria_experimental_parallel",
+          "contract": {
+            "returns": [
+              {
+                "kind": "List",
+                "element": {
+                  "kind": "unknown",
+                  "reason": "selected input element",
+                  "relationship": {
+                    "kind": "argument_element",
+                    "argument_index": 0
+                  }
+                }
+              }
+            ],
+            "failures": {
+              "recoverable_codes": [],
+              "recoverable_complete": true,
+              "fatal_categories": [
+                "argument",
+                "callback",
+                "resource_limit",
+                "runtime_availability"
+              ],
+              "fatal_codes": [
+                "N3025"
+              ]
+            },
+            "capabilities": {
+              "requirements": [],
+              "complete": true
+            },
+            "availability": {
+              "platforms": [
+                "native",
+                "js/wasm",
+                "wasip1/wasm"
+              ],
+              "runtime_requirements": {
+                "embedded": "unavailable",
+                "native": "script_run",
+                "repl": "unavailable",
+                "wasm": "guarded_serial_script_run"
+              },
+              "build_condition": "!nutria_experimental_typed_loop || nutria_experimental_parallel"
+            }
+          }
         },
         {
           "name": "ParallelMap",
@@ -237,7 +326,53 @@
             "count_diagnostic": "N3025",
             "kind_diagnostic": null
           },
-          "build_condition": "!nutria_experimental_typed_loop || nutria_experimental_parallel"
+          "build_condition": "!nutria_experimental_typed_loop || nutria_experimental_parallel",
+          "contract": {
+            "returns": [
+              {
+                "kind": "List",
+                "element": {
+                  "kind": "unknown",
+                  "reason": "callback-dependent",
+                  "relationship": {
+                    "kind": "callback_return",
+                    "argument_index": 1
+                  }
+                }
+              }
+            ],
+            "failures": {
+              "recoverable_codes": [],
+              "recoverable_complete": true,
+              "fatal_categories": [
+                "argument",
+                "callback",
+                "resource_limit",
+                "runtime_availability"
+              ],
+              "fatal_codes": [
+                "N3025"
+              ]
+            },
+            "capabilities": {
+              "requirements": [],
+              "complete": true
+            },
+            "availability": {
+              "platforms": [
+                "native",
+                "js/wasm",
+                "wasip1/wasm"
+              ],
+              "runtime_requirements": {
+                "embedded": "unavailable",
+                "native": "script_run",
+                "repl": "unavailable",
+                "wasm": "guarded_serial_script_run"
+              },
+              "build_condition": "!nutria_experimental_typed_loop || nutria_experimental_parallel"
+            }
+          }
         },
         {
           "name": "Pop",
@@ -444,6 +579,34 @@
             ],
             "count_diagnostic": null,
             "kind_diagnostic": null
+          },
+          "contract": {
+            "returns": [
+              {
+                "kind": "String"
+              }
+            ],
+            "failures": {
+              "recoverable_codes": [],
+              "recoverable_complete": true,
+              "fatal_categories": [
+                "argument",
+                "result_state",
+                "resource_limit"
+              ],
+              "fatal_codes": []
+            },
+            "capabilities": {
+              "requirements": [],
+              "complete": true
+            },
+            "availability": {
+              "platforms": [
+                "native",
+                "js/wasm",
+                "wasip1/wasm"
+              ]
+            }
           }
         },
         {
@@ -462,6 +625,34 @@
             ],
             "count_diagnostic": null,
             "kind_diagnostic": null
+          },
+          "contract": {
+            "returns": [
+              {
+                "kind": "String"
+              }
+            ],
+            "failures": {
+              "recoverable_codes": [],
+              "recoverable_complete": true,
+              "fatal_categories": [
+                "argument",
+                "result_state",
+                "resource_limit"
+              ],
+              "fatal_codes": []
+            },
+            "capabilities": {
+              "requirements": [],
+              "complete": true
+            },
+            "availability": {
+              "platforms": [
+                "native",
+                "js/wasm",
+                "wasip1/wasm"
+              ]
+            }
           }
         },
         {
@@ -483,6 +674,41 @@
             ],
             "count_diagnostic": "N3025",
             "kind_diagnostic": "N3031"
+          },
+          "contract": {
+            "returns": [
+              {
+                "kind": "Result",
+                "success": {
+                  "kind": "never"
+                }
+              }
+            ],
+            "failures": {
+              "recoverable_codes": [],
+              "recoverable_code_argument_index": 0,
+              "recoverable_complete": false,
+              "fatal_categories": [
+                "argument",
+                "resource_limit"
+              ],
+              "fatal_codes": [
+                "N3025",
+                "N3031",
+                "N3039"
+              ]
+            },
+            "capabilities": {
+              "requirements": [],
+              "complete": true
+            },
+            "availability": {
+              "platforms": [
+                "native",
+                "js/wasm",
+                "wasip1/wasm"
+              ]
+            }
           }
         },
         {
@@ -501,6 +727,33 @@
             ],
             "count_diagnostic": null,
             "kind_diagnostic": null
+          },
+          "contract": {
+            "returns": [
+              {
+                "kind": "Bool"
+              }
+            ],
+            "failures": {
+              "recoverable_codes": [],
+              "recoverable_complete": true,
+              "fatal_categories": [
+                "argument",
+                "resource_limit"
+              ],
+              "fatal_codes": []
+            },
+            "capabilities": {
+              "requirements": [],
+              "complete": true
+            },
+            "availability": {
+              "platforms": [
+                "native",
+                "js/wasm",
+                "wasip1/wasm"
+              ]
+            }
           }
         },
         {
@@ -517,6 +770,44 @@
             ],
             "count_diagnostic": "N3025",
             "kind_diagnostic": null
+          },
+          "contract": {
+            "returns": [
+              {
+                "kind": "Result",
+                "success": {
+                  "kind": "unknown",
+                  "reason": "argument value",
+                  "relationship": {
+                    "kind": "argument",
+                    "argument_index": 0
+                  }
+                }
+              }
+            ],
+            "failures": {
+              "recoverable_codes": [],
+              "recoverable_complete": true,
+              "fatal_categories": [
+                "argument",
+                "resource_limit"
+              ],
+              "fatal_codes": [
+                "N3025",
+                "N3005"
+              ]
+            },
+            "capabilities": {
+              "requirements": [],
+              "complete": true
+            },
+            "availability": {
+              "platforms": [
+                "native",
+                "js/wasm",
+                "wasip1/wasm"
+              ]
+            }
           }
         },
         {
@@ -535,6 +826,39 @@
             ],
             "count_diagnostic": null,
             "kind_diagnostic": null
+          },
+          "contract": {
+            "returns": [
+              {
+                "kind": "unknown",
+                "reason": "success payload",
+                "relationship": {
+                  "kind": "result_success",
+                  "argument_index": 0
+                }
+              }
+            ],
+            "failures": {
+              "recoverable_codes": [],
+              "recoverable_complete": true,
+              "fatal_categories": [
+                "argument",
+                "result_state",
+                "resource_limit"
+              ],
+              "fatal_codes": []
+            },
+            "capabilities": {
+              "requirements": [],
+              "complete": true
+            },
+            "availability": {
+              "platforms": [
+                "native",
+                "js/wasm",
+                "wasip1/wasm"
+              ]
+            }
           }
         },
         {
@@ -554,7 +878,113 @@
             "count_diagnostic": "N3025",
             "kind_diagnostic": "N3031"
           },
-          "build_condition": "nutria_experimental_typed_json"
+          "build_condition": "nutria_experimental_typed_json",
+          "contract": {
+            "returns": [
+              {
+                "kind": "union",
+                "options": [
+                  {
+                    "kind": "null"
+                  },
+                  {
+                    "kind": "Dict",
+                    "fields": [
+                      {
+                        "name": "errors",
+                        "shape": {
+                          "kind": "List",
+                          "element": {
+                            "kind": "Dict",
+                            "fields": [
+                              {
+                                "name": "code",
+                                "shape": {
+                                  "kind": "String"
+                                }
+                              },
+                              {
+                                "name": "path",
+                                "shape": {
+                                  "kind": "String"
+                                }
+                              },
+                              {
+                                "name": "path_truncated",
+                                "shape": {
+                                  "kind": "Bool"
+                                }
+                              },
+                              {
+                                "name": "start",
+                                "shape": {
+                                  "kind": "Int"
+                                }
+                              },
+                              {
+                                "name": "end",
+                                "shape": {
+                                  "kind": "Int"
+                                }
+                              },
+                              {
+                                "name": "expected",
+                                "shape": {
+                                  "kind": "String"
+                                }
+                              },
+                              {
+                                "name": "actual",
+                                "shape": {
+                                  "kind": "String"
+                                }
+                              },
+                              {
+                                "name": "message",
+                                "shape": {
+                                  "kind": "String"
+                                }
+                              }
+                            ]
+                          }
+                        }
+                      },
+                      {
+                        "name": "truncated",
+                        "shape": {
+                          "kind": "Bool"
+                        }
+                      }
+                    ]
+                  }
+                ]
+              }
+            ],
+            "failures": {
+              "recoverable_codes": [],
+              "recoverable_complete": true,
+              "fatal_categories": [
+                "argument",
+                "resource_limit"
+              ],
+              "fatal_codes": [
+                "N3025",
+                "N3031"
+              ]
+            },
+            "capabilities": {
+              "requirements": [],
+              "complete": true
+            },
+            "availability": {
+              "platforms": [
+                "native",
+                "js/wasm",
+                "wasip1/wasm"
+              ],
+              "build_condition": "nutria_experimental_typed_json"
+            }
+          }
         }
       ]
     },
@@ -807,6 +1237,34 @@
             ],
             "count_diagnostic": null,
             "kind_diagnostic": null
+          },
+          "contract": {
+            "returns": [
+              {
+                "kind": "String"
+              }
+            ],
+            "failures": {
+              "recoverable_codes": [],
+              "recoverable_complete": true,
+              "fatal_categories": [
+                "argument",
+                "invalid_input",
+                "resource_limit"
+              ],
+              "fatal_codes": []
+            },
+            "capabilities": {
+              "requirements": [],
+              "complete": true
+            },
+            "availability": {
+              "platforms": [
+                "native",
+                "js/wasm",
+                "wasip1/wasm"
+              ]
+            }
           }
         },
         {
@@ -825,6 +1283,47 @@
             ],
             "count_diagnostic": null,
             "kind_diagnostic": null
+          },
+          "contract": {
+            "returns": [
+              {
+                "kind": "json_value"
+              }
+            ],
+            "failures": {
+              "recoverable_codes": [],
+              "recoverable_complete": true,
+              "fatal_categories": [
+                "argument",
+                "capability_denial",
+                "path_confinement",
+                "resource_limit",
+                "invalid_input"
+              ],
+              "fatal_codes": [
+                "N3024",
+                "N3020",
+                "N3023"
+              ]
+            },
+            "capabilities": {
+              "requirements": [
+                {
+                  "category": "fs.read",
+                  "argument_index": 0,
+                  "resource": "relative_file",
+                  "conditional": false
+                }
+              ],
+              "complete": true
+            },
+            "availability": {
+              "platforms": [
+                "native",
+                "js/wasm",
+                "wasip1/wasm"
+              ]
+            }
           }
         },
         {
@@ -843,6 +1342,34 @@
             ],
             "count_diagnostic": null,
             "kind_diagnostic": null
+          },
+          "contract": {
+            "returns": [
+              {
+                "kind": "json_value"
+              }
+            ],
+            "failures": {
+              "recoverable_codes": [],
+              "recoverable_complete": true,
+              "fatal_categories": [
+                "argument",
+                "invalid_input",
+                "resource_limit"
+              ],
+              "fatal_codes": []
+            },
+            "capabilities": {
+              "requirements": [],
+              "complete": true
+            },
+            "availability": {
+              "platforms": [
+                "native",
+                "js/wasm",
+                "wasip1/wasm"
+              ]
+            }
           }
         },
         {
@@ -861,6 +1388,52 @@
             ],
             "count_diagnostic": null,
             "kind_diagnostic": null
+          },
+          "contract": {
+            "returns": [
+              {
+                "kind": "Result",
+                "success": {
+                  "kind": "json_value"
+                }
+              }
+            ],
+            "failures": {
+              "recoverable_codes": [
+                "not_found",
+                "io_error",
+                "invalid_json"
+              ],
+              "recoverable_complete": true,
+              "fatal_categories": [
+                "argument",
+                "capability_denial",
+                "path_confinement",
+                "resource_limit"
+              ],
+              "fatal_codes": [
+                "N3024",
+                "N3020"
+              ]
+            },
+            "capabilities": {
+              "requirements": [
+                {
+                  "category": "fs.read",
+                  "argument_index": 0,
+                  "resource": "relative_file",
+                  "conditional": false
+                }
+              ],
+              "complete": true
+            },
+            "availability": {
+              "platforms": [
+                "native",
+                "js/wasm",
+                "wasip1/wasm"
+              ]
+            }
           }
         },
         {
@@ -879,6 +1452,55 @@
             ],
             "count_diagnostic": null,
             "kind_diagnostic": null
+          },
+          "contract": {
+            "returns": [
+              {
+                "kind": "JSON item stream",
+                "element": {
+                  "kind": "Result",
+                  "success": {
+                    "kind": "json_value"
+                  }
+                }
+              }
+            ],
+            "failures": {
+              "recoverable_codes": [
+                "invalid_json",
+                "invalid_utf8",
+                "io_error"
+              ],
+              "recoverable_complete": true,
+              "fatal_categories": [
+                "argument",
+                "runtime_availability",
+                "resource_limit"
+              ],
+              "fatal_codes": [
+                "N3013"
+              ]
+            },
+            "capabilities": {
+              "requirements": [
+                {
+                  "category": "stdin.read",
+                  "resource": "stdin",
+                  "conditional": false
+                }
+              ],
+              "complete": true
+            },
+            "availability": {
+              "platforms": [
+                "native"
+              ],
+              "runtime_requirements": {
+                "native": "run_with_stdin",
+                "playground": "unavailable",
+                "wasi": "unavailable"
+              }
+            }
           }
         },
         {
@@ -898,7 +1520,36 @@
             "count_diagnostic": null,
             "kind_diagnostic": null
           },
-          "build_condition": "nutria_experimental_jsonpath"
+          "build_condition": "nutria_experimental_jsonpath",
+          "contract": {
+            "returns": [
+              {
+                "kind": "compiled JSONPath"
+              }
+            ],
+            "failures": {
+              "recoverable_codes": [],
+              "recoverable_complete": true,
+              "fatal_categories": [
+                "argument",
+                "invalid_input",
+                "resource_limit"
+              ],
+              "fatal_codes": []
+            },
+            "capabilities": {
+              "requirements": [],
+              "complete": true
+            },
+            "availability": {
+              "platforms": [
+                "native",
+                "js/wasm",
+                "wasip1/wasm"
+              ],
+              "build_condition": "nutria_experimental_jsonpath"
+            }
+          }
         },
         {
           "name": "Query",
@@ -919,7 +1570,39 @@
             "count_diagnostic": null,
             "kind_diagnostic": null
           },
-          "build_condition": "nutria_experimental_jsonpath"
+          "build_condition": "nutria_experimental_jsonpath",
+          "contract": {
+            "returns": [
+              {
+                "kind": "List",
+                "element": {
+                  "kind": "json_value"
+                }
+              }
+            ],
+            "failures": {
+              "recoverable_codes": [],
+              "recoverable_complete": true,
+              "fatal_categories": [
+                "argument",
+                "invalid_input",
+                "resource_limit"
+              ],
+              "fatal_codes": []
+            },
+            "capabilities": {
+              "requirements": [],
+              "complete": true
+            },
+            "availability": {
+              "platforms": [
+                "native",
+                "js/wasm",
+                "wasip1/wasm"
+              ],
+              "build_condition": "nutria_experimental_jsonpath"
+            }
+          }
         },
         {
           "name": "QueryPaths",
@@ -940,7 +1623,53 @@
             "count_diagnostic": null,
             "kind_diagnostic": null
           },
-          "build_condition": "nutria_experimental_jsonpath"
+          "build_condition": "nutria_experimental_jsonpath",
+          "contract": {
+            "returns": [
+              {
+                "kind": "List",
+                "element": {
+                  "kind": "Dict",
+                  "fields": [
+                    {
+                      "name": "path",
+                      "shape": {
+                        "kind": "String"
+                      }
+                    },
+                    {
+                      "name": "value",
+                      "shape": {
+                        "kind": "json_value"
+                      }
+                    }
+                  ]
+                }
+              }
+            ],
+            "failures": {
+              "recoverable_codes": [],
+              "recoverable_complete": true,
+              "fatal_categories": [
+                "argument",
+                "invalid_input",
+                "resource_limit"
+              ],
+              "fatal_codes": []
+            },
+            "capabilities": {
+              "requirements": [],
+              "complete": true
+            },
+            "availability": {
+              "platforms": [
+                "native",
+                "js/wasm",
+                "wasip1/wasm"
+              ],
+              "build_condition": "nutria_experimental_jsonpath"
+            }
+          }
         },
         {
           "name": "TryCompilePath",
@@ -959,7 +1688,40 @@
             "count_diagnostic": null,
             "kind_diagnostic": null
           },
-          "build_condition": "nutria_experimental_jsonpath"
+          "build_condition": "nutria_experimental_jsonpath",
+          "contract": {
+            "returns": [
+              {
+                "kind": "Result",
+                "success": {
+                  "kind": "compiled JSONPath"
+                }
+              }
+            ],
+            "failures": {
+              "recoverable_codes": [
+                "invalid_jsonpath"
+              ],
+              "recoverable_complete": true,
+              "fatal_categories": [
+                "argument",
+                "resource_limit"
+              ],
+              "fatal_codes": []
+            },
+            "capabilities": {
+              "requirements": [],
+              "complete": true
+            },
+            "availability": {
+              "platforms": [
+                "native",
+                "js/wasm",
+                "wasip1/wasm"
+              ],
+              "build_condition": "nutria_experimental_jsonpath"
+            }
+          }
         },
         {
           "name": "TryQuery",
@@ -1033,7 +1795,58 @@
             "count_diagnostic": null,
             "kind_diagnostic": null
           },
-          "build_condition": "nutria_experimental_jsonpath"
+          "build_condition": "nutria_experimental_jsonpath",
+          "contract": {
+            "returns": [
+              {
+                "kind": "Result",
+                "success": {
+                  "kind": "List",
+                  "element": {
+                    "kind": "Dict",
+                    "fields": [
+                      {
+                        "name": "path",
+                        "shape": {
+                          "kind": "String"
+                        }
+                      },
+                      {
+                        "name": "value",
+                        "shape": {
+                          "kind": "json_value"
+                        }
+                      }
+                    ]
+                  }
+                }
+              }
+            ],
+            "failures": {
+              "recoverable_codes": [
+                "invalid_jsonpath",
+                "invalid_json_value"
+              ],
+              "recoverable_complete": true,
+              "fatal_categories": [
+                "argument",
+                "resource_limit"
+              ],
+              "fatal_codes": []
+            },
+            "capabilities": {
+              "requirements": [],
+              "complete": true
+            },
+            "availability": {
+              "platforms": [
+                "native",
+                "js/wasm",
+                "wasip1/wasm"
+              ],
+              "build_condition": "nutria_experimental_jsonpath"
+            }
+          }
         },
         {
           "name": "Parse",
@@ -1052,7 +1865,41 @@
             "count_diagnostic": "N3025",
             "kind_diagnostic": "N3031"
           },
-          "build_condition": "nutria_experimental_typed_json"
+          "build_condition": "nutria_experimental_typed_json",
+          "contract": {
+            "returns": [
+              {
+                "kind": "JSON Document"
+              }
+            ],
+            "failures": {
+              "recoverable_codes": [],
+              "recoverable_complete": true,
+              "fatal_categories": [
+                "argument",
+                "invalid_input",
+                "resource_limit"
+              ],
+              "fatal_codes": [
+                "N3025",
+                "N3031",
+                "N3041",
+                "N3042"
+              ]
+            },
+            "capabilities": {
+              "requirements": [],
+              "complete": true
+            },
+            "availability": {
+              "platforms": [
+                "native",
+                "js/wasm",
+                "wasip1/wasm"
+              ],
+              "build_condition": "nutria_experimental_typed_json"
+            }
+          }
         },
         {
           "name": "TryParse",
@@ -1071,7 +1918,44 @@
             "count_diagnostic": "N3025",
             "kind_diagnostic": "N3031"
           },
-          "build_condition": "nutria_experimental_typed_json"
+          "build_condition": "nutria_experimental_typed_json",
+          "contract": {
+            "returns": [
+              {
+                "kind": "Result",
+                "success": {
+                  "kind": "JSON Document"
+                }
+              }
+            ],
+            "failures": {
+              "recoverable_codes": [
+                "invalid_json"
+              ],
+              "recoverable_complete": true,
+              "fatal_categories": [
+                "argument",
+                "resource_limit"
+              ],
+              "fatal_codes": [
+                "N3025",
+                "N3031",
+                "N3042"
+              ]
+            },
+            "capabilities": {
+              "requirements": [],
+              "complete": true
+            },
+            "availability": {
+              "platforms": [
+                "native",
+                "js/wasm",
+                "wasip1/wasm"
+              ],
+              "build_condition": "nutria_experimental_typed_json"
+            }
+          }
         },
         {
           "name": "Decode",
@@ -1089,7 +1973,46 @@
             "count_diagnostic": null,
             "kind_diagnostic": null
           },
-          "build_condition": "nutria_experimental_typed_json"
+          "build_condition": "nutria_experimental_typed_json",
+          "contract": {
+            "returns": [
+              {
+                "kind": "unknown",
+                "reason": "statically resolved target contract",
+                "relationship": {
+                  "kind": "type_operand",
+                  "argument_index": 1
+                }
+              }
+            ],
+            "failures": {
+              "recoverable_codes": [],
+              "recoverable_complete": true,
+              "fatal_categories": [
+                "argument",
+                "invalid_input",
+                "resource_limit"
+              ],
+              "fatal_codes": [
+                "N3025",
+                "N3031",
+                "N3043",
+                "N3044"
+              ]
+            },
+            "capabilities": {
+              "requirements": [],
+              "complete": true
+            },
+            "availability": {
+              "platforms": [
+                "native",
+                "js/wasm",
+                "wasip1/wasm"
+              ],
+              "build_condition": "nutria_experimental_typed_json"
+            }
+          }
         },
         {
           "name": "TryDecode",
@@ -1107,7 +2030,49 @@
             "count_diagnostic": null,
             "kind_diagnostic": null
           },
-          "build_condition": "nutria_experimental_typed_json"
+          "build_condition": "nutria_experimental_typed_json",
+          "contract": {
+            "returns": [
+              {
+                "kind": "Result",
+                "success": {
+                  "kind": "unknown",
+                  "reason": "statically resolved target contract",
+                  "relationship": {
+                    "kind": "type_operand",
+                    "argument_index": 1
+                  }
+                }
+              }
+            ],
+            "failures": {
+              "recoverable_codes": [
+                "invalid_shape"
+              ],
+              "recoverable_complete": true,
+              "fatal_categories": [
+                "argument",
+                "resource_limit"
+              ],
+              "fatal_codes": [
+                "N3025",
+                "N3031",
+                "N3044"
+              ]
+            },
+            "capabilities": {
+              "requirements": [],
+              "complete": true
+            },
+            "availability": {
+              "platforms": [
+                "native",
+                "js/wasm",
+                "wasip1/wasm"
+              ],
+              "build_condition": "nutria_experimental_typed_json"
+            }
+          }
         },
         {
           "name": "Encode",
@@ -1125,7 +2090,41 @@
             "count_diagnostic": null,
             "kind_diagnostic": null
           },
-          "build_condition": "nutria_experimental_typed_json"
+          "build_condition": "nutria_experimental_typed_json",
+          "contract": {
+            "returns": [
+              {
+                "kind": "String"
+              }
+            ],
+            "failures": {
+              "recoverable_codes": [],
+              "recoverable_complete": true,
+              "fatal_categories": [
+                "argument",
+                "invalid_input",
+                "resource_limit"
+              ],
+              "fatal_codes": [
+                "N3025",
+                "N3043",
+                "N3044",
+                "N3042"
+              ]
+            },
+            "capabilities": {
+              "requirements": [],
+              "complete": true
+            },
+            "availability": {
+              "platforms": [
+                "native",
+                "js/wasm",
+                "wasip1/wasm"
+              ],
+              "build_condition": "nutria_experimental_typed_json"
+            }
+          }
         },
         {
           "name": "TryEncode",
@@ -1143,7 +2142,44 @@
             "count_diagnostic": null,
             "kind_diagnostic": null
           },
-          "build_condition": "nutria_experimental_typed_json"
+          "build_condition": "nutria_experimental_typed_json",
+          "contract": {
+            "returns": [
+              {
+                "kind": "Result",
+                "success": {
+                  "kind": "String"
+                }
+              }
+            ],
+            "failures": {
+              "recoverable_codes": [
+                "invalid_shape"
+              ],
+              "recoverable_complete": true,
+              "fatal_categories": [
+                "argument",
+                "resource_limit"
+              ],
+              "fatal_codes": [
+                "N3025",
+                "N3044",
+                "N3042"
+              ]
+            },
+            "capabilities": {
+              "requirements": [],
+              "complete": true
+            },
+            "availability": {
+              "platforms": [
+                "native",
+                "js/wasm",
+                "wasip1/wasm"
+              ],
+              "build_condition": "nutria_experimental_typed_json"
+            }
+          }
         },
         {
           "name": "Schema",
@@ -1163,7 +2199,42 @@
             "count_diagnostic": null,
             "kind_diagnostic": null
           },
-          "build_condition": "nutria_experimental_typed_json"
+          "build_condition": "nutria_experimental_typed_json",
+          "contract": {
+            "returns": [
+              {
+                "kind": "Dict",
+                "element": {
+                  "kind": "json_value"
+                }
+              }
+            ],
+            "failures": {
+              "recoverable_codes": [],
+              "recoverable_complete": true,
+              "fatal_categories": [
+                "argument",
+                "resource_limit"
+              ],
+              "fatal_codes": [
+                "N3025",
+                "N3031",
+                "N3044"
+              ]
+            },
+            "capabilities": {
+              "requirements": [],
+              "complete": true
+            },
+            "availability": {
+              "platforms": [
+                "native",
+                "js/wasm",
+                "wasip1/wasm"
+              ],
+              "build_condition": "nutria_experimental_typed_json"
+            }
+          }
         }
       ]
     },
