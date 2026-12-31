@@ -7,3 +7,5 @@ package compiler
 const typedResultDocs = `
 	Details(result) // Return detached diagnostic details, or null when absent. | 11/3025/3031/r
 `
+
+const typedResultDocsContracts = ""

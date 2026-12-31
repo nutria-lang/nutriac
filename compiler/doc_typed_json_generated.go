@@ -13,3 +13,5 @@ const typedJSONDocs = `
 	TryEncode(value, target) Result // Return typed JSON text or bounded structured validation errors. | 22/0/0/?,?
 	Schema(target, profile = "standard") Dict // Export versioned JSON Schema for a statically resolved contract. | 12/0/0/?,s
 `
+
+const typedJSONDocsContracts = ""

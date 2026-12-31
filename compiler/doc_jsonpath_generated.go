@@ -9,6 +9,8 @@ const jpDocs = `
 	Query(value, path) List // Return the values that a JSONPath String or compiled path selects. | 22/0/0/?,sP
 	QueryPaths(value, path) List // Return a Dict of path and value for each match. | 22/0/0/?,sP
 	TryCompilePath(path: String) Result // Compile a JSONPath, or return err invalid_jsonpath. | 11/0/0/s
-	TryQuery(value, path) Result // Query, or return err invalid_jsonpath or invalid_json_value. | 22/0/0/?,? | {"returns":[{"kind":"Result","success":{"kind":"List","element":{"kind":"unknown","reason":"selected JSON-compatible value"}}}],"failures":{"recoverable_codes":["invalid_jsonpath","invalid_json_value"],"recoverable_complete":true,"fatal_categories":["argument","resource_limit"],"fatal_codes":[]},"capabilities":{"requirements":[],"complete":true},"availability":{"platforms":["native","js/wasm","wasip1/wasm"],"build_condition":"nutria_experimental_jsonpath","installed":true}}
+	TryQuery(value, path) Result // Query, or return err invalid_jsonpath or invalid_json_value. | 22/0/0/?,? | p0,127,296,347
 	TryQueryPaths(value, path) Result // Query paths, or return err invalid_jsonpath or invalid_json_value. | 22/0/0/?,?
 `
+
+const jpDocsContracts = "\"returns\":[{\"kind\":\"Result\",\"success\":{\"kind\":\"List\",\"element\":{\"kind\":\"unknown\",\"reason\":\"selected JSON-compatible value\"}}}]\n\"failures\":{\"recoverable_codes\":[\"invalid_jsonpath\",\"invalid_json_value\"],\"recoverable_complete\":true,\"fatal_categories\":[\"argument\",\"resource_limit\"],\"fatal_codes\":[]}\n\"capabilities\":{\"requirements\":[],\"complete\":true}\n\"availability\":{\"platforms\":[\"native\",\"js/wasm\",\"wasip1/wasm\"],\"build_condition\":\"nutria_experimental_jsonpath\",\"installed\":true}\n"

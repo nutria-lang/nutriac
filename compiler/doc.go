@@ -209,7 +209,10 @@ func documentPackage(path string, mod *module, member string, single bool) (*Pac
 		if kind == "function" {
 			export.Arguments = docArgumentRules(rule)
 			if contract != "" {
-				export.Contract = json.RawMessage(contract)
+				export.Contract = expandNativeContract(contract)
+				if export.Contract == nil {
+					return missingDoc(path + "." + name)
+				}
 			}
 		}
 		export.Grant = docGrant(effects)
