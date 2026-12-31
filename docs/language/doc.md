@@ -85,25 +85,51 @@ succeed: runtime validation still checks values, grants and other conditions.
 A consumer should reject an unknown schema version and tolerate additive fields
 within a supported version. Consumers that reject every unknown key need updating.
 
-### Experimental descriptor pilot
+### Structured native descriptors (partial coverage)
 
-The optional `contract` object is available for the seven audited exports
-`text.TryLoad`, `math.Min`, `text.Split`, `list.Map`, `json.TryQuery`, `text.ByteLen`, and `text.TryCreate`
-when the export is installed. JSONPath requires its experimental tag; Map is
-absent from isolated typed-loop builds unless parallel support is enabled.
-For installed exports, an absent contract means not yet enriched, not a
-guarantee of no effects or failures. This does not change Nutria syntax or type checking.
+The optional `contract` object is available for the audited text and math
+exports and every JSON and Result export, plus the four List transformations.
+Only names actually registered in the installed build are returned. JSONPath
+and typed JSON require their experimental tags; List transformations are absent
+from isolated typed-loop builds unless parallel support is enabled.
+An absent contract means not yet enriched, not a guarantee of no effects or
+failures. This does not change Nutria syntax or checker behavior.
 
 For `math.Min`, the two ordered `returns` shapes correspond to the two
 ordered argument alternatives: Int, then Float. A single return shape applies
 to all alternatives. Shapes can carry a List's `element` or Result's `success`
-shape; an `unknown` shape includes a reason. These are documentation
-guarantees about successful returns, not general inference.
+shape. A Dict can describe either its value `element` or its fixed
+`fields` (name and shape). A `union` has ordered `options`; `null` is a
+value and `never` means there is no possible success payload.
+`json_value` describes a JSON-compatible dynamic value rather than a
+language type. To preserve schema-v1 compatibility, `json.TryQuery` retains
+its existing element `kind: "unknown"` and `reason` and adds the optional
+`refined_kind: "json_value"`. Consumers may use this refinement when recognized;
+older consumers can continue reading the original fields. Opaque JSON Document, compiled JSONPath and JSON item stream
+shapes identify their distinct runtime values.
+
+An `unknown` shape has a reason and may have a bounded `relationship` with
+a zero-based `argument_index`:
+
+- `argument`: the returned value is the supplied argument.
+- `argument_element`: an element from the input List (e.g. Filter).
+- `callback_return`: a successful callback's returned value (e.g. Map).
+- `result_success`: the supplied Result's success payload (Value).
+- `type_operand`: the statically resolved Nutria contract (Decode).
+
+These relationships describe successful returns, not permanent element kind
+facts for mutable values, implicit coercion, or generic inference.
 
 `failures.recoverable_codes` describes error-valued Results returned directly
-by the native export (not a Result inside a list, for example).
+by the native export (including a possible direct Result in a union or return
+alternative, but not a Result inside an ordinary List or Dict). For an
+explicit JSON item stream these codes are emitted during consumption.
+`recoverable_code_argument_index` indicates a user-supplied code, as in
+`result.Failure`; it is data, not authority. This field requires a directly returned Result.
 `recoverable_complete` distinguishes an audited empty set from an incomplete
-enumeration. `fatal_categories` and `fatal_codes` are known examples, not an
+enumeration. For example, `result.Value` can forward an inner failed Result
+with a code supplied by the caller; its enumeration is incomplete.
+`fatal_categories` and `fatal_codes` are known examples, not an
 exhaustive fatal list: cancellation, resource exhaustion, argument errors
 and capability denials remain fatal where applicable. See [diagnostics](diagnostics.md).
 
@@ -117,6 +143,8 @@ remain authoritative.
 `availability.installed` is true only for an export actually present in the
 current build's registry. Platform classes and build condition describe where
 the export can exist, not authority or guarantee of successful execution.
+For example, `json.TryStdinItems` is registered on native, JS/WASM and WASI,
+but only native script execution with exclusive stdin can consume items.
 The separate [all-build source catalog](../generated/native-api-catalog.json)
 has no installed claim and is explicitly marked incomplete during the pilot;
 it includes build-gated names. Its argument rule diagnostic fields are null
@@ -125,7 +153,10 @@ the installed binary.
 
 Regenerate with `go generate ./compiler`; verify with
 `(cd compiler && go run ../internal/cmd/gennativedocs -check)`. Edit
-`compiler/native_docs.json` rather than the generated Go files. Runtime
+`compiler/native_docs.json` rather than the generated Go files. Generated compact rows retain
+pre-encoded schema-v1 JSON. Selected
+documentation queries return independently owned contract bytes; ordinary
+execution and checking do not decode them. Runtime
 registrations remain the availability authority and effect inspection remains
 the effect authority during this prototype.
 
