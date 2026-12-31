@@ -275,6 +275,40 @@ func TestWorkspaceCLIStrictConfiguration(t *testing.T) {
 	}
 	noWorkspaceCLIDestination(t, f)
 }
+func TestWorkspaceCLIJSONUnicodeScalars(t *testing.T) {
+	for _, tc := range []struct {
+		name, raw string
+		want      bool
+	}{
+		{"low surrogate key", `{"\udfff":1}`, false},
+		{"high surrogate value", `{"x":"\ud800"}`, false},
+		{"high and non-surrogate", `{"x":"\ud83e\u0041"}`, false},
+		{"valid pair", `{"x":"\ud83e\udda6"}`, true},
+		{"literal replacement", `{"x":"�"}`, true},
+		{"escaped replacement", `{"x":"\ufffd"}`, true},
+		{"escaped backslash", `{"x":"\\ud800"}`, true},
+		{"invalid UTF-8", "{\"x\":\"\xff\"}", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := workspaceJSON([]byte(tc.raw)); got != tc.want {
+				t.Fatalf("workspaceJSON(%q) = %v, want %v", tc.raw, got, tc.want)
+			}
+		})
+	}
+	// Both workspace control documents must reject invalid scalars before
+	// they are decoded into a path or policy argument.
+	for _, escape := range []string{`\ud800`, `\udfff`, `\ud83e\u0041`} {
+		manifest := fmt.Sprintf(`{"version":1,"entry":"main.nutria","sources":["main.nutria"],"inputs":["data/%s.txt"]}`, escape)
+		if _, err := parseWorkspaceInput([]byte(manifest)); err == nil || !strings.Contains(err.Error(), "invalid workspace manifest JSON") {
+			t.Fatalf("manifest accepted invalid scalar %q or reported wrong error: %v", escape, err)
+		}
+		policy := fmt.Sprintf(`{"version":1,"destination":"/dist/%s","max_files":1,"max_bytes":100,"max_directories":1,"extensions":[".html"]}`, escape)
+		if _, err := parseWorkspacePolicy([]byte(policy)); err == nil || !strings.Contains(err.Error(), "invalid workspace policy JSON") {
+			t.Fatalf("policy accepted invalid scalar %q or reported wrong error: %v", escape, err)
+		}
+	}
+}
+
 func TestWorkspaceCLICancelled(t *testing.T) {
 	f := makeWorkspaceCLIFixture(t)
 	ctx, cancel := context.WithCancel(context.Background())

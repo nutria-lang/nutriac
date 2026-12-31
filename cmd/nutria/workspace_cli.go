@@ -60,7 +60,7 @@ type workspaceCLIInput struct {
 }
 
 func workspaceJSON(data []byte) bool {
-	return utf8.Valid(data) && json.Valid(data) && policyUnicodeScalars(data)
+	return utf8.Valid(data) && json.Valid(data) && compiler.ValidJSONSurrogates(data)
 }
 
 func workspaceString(value []byte, field string) (string, error) {

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"io"
+	"unicode/utf8"
 
 	"github.com/nutria-lang/nutriac/token"
 )
@@ -43,6 +44,20 @@ func (m *machine) decodeJSON(at token.Pos, data []byte) any {
 	if len(data) >= 64 {
 		if out := m.decodeFlatJSONNumbers(at, data); out != nil {
 			return out
+		}
+	}
+	// Go's decoder would silently replace either of these with U+FFFD.
+	if !utf8.Valid(data) {
+		failInput("invalid_json", "JSON must be valid UTF-8")
+	}
+	if i := new(surrogateScanner).scan(data); i >= 0 {
+		// Only on the invalid-escape path, find the first JSON value's end.
+		// A surrogate in trailing content must not mask the trailing-content
+		// diagnostic. Never decode a malformed first value into Nutria data.
+		first := json.NewDecoder(bytes.NewReader(data))
+		var raw json.RawMessage
+		if err := first.Decode(&raw); err != nil || first.InputOffset() > int64(i) {
+			failInput("invalid_json", unpairedSurrogate, i+1)
 		}
 	}
 	dec := json.NewDecoder(bytes.NewReader(data))
