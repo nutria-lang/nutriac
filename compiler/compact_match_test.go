@@ -70,6 +70,19 @@ func TestCompactMatchParity(t *testing.T) {
 		if len(c.Diagnostics) != 0 {
 			t.Fatal(c.Diagnostics)
 		}
+		// Arrow arms and explicit block arms have different source columns.
+		// Compare legacy effects and failure identities/completeness, not
+		// witness locations that intentionally describe the written form.
+		if effects.Entry.Failures != nil {
+			f := cloneFailureSummary(effects.Entry.Failures)
+			for _, channel := range []*FailureChannel{&f.Recoverable, &f.Fatal} {
+				for i := range channel.Findings {
+					channel.Findings[i].Origin = FailureSite{}
+					channel.Findings[i].Calls = nil
+				}
+			}
+			effects.Entry.Failures = f
+		}
 		if i == 0 {
 			referenceSteps = m.steps
 			referenceOutput = out.String()

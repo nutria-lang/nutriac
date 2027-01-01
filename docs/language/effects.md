@@ -5,6 +5,7 @@ Use the source-only inspector to understand what a native entry package may do:
 ```sh
 nutria inspect examples/inspect_effects/main.nutria
 nutria inspect --format=json examples/inspect_effects/main.nutria
+nutria inspect --entry-only --format=json examples/inspect_effects/main.nutria
 ```
 
 Inspection parses, checks and links local source files and imports. It does
@@ -20,6 +21,14 @@ not included in the entry report. Each row identifies the declaration by
 package, name, source-relative file and line, so similarly named imported
 packages do not get conflated. Recursive calls converge to a common
 conservative summary; conditional branches are not evaluated.
+
+For agents needing only Main's transitive summary, use `--entry-only`.
+The entire linked graph is still checked and analyzed. The JSON report
+retains the exact same `entry` and `execution_constraints`, marks
+`entry_only: true` and emits an empty `functions` array; the absent
+detail is a projection, not a claim that there are no functions. The
+default report remains unchanged. Go consumers can use
+`compiler.InspectEntryEffects(filename)`.
 
 ## Categories
 
@@ -92,6 +101,59 @@ should reject an unknown schema version and treat `unknown: true` as an
 incomplete analysis, not as authorization to execute. A structurally valid
 program with unknown effects still produces a report and a successful
 inspection status.
+
+## Possible failure encounters
+
+The additive schema-v2 fields describe possible failure **encounters** in each
+function, not which errors escape its return boundary. For example, a function
+that calls `strconv.TryParseInt` and handles its failed Result still has
+possible recoverable `invalid_integer` and `out_of_range` encounters.
+A Result returned directly or forwarded by a linked native operation is
+recoverable data, not a caught fatal diagnostic. Existing Results passed
+as arbitrary input data are not exhaustively enumerated.
+
+Each function and entry summary has optional `failures.recoverable` and
+`failures.fatal` channels. Each contains a deterministic `findings` array,
+`complete`, and optional `truncated`. A finding carries a stable `category`,
+an exact `code` where known, and an `origin` (source-relative file, line,
+column, operation). `calls` is one shortest discovered call-site witness
+from this function toward that origin, not every possible path. Recursive
+graphs converge. At most eight call sites are retained; a longer witness
+has `witness_truncated: true` while retaining the original location.
+At most 64 distinct (category, code) identities per channel are retained in
+each function summary. Dropping additional facts sets `truncated: true` and
+`complete: false`, including in callers. Missing metadata, dynamic/forwarded
+codes, and unresolved call paths independently make the relevant channels
+incomplete. Known codes remain useful even when the enumeration is incomplete.
+
+The native catalog supplies exact recoverable codes, fatal diagnostic examples
+and categories. Additional categories include `parse`, `bounds`, `absent_data`,
+`contract`, `external_operation` and `domain`. A category-only finding has no
+`code`; no code is invented from a diagnostic's text. Literal custom
+`result.Failure` codes remain exact and use the `domain` category. A dynamic
+code can be unknown; matching a category never grants authority. Native fatal
+codes/categories are examples, not exhaustive; known intrinsic failure sites
+also retain incomplete coverage when other dynamic diagnostics are possible.
+Resolved call arity is checked at its caller site; known Result-producing
+expressions discarded implicitly report N3029, including stable local
+bindings. Unresolved dynamic return shapes remain incomplete. Indexed
+compound assignments include the arithmetic as well as indexing witnesses.
+Native diagnostic examples are projected for the ordinary native or
+embedded runner, without changing the shared documentation catalog.
+Callback witnesses use the enclosing native call's position.
+A known empty channel is not a proof of termination or unlimited resources.
+
+The report-level `execution_constraints` lists universal cancellation and
+resource limits separately. A particular operation's resource-limit category
+(such as an oversized loaded file) is still included where the catalog
+documents it. Fatal capability denial, cancellation and exhausted budgets
+cannot become recoverable Results. The text output shows a compact prefix
+of the findings; JSON contains the bounded report. Older schema-v2 reports
+may omit the additive fields; absence means unknown, not no failures.
+The experimental prepared-program descriptor includes the same summaries
+for allowed named entries and Main, with known fatal host boundary diagnostics
+and incomplete adapter Result codes. Inspecting/compiling does not invoke
+host adapters, evaluate grants or execute the guest.
 
 Inspection is neither a permission grant nor a sandbox. Runtime capability
 checks remain authoritative; this report tracks categories, not exact hosts,

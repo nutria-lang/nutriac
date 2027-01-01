@@ -11,7 +11,7 @@ local Go builds report `devel`.
 Use `nutria check --tests main.nutria` on builds with the check command,
 or the compatible `nutria --check --tests main.nutria` form. See the
 [testing guide](testing.md) and [structured diagnostics](diagnostics.md).
-Use `nutria inspect --format=json main.nutria` for source-only [effect inspection](effects.md).
+Use `nutria inspect --format=json main.nutria` for source-only [effect inspection](effects.md), or add `--entry-only` for Main's transitive summary without per-function detail.
 
 ## Formatting
 

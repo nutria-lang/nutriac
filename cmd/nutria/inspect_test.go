@@ -68,3 +68,35 @@ func TestInspectCLIUsage(t *testing.T) {
 		t.Fatalf("help: rc=%d out=%q err=%q", rc, out.String(), errOut.String())
 	}
 }
+
+func TestInspectEntryOnlyCLI(t *testing.T) {
+	path := writeFixture(t, `pkg main
+fun Main(){ Other() }
+fun Other(){ Println("never execute") }
+fun Unused(){ Println("unused") }
+`)
+	var a, b, e bytes.Buffer
+	if rc := runCLIWithInput([]string{"inspect", "--format=json", path}, forbiddenInspectInput{}, &a, &e); rc != 0 {
+		t.Fatal(rc, e.String())
+	}
+	if rc := runCLIWithInput([]string{"inspect", "--entry-only", "--format=json", path}, forbiddenInspectInput{}, &b, &e); rc != 0 {
+		t.Fatal(rc, e.String())
+	}
+	var full, entry compiler.EffectReport
+	if json.Unmarshal(a.Bytes(), &full) != nil || json.Unmarshal(b.Bytes(), &entry) != nil {
+		t.Fatal(a.String(), b.String())
+	}
+	f, _ := json.Marshal(full.Entry)
+	g, _ := json.Marshal(entry.Entry)
+	if !bytes.Equal(f, g) || len(entry.Functions) != 0 || !entry.EntryOnly || full.EntryOnly || len(b.Bytes()) >= len(a.Bytes()) {
+		t.Fatal(a.String(), b.String())
+	}
+	b.Reset()
+	if rc := runCLI([]string{"inspect", "--entry-only", path}, &b, &e); rc != 0 || strings.Contains(b.String(), "Functions and methods:") || !strings.Contains(b.String(), "stdout.write") {
+		t.Fatal(rc, b.String(), e.String())
+	}
+	b.Reset()
+	if rc := runCLI([]string{"doc", "--entry-only"}, &b, &e); rc != 2 {
+		t.Fatal(rc, b.String(), e.String())
+	}
+}

@@ -12,10 +12,13 @@ import (
 
 // parseReport handles the options shared by commands that print one report.
 // It returns done if there is nothing left to run.
-func parseReport(name, operand, help string, minArgs int, args []string, stdout, stderr io.Writer) (arg, format string, code int, done bool) {
+func parseReport(name, operand, help string, minArgs int, args []string, stdout, stderr io.Writer, entryOnly *bool) (arg, format string, code int, done bool) {
 	p := flag.NewFlagSet(name, flag.ContinueOnError)
 	p.SetOutput(io.Discard) // Help text is maintained in help.go.
 	p.StringVar(&format, "format", "text", "")
+	if entryOnly != nil {
+		p.BoolVar(entryOnly, "entry-only", false, "")
+	}
 	err := p.Parse(args)
 	if err == flag.ErrHelp {
 		return "", "", showHelp(stdout, stderr, "auto", help), true
@@ -30,11 +33,16 @@ func parseReport(name, operand, help string, minArgs int, args []string, stdout,
 }
 
 func runInspect(args []string, stdout, stderr io.Writer) int {
-	path, format, code, done := parseReport("inspect", "<file.nutria>", inspectHelp, 1, args, stdout, stderr)
+	var entryOnly bool
+	path, format, code, done := parseReport("inspect", "<file.nutria>", inspectHelp, 1, args, stdout, stderr, &entryOnly)
 	if done {
 		return code
 	}
-	report, checked := compiler.InspectEffects(path)
+	inspect := compiler.InspectEffects
+	if entryOnly {
+		inspect = compiler.InspectEntryEffects
+	}
+	report, checked := inspect(path)
 	if len(checked.Diagnostics) > 0 {
 		for _, d := range checked.Diagnostics {
 			writeDiagnostic(stderr, d, format, false)
@@ -61,12 +69,44 @@ func runInspect(args []string, stdout, stderr io.Writer) int {
 			labels = append(labels, "may_fail")
 		}
 		fmt.Fprintf(stdout, "%s.%s (%s:%d)  %s\n", s.Package, s.Name, safeText(s.File, 240), s.Line, strings.Join(labels, ", "))
+		if s.Failures != nil {
+			printFailures := func(label string, channel compiler.FailureChannel) {
+				var values []string
+				for i, f := range channel.Findings {
+					if i == 8 {
+						values = append(values, fmt.Sprintf("+%d more", len(channel.Findings)-i))
+						break
+					}
+					value := f.Category
+					if f.Code != "" {
+						value += ":" + f.Code
+					}
+					values = append(values, value)
+				}
+				if !channel.Complete {
+					values = append(values, "incomplete")
+				}
+				if channel.Truncated {
+					values = append(values, "truncated")
+				}
+				if len(values) > 0 {
+					fmt.Fprintf(stdout, "  %s encounters: %s\n", label, strings.Join(values, ", "))
+				}
+			}
+			printFailures("recoverable", s.Failures.Recoverable)
+			printFailures("fatal", s.Failures.Fatal)
+		}
 	}
 	fmt.Fprintln(stdout, "Entry point (transitive effects):")
+	if report.ExecutionConstraints != nil {
+		fmt.Fprintf(stdout, "Universal execution constraints: %s\n", strings.Join(report.ExecutionConstraints.Categories, ", "))
+	}
 	printSummary(report.Entry)
-	fmt.Fprintln(stdout, "\nFunctions and methods:")
-	for _, s := range report.Functions {
-		printSummary(s)
+	if !entryOnly {
+		fmt.Fprintln(stdout, "\nFunctions and methods:")
+		for _, s := range report.Functions {
+			printSummary(s)
+		}
 	}
 	return 0
 }

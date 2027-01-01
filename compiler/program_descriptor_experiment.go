@@ -45,15 +45,16 @@ type ProgramEnumSchema struct {
 	Variants []string `json:"variants"`
 }
 type ProgramDescriptor struct {
-	SchemaVersion  int                   `json:"schema_version"`
-	SourceSHA256   string                `json:"source_sha256"`
-	ProgramSHA256  string                `json:"program_sha256"`
-	Build          ProgramBuildIdentity  `json:"build"`
-	Entrypoints    []ProgramEntrypoint   `json:"entrypoints"`
-	Records        []ProgramRecordSchema `json:"records"`
-	Enums          []ProgramEnumSchema   `json:"enums"`
-	HostModules    []ProgramHostModule   `json:"host_modules"`
-	AllowedEffects []string              `json:"allowed_effects"`
+	SchemaVersion        int                          `json:"schema_version"`
+	SourceSHA256         string                       `json:"source_sha256"`
+	ProgramSHA256        string                       `json:"program_sha256"`
+	Build                ProgramBuildIdentity         `json:"build"`
+	Entrypoints          []ProgramEntrypoint          `json:"entrypoints"`
+	Records              []ProgramRecordSchema        `json:"records"`
+	Enums                []ProgramEnumSchema          `json:"enums"`
+	HostModules          []ProgramHostModule          `json:"host_modules"`
+	AllowedEffects       []string                     `json:"allowed_effects"`
+	ExecutionConstraints *ExecutionFailureConstraints `json:"execution_constraints,omitempty"`
 }
 
 func programBuildIdentity() ProgramBuildIdentity {
@@ -151,7 +152,7 @@ func (p *Program) finalizeDescriptor(source string, allowed []string, effects ma
 	sourceDigest := sha256.Sum256([]byte(source))
 	d := ProgramDescriptor{SchemaVersion: 1, SourceSHA256: hex.EncodeToString(sourceDigest[:]), Build: programBuildIdentity(),
 		Entrypoints: make([]ProgramEntrypoint, 0, len(p.entries)), Records: make([]ProgramRecordSchema, 0, len(p.recordTypes)),
-		Enums: make([]ProgramEnumSchema, 0, len(p.enumTypes)), HostModules: cloneProgramSchema(p.schema), AllowedEffects: slices.Clone(allowed)}
+		Enums: make([]ProgramEnumSchema, 0, len(p.enumTypes)), HostModules: cloneProgramSchema(p.schema), AllowedEffects: slices.Clone(allowed), ExecutionConstraints: executionFailureConstraints()}
 	sort.Strings(d.AllowedEffects)
 	for name, fn := range p.entries {
 		entry := ProgramEntrypoint{Name: name, Procedure: name == "Main", Parameters: make([]ProgramParameter, len(fn.decl.Params)), Effects: effects[name]}
@@ -235,6 +236,7 @@ func (p *Program) Descriptor() ProgramDescriptor {
 	for i := range d.Entrypoints {
 		d.Entrypoints[i].Parameters = slices.Clone(d.Entrypoints[i].Parameters)
 		d.Entrypoints[i].Effects.Effects = slices.Clone(d.Entrypoints[i].Effects.Effects)
+		d.Entrypoints[i].Effects.Failures = cloneFailureSummary(d.Entrypoints[i].Effects.Failures)
 	}
 	d.Records = slices.Clone(d.Records)
 	for i := range d.Records {
@@ -246,5 +248,10 @@ func (p *Program) Descriptor() ProgramDescriptor {
 	}
 	d.HostModules = cloneProgramSchema(d.HostModules)
 	d.AllowedEffects = slices.Clone(d.AllowedEffects)
+	if d.ExecutionConstraints != nil {
+		c := *d.ExecutionConstraints
+		c.Categories = slices.Clone(c.Categories)
+		d.ExecutionConstraints = &c
+	}
 	return d
 }
