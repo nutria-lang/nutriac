@@ -536,7 +536,7 @@ func (s *effectScanner) expr(root *ast.Expr, borrowed bool) {
 							d.record(s.n, failureFatal, "capability_denial", token.EmbeddedDenied, e.At, c.native)
 						}
 					} else {
-						d.native(s.n, c.native, e, host)
+						d.native(s.n, c.native, e, host, boundary.arityKnown)
 						if !known {
 							d.unknown(s.n, failureBoth, e.At, c.native)
 						}

@@ -3,7 +3,9 @@
 package compiler
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"reflect"
 	"strings"
@@ -34,7 +36,11 @@ func TestProgramFailureInspectionHostAndOwnership(t *testing.T) {
 		t.Fatal(denied)
 	}
 	findFailure(t, f.Fatal, token.EmbeddedRuntime)
-	before := p.Descriptor()
+	noFailure(t, f.Fatal, token.ArgumentCount)
+	before, err := json.Marshal(p.Descriptor())
+	if err != nil {
+		t.Fatal(err)
+	}
 	f.Fatal.Findings[0].Category = "modified"
 	for i := range f.Fatal.Findings {
 		if len(f.Fatal.Findings[i].Calls) > 0 {
@@ -42,7 +48,8 @@ func TestProgramFailureInspectionHostAndOwnership(t *testing.T) {
 		}
 	}
 	d.ExecutionConstraints.Categories[0] = "modified"
-	if !reflect.DeepEqual(before, p.Descriptor()) {
+	after, err := json.Marshal(p.Descriptor())
+	if err != nil || !bytes.Equal(before, after) {
 		t.Fatal("descriptor aliases mutable failure metadata")
 	}
 	// Missing grants still fail terminally when the actual call is reached.
@@ -293,4 +300,42 @@ fun Main(){ let f=verify.Read; f("rev") }`,
 			t.Fatal(err)
 		}
 	}
+}
+
+func TestProgramFailureInspectionNativeArityWitness(t *testing.T) {
+	ctx := context.Background()
+	p, err := CompileProgram(ctx, CompileOptions{Source: acceptedThenRejectedNative, Entrypoints: []string{"Main"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = p.Run(ctx, ProgramRunOptions{Entry: "Main"})
+	s := p.Descriptor().Entrypoints[0].Effects
+	assertRejectedCallWitness(t, s, err, 6)
+	findFailure(t, s.Failures.Recoverable, "valid")
+	noFailure(t, s.Failures.Recoverable, "wrong")
+}
+
+func TestProgramFailureInspectionHostArityWitness(t *testing.T) {
+	ctx := context.Background()
+	p, err := CompileProgram(ctx, CompileOptions{
+		Source: `pkg main
+import host/verify
+fun Main() {
+    let f = verify.Read
+    let _ = f("rev", 1)
+    let _ = f("wrong")
+}`,
+		Entrypoints: []string{"Main"},
+		HostModules: []ProgramHostModule{{Path: "host/verify", Functions: []ProgramHostFunction{{Name: "Read", Params: []string{"String", "Int"}, Result: "String", Effects: []string{"review.read"}}}}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	calls := 0
+	o := ProgramRunOptions{Entry: "Main", HostGrants: map[string]HostGrant{replayKey: replayAllow}, HostBindings: map[string]HostCallback{replayKey: func(context.Context, []any) HostResult { calls++; return HostResult{Value: "ok"} }}}
+	_, err = p.Run(ctx, o)
+	if calls != 1 {
+		t.Fatalf("callback calls %d", calls)
+	}
+	assertRejectedCallWitness(t, p.Descriptor().Entrypoints[0].Effects, err, 6)
 }

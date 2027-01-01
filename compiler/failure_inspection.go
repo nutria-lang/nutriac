@@ -377,8 +377,8 @@ func fatalFailureCategory(code string) string {
 // A boundary rejects only a statically resolved, provably invalid count.
 // Unknown arities and runtime-dependent values remain conservative.
 type failureCallBoundary struct {
-	rejected, result bool
-	code             string
+	rejected, result, arityKnown bool
+	code                         string
 }
 
 func (s *effectScanner) callBoundary(c effectValue, e *ast.Expr) (b failureCallBoundary) {
@@ -389,15 +389,17 @@ func (s *effectScanner) callBoundary(c effectValue, e *ast.Expr) (b failureCallB
 		if decl.Receiver.Text != "" && e.Args[0].Kind == "member" {
 			expected--
 		}
+		b.arityKnown = true
 		b.rejected = expected != actual
 		b.code = token.ArgumentCount
 		b.result = decl.Return != nil && decl.Return.Type.Text == "Result"
 	} else if c.native != "" {
 		if expected, ok := s.a.programHostArity(c.native); programEffectExperiment && ok {
-			b.rejected, b.result, b.code = expected != actual, true, token.ArgumentCount
+			b.rejected, b.result, b.arityKnown, b.code = expected != actual, true, true, token.ArgumentCount
 		} else if contract := s.a.failures.contract(c.native); contract != nil {
 			b.result = contract.result
 			if r, ok := decodeNativeRule(contract.argumentRule); ok {
+				b.arityKnown = true
 				b.rejected = actual < r.min || r.max >= 0 && actual > r.max
 				if b.rejected {
 					b.code = nativeCode(r.countCode)
@@ -420,10 +422,13 @@ func (d *failureDiscovery) rejectedCall(n *effectNode, at token.Pos, code, categ
 	d.record(n, failureFatal, category, code, at, operation)
 }
 
-func (d *failureDiscovery) native(n *effectNode, key string, e *ast.Expr, host bool) {
+func (d *failureDiscovery) native(n *effectNode, key string, e *ast.Expr, host, arityKnown bool) {
 	if host {
 		d.unknown(n, failureRecoverable, e.At, key)
 		for _, code := range []string{token.EmbeddedDenied, token.EmbeddedRuntime, token.ArgumentCount} {
+			if arityKnown && code == token.ArgumentCount {
+				continue
+			}
 			d.record(n, failureFatal, fatalFailureCategory(code), code, e.At, key)
 		}
 		d.record(n, failureFatal, "resource_limit", "", e.At, key)
@@ -459,6 +464,12 @@ func (d *failureDiscovery) native(n *effectNode, key string, e *ast.Expr, host b
 		// The source catalog spans runners; only advertise witnesses possible
 		// in this ordinary program runner. Keep shared network/clock codes.
 		switch code {
+		case token.ArgumentCount:
+			// The boundary already proved that this count is accepted.
+			// Keep other codes: argument type checks remain runtime-dependent.
+			if arityKnown {
+				continue
+			}
 		case token.EmbeddedDenied, token.EmbeddedNotFound:
 			if !d.embedded {
 				continue

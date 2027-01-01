@@ -371,18 +371,24 @@ fun Main(){ let _=text.TryLoad("data"); strconv.TryParseInt("bad") }
 	if len(check.Diagnostics) > 0 {
 		t.Fatal(check.Diagnostics)
 	}
+	wantJSON, err := json.Marshal(want)
+	if err != nil {
+		t.Fatal(err)
+	}
 	for i := 0; i < 12; i++ {
 		i := i // Go 1.21 loop capture
 		t.Run(fmt.Sprint(i), func(t *testing.T) {
 			t.Parallel()
 			got, c := InspectEffects(sourcePath)
-			if len(c.Diagnostics) > 0 || !reflect.DeepEqual(got, want) {
+			gotJSON, err := json.Marshal(got)
+			if err != nil || len(c.Diagnostics) > 0 || !bytes.Equal(gotJSON, wantJSON) {
 				t.Fatal(c.Diagnostics, got)
 			}
 			// Returned findings are detached from cached contract metadata.
 			got.Entry.Failures.Fatal.Findings[0].Code = "changed"
 			next, c := InspectEffects(sourcePath)
-			if len(c.Diagnostics) > 0 || !reflect.DeepEqual(next, want) {
+			nextJSON, err := json.Marshal(next)
+			if err != nil || len(c.Diagnostics) > 0 || !bytes.Equal(nextJSON, wantJSON) {
 				t.Fatal(c.Diagnostics, next)
 			}
 			d := newFailureDiscovery("", false)
@@ -404,31 +410,37 @@ fun Main(){ let _=text.TryLoad("data"); strconv.TryParseInt("bad") }
 }
 
 func TestFailureInspectionEntryProjection(t *testing.T) {
-	for _, src := range []string{
-		`pkg main
+	for _, tc := range []struct {
+		src   string
+		valid bool
+	}{
+		{`pkg main
 import core/result
 fun Main(){ A(); C(); Dynamic(A) }
 fun Dynamic(f){ f() }
 fun C(){ let _=result.Failure("second","") }
 fun A(){ let _=result.Failure("first",""); B() }
 fun B(){ let _=result.Failure("second",""); A() }
-fun Unused(){ let _=result.Failure("unused","") }`,
-		`pkg main
+fun Unused(){ let _=result.Failure("unused","") }`, true},
+		{`pkg main
 import collections/list
 fun Main(){ let _=list.Sorted([1,2],fun(a,b){ return a<b }) }
-fun Unused(){ Println("unused") }`,
-		`pkg main
+fun Unused(){ Println("unused") }`, true},
+		{`pkg main
 fun Main(){}
-fun Unused(){ unknown() }`,
+fun Unused(){ unknown() }`, false},
 	} {
-		p := source(t, t.TempDir(), "main.nutria", src)
+		p := source(t, t.TempDir(), "main.nutria", tc.src)
 		full, fc := InspectEffects(p)
 		entry, ec := InspectEntryEffects(p)
 		if !reflect.DeepEqual(fc.Diagnostics, ec.Diagnostics) {
 			t.Fatal(fc.Diagnostics, ec.Diagnostics)
 		}
-		if len(fc.Diagnostics) > 0 {
-			if !reflect.DeepEqual(full, entry) {
+		if (len(fc.Diagnostics) == 0) != tc.valid {
+			t.Fatalf("unexpected fixture validity: %v", fc.Diagnostics)
+		}
+		if !tc.valid {
+			if !reflect.DeepEqual(full, EffectReport{}) || !reflect.DeepEqual(entry, EffectReport{}) {
 				t.Fatal("partial invalid projection")
 			}
 			continue
@@ -671,4 +683,47 @@ fun Main(){ let _=list.` + name + `([1,2],Bad) }`
 			}
 		})
 	}
+}
+
+const acceptedThenRejectedNative = `pkg main
+import core/result
+fun Main() {
+    let f = result.Failure
+    let _ = f("valid", "message")
+    let _ = f("wrong")
+}
+`
+
+func assertRejectedCallWitness(t *testing.T, s EffectSummary, err error, line int) {
+	t.Helper()
+	var diag *token.Diagnostic
+	if !errors.As(err, &diag) || diag.Code != token.ArgumentCount || diag.At.Line != line {
+		t.Fatalf("runtime oracle: %v", err)
+	}
+	w := findFailure(t, s.Failures.Fatal, token.ArgumentCount)
+	if w.Origin.Line != diag.At.Line || w.Origin.Column != diag.At.Column || w.Origin.Operation != "call_arity" {
+		t.Fatalf("wrong arity witness: %+v; runtime: %+v", w, diag)
+	}
+}
+
+func TestFailureInspectionNativeArityWitness(t *testing.T) {
+	path := source(t, t.TempDir(), "main.nutria", acceptedThenRejectedNative)
+	full, c := InspectEffects(path)
+	if len(c.Diagnostics) != 0 {
+		t.Fatal(c.Diagnostics)
+	}
+	assertRejectedCallWitness(t, full.Entry, Run(path, io.Discard), 6)
+	findFailure(t, full.Entry.Failures.Recoverable, "valid")
+	noFailure(t, full.Entry.Failures.Recoverable, "wrong")
+	entry, c := InspectEntryEffects(path)
+	if len(c.Diagnostics) != 0 || !reflect.DeepEqual(full.Entry, entry.Entry) {
+		t.Fatal(c.Diagnostics, entry)
+	}
+	// Without the bad call there must be no N3025 at all. Other native
+	// validation codes (e.g. invalid code or value type) remain discoverable.
+	valid := strings.ReplaceAll(acceptedThenRejectedNative, `    let _ = f("wrong")`, "")
+	r := inspectFixture(t, valid)
+	noFailure(t, r.Entry.Failures.Fatal, token.ArgumentCount)
+	findFailure(t, r.Entry.Failures.Fatal, token.InvalidResultCode)
+	findFailure(t, r.Entry.Failures.Fatal, token.InvalidValueType)
 }
