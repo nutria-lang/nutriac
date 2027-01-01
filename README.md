@@ -19,9 +19,7 @@
   <a href="https://github.com/nutria-lang/nutriac/releases/latest"><img src="https://img.shields.io/badge/platforms-macOS%20%7C%20Linux-blue" alt="macOS and Linux, ARM64 and x86-64"></a>
 </p>
 
-Nutria is a readable, dynamic programming language for humans and AI agents
-building automation, command-line tools, CI checks and state machines.
-Its design makes logic easier to inspect, test and run within explicit limits.
+Nutria is a small programming language for building automation whose behavior can be understood, tested and controlled, whether written by humans or AI agents.
 
 ## Why Nutria?
 
