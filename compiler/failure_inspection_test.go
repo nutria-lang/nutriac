@@ -206,6 +206,8 @@ func TestFailureInspectionNativeCatalogProjection(t *testing.T) {
 			}
 			if contract.Failures != nil {
 				contract.Failures.result = strings.HasSuffix(ex.Signature, ") Result")
+				_, section := docSection(standardDocs, path)
+				_, _, contract.Failures.argumentRule, _, _ = docExportLine(section, path, ex.Name, "(")
 			}
 			key := alias + "." + ex.Name
 			if got := d.contract(key); !reflect.DeepEqual(got, contract.Failures) {
@@ -542,6 +544,130 @@ fun Main(){ `+tc.body+" }")
 			findFailure(t, findEffect(t, r, "One").Failures.Recoverable, "body_only")
 			if !strings.Contains(strings.Join(r.Entry.Effects, ","), "stdout.write") {
 				t.Fatal("legacy effects changed", r.Entry)
+			}
+		})
+	}
+}
+
+// The ordinary and embedded runners share the same source cases.
+const boundaryFixture = `pkg main
+import (core/result, collections/list)
+fun Make(x: String) Result { return result.Failure("body_only","") }
+fun Unknown(f) { f() }
+fun CompareBad(x) Bool { let _ = result.Failure("compare_only",""); return true }
+fun CompareGood(x,y) Bool { let _ = result.Failure("compare_only",""); return x < y }
+fun Arg() String { let _ = result.Failure("arg_only",""); return "domain_only" }
+fun Main(){ BODY }
+`
+
+var boundaryCases = []struct {
+	name, body, fatal, absent, present string
+	legacyUnknown                      bool
+}{
+	{"wrong result", `let f=Make; f()`, token.ArgumentCount, "body_only", "", false},
+	{"wrong result arg", `let f=Make; f(Arg(), "extra")`, token.ArgumentCount, "body_only", "arg_only", false},
+	{"native alias", `let f=result.Failure; f("domain_only")`, token.ArgumentCount, "domain_only", "", false},
+	{"native alias extra", `let f=result.Failure; f("domain_only", "", Arg())`, token.ArgumentCount, "domain_only", "arg_only", false},
+	{"bad comparator", `let _=list.Sorted([2,1],CompareBad)`, "", "compare_only", "", false},
+	{"bad alias comparator", `let f=list.Sorted; let _=f([2,1],CompareBad)`, "", "compare_only", "", false},
+	{"unknown unreachable", `let f=Unknown; let _=f()`, token.ArgumentCount, "", "", true},
+	{"valid result discard", `let f=Make; f("x")`, token.DiscardedResult, "", "body_only", false},
+	{"valid native discard", `let f=result.Failure; f("domain_only","")`, token.DiscardedResult, "", "domain_only", false},
+	{"valid comparator", `let _=list.Sorted([2,1],CompareGood)`, "ok", "", "compare_only", false},
+	{"reachable unknown", `let f=Unknown; let _=f(CompareBad)`, token.ArgumentCount, "", "", true},
+}
+
+func checkBoundaryReport(t *testing.T, summary EffectSummary, tc int, embedded bool, err error) {
+	t.Helper()
+	c := boundaryCases[tc]
+	f := summary.Failures
+	if c.fatal == "ok" {
+		if err != nil {
+			t.Fatal(err)
+		}
+	} else {
+		var d *token.Diagnostic
+		want := c.fatal
+		if embedded && want == "" {
+			want = token.EmbeddedRuntime
+		}
+		if !errors.As(err, &d) || d.Code != want {
+			t.Fatalf("runtime oracle want %q: %v", want, err)
+		}
+		if want != "" && c.name != "reachable unknown" {
+			findFailure(t, f.Fatal, want)
+		}
+	}
+	if c.fatal != token.DiscardedResult {
+		noFailure(t, f.Fatal, token.DiscardedResult)
+	}
+	if c.absent != "" {
+		noFailure(t, f.Recoverable, c.absent)
+	}
+	if c.present != "" {
+		findFailure(t, f.Recoverable, c.present)
+	}
+	if summary.Unknown != c.legacyUnknown {
+		t.Fatalf("legacy unknown changed: %+v", summary)
+	}
+	if c.name == "unknown unreachable" && (!f.Recoverable.Complete || !f.Fatal.Complete) {
+		t.Fatal("rejected call inherited unknown", f)
+	}
+	if c.name == "reachable unknown" && (f.Recoverable.Complete || f.Fatal.Complete) {
+		t.Fatal("reachable unresolved target marked complete", f)
+	}
+}
+
+func TestFailureInspectionCallBoundaries(t *testing.T) {
+	for i, tc := range boundaryCases {
+		t.Run(tc.name, func(t *testing.T) {
+			path := source(t, t.TempDir(), "main.nutria", strings.ReplaceAll(boundaryFixture, "BODY", tc.body))
+			r, c := InspectEffects(path)
+			if len(c.Diagnostics) != 0 {
+				t.Fatal(c.Diagnostics)
+			}
+			checkBoundaryReport(t, r.Entry, i, false, Run(path, io.Discard))
+		})
+	}
+}
+
+func TestFailureInspectionInvalidTransformCallbacks(t *testing.T) {
+	if !parallelExperimentEnabled {
+		t.Skip("collection transforms unavailable")
+	}
+	for _, name := range []string{"Map", "Filter", "ParallelMap", "ParallelFilter"} {
+		t.Run(name, func(t *testing.T) {
+			src := `pkg main
+import (collections/list, core/result)
+fun Bad(x,y) Bool { let _=result.Failure("body_only",""); return true }
+fun Main(){ let _=list.` + name + `([1,2],Bad) }`
+			path := source(t, t.TempDir(), "main.nutria", src)
+			r, c := InspectEffects(path)
+			if len(c.Diagnostics) != 0 {
+				t.Fatal(c.Diagnostics)
+			}
+			var d *token.Diagnostic
+			if err := Run(path, io.Discard); !errors.As(err, &d) || !strings.Contains(d.Message, "one parameter") {
+				t.Fatal(err)
+			}
+			noFailure(t, r.Entry.Failures.Recoverable, "body_only")
+			found := false
+			for _, f := range r.Entry.Failures.Fatal.Findings {
+				if f.Category == "callback" && f.Origin.Operation == "callback_arity" {
+					found = true
+				}
+			}
+			// The catalog's bounded callback category can already own the
+			// witness; the body-only recoverable code must never propagate.
+			if !found {
+				for _, f := range r.Entry.Failures.Fatal.Findings {
+					if f.Category == "callback" {
+						found = true
+					}
+				}
+			}
+			if !found {
+				t.Fatal(r.Entry.Failures)
 			}
 		})
 	}

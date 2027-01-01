@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"reflect"
+	"strings"
 	"testing"
 	"testing/fstest"
 
@@ -241,5 +242,55 @@ func TestProgramFailureInspectionHostResultDiscard(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestProgramFailureInspectionCallBoundaries(t *testing.T) {
+	for i, tc := range boundaryCases {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := context.Background()
+			p, err := CompileProgram(ctx, CompileOptions{Source: strings.ReplaceAll(boundaryFixture, "BODY", tc.body), Entrypoints: []string{"Main"}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, err = p.Run(ctx, ProgramRunOptions{Entry: "Main"})
+			checkBoundaryReport(t, p.Descriptor().Entrypoints[0].Effects, i, true, err)
+		})
+	}
+}
+
+// A registered host adapter rejected for arity never invokes the grant or
+// callback; missing binding/grant can still fail before count validation.
+func TestProgramFailureInspectionRejectedHostAlias(t *testing.T) {
+	ctx := context.Background()
+	p, err := CompileProgram(ctx, CompileOptions{
+		Source: `pkg main
+import host/verify
+fun Main(){ let f=verify.Read; f("rev") }`,
+		Entrypoints: []string{"Main"},
+		HostModules: []ProgramHostModule{{Path: "host/verify", Functions: []ProgramHostFunction{{Name: "Read", Params: []string{"String", "Int"}, Result: "String", Effects: []string{"review.read"}}}}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := p.Descriptor().Entrypoints[0].Effects.Failures
+	findFailure(t, f.Fatal, token.ArgumentCount)
+	findFailure(t, f.Fatal, token.EmbeddedDenied)
+	noFailure(t, f.Fatal, token.DiscardedResult)
+	if !f.Recoverable.Complete || len(f.Recoverable.Findings) != 0 {
+		t.Fatal(f)
+	}
+	for _, bound := range []bool{true, false} {
+		o := ProgramRunOptions{Entry: "Main"}
+		want := token.EmbeddedDenied
+		if bound {
+			o.HostGrants = map[string]HostGrant{replayKey: func(context.Context, []any) bool { t.Fatal("grant invoked"); return true }}
+			o.HostBindings = map[string]HostCallback{replayKey: func(context.Context, []any) HostResult { t.Fatal("callback invoked"); return HostResult{} }}
+			want = token.ArgumentCount
+		}
+		var d *token.Diagnostic
+		if _, err = p.Run(ctx, o); !errors.As(err, &d) || d.Code != want {
+			t.Fatal(err)
+		}
 	}
 }

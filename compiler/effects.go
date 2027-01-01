@@ -312,7 +312,11 @@ func (s *effectScanner) unknown(at token.Pos, op string) {
 }
 func (s *effectScanner) edge(v effectValue, at token.Pos, skipFailures bool) {
 	if v.target == nil {
-		s.unknown(at, "unresolved_call")
+		if skipFailures {
+			s.n.effects |= effectUnknown
+		} else {
+			s.unknown(at, "unresolved_call")
+		}
 		return
 	}
 	// One edge per call site; repeated edges are harmless and avoid a
@@ -419,31 +423,33 @@ func (s *effectScanner) value(e *ast.Expr, depth int) effectValue {
 	return effectValue{}
 }
 
-// Only attach the exact discard code when the expression has a known Result
-// boundary. Unknown, unchecked return values retain the incomplete expr report.
-func (s *effectScanner) knownResult(e *ast.Expr) bool {
-	if e == nil {
-		return false
-	}
-	switch e.Kind {
-	case "identifier":
-		return s.locals[e.Text].result
-	case "call":
-		v := s.value(e.Args[0], 0)
-		if v.target != nil {
-			r := v.target.fn.decl.Return
-			return r != nil && r.Type.Text == "Result"
-		}
-		if v.native != "" {
-			if programEffectExperiment && s.a.isProgramHostAdapter(v.native) {
-				return true // registered adapters return Result, independent of grants
-			}
-			if c := s.a.failures.contract(v.native); c != nil {
-				return c.result
-			}
+// Only attach a discard finding when a resolved boundary can produce a
+// Result. A rejected call is already diagnosed by the expression walker.
+func (s *effectScanner) expressionBoundary(e *ast.Expr) failureCallBoundary {
+	if e != nil {
+		switch e.Kind {
+		case "identifier":
+			return failureCallBoundary{result: s.locals[e.Text].result}
+		case "call":
+			return s.callBoundary(s.value(e.Args[0], 0), e)
 		}
 	}
-	return false
+	return failureCallBoundary{}
+}
+
+func (s *effectScanner) callbackEdge(v effectValue, at token.Pos, count int) {
+	rejected := false
+	if d := s.a.failures; d != nil {
+		// A known non-Nutria callable or incorrect parameter count cannot
+		// pass collection callback validation. Unknown values stay unknown.
+		rejected = v.native != "" || v.target != nil &&
+			(len(v.target.fn.decl.Params) != count ||
+				count == 1 && v.target.fn.decl.Receiver.Text != "")
+		if rejected {
+			d.rejectedCall(s.n, at, "", "callback", "callback_arity")
+		}
+	}
+	s.edge(v, at, rejected)
 }
 
 func (s *effectScanner) streamEffects(v effectValue, at token.Pos) {
@@ -504,37 +510,37 @@ func (s *effectScanner) expr(root *ast.Expr, borrowed bool) {
 		case "call":
 			s.n.effects |= effectFailure
 			c := s.value(e.Args[0], 0)
-			if c.native == "" {
-				wrongArity := false
-				if d := s.a.failures; d != nil && c.target != nil {
-					decl := c.target.fn.decl
-					expected := len(decl.Params)
-					if decl.Receiver.Text != "" && e.Args[0].Kind == "member" {
-						expected-- // a direct method call supplies its receiver
-					}
-					if expected != len(e.Args)-1 {
-						wrongArity = true
-						d.record(s.n, failureFatal, "argument", token.ArgumentCount, e.At, "call_arity")
-					}
+			var boundary failureCallBoundary
+			if d := s.a.failures; d != nil {
+				boundary = s.callBoundary(c, e)
+				if boundary.rejected {
+					d.rejectedCall(s.n, e.At, boundary.code, "argument", "call_arity")
 				}
-				// The legacy effect edge remains conservative. The rejected call
-				// cannot enter the callee; its argument expressions are still walked.
-				s.edge(c, e.At, wrongArity)
+			}
+			if c.native == "" {
+				s.edge(c, e.At, boundary.rejected)
 			} else {
 				effects, known := nativeEffect(c.native)
 				host := programEffectExperiment && !known && s.a.recordProgramHostEffects(s.n, c.native)
 				if host {
-					// Host declarations are tracked separately from fixed native
-					// bits. This is a static declaration, not a runtime grant.
-					// Both the grant and callback receive detached, typed copies.
-					// This cannot make an owned guest object escape.
+					// Declarations are not grants; preserve legacy host effects.
 					effects, known = effectBorrowAll, true
 				}
 				if !known {
 					effects |= effectUnknown
 				}
-				if s.a.failures != nil {
-					s.a.failures.native(s.n, c.native, e, host)
+				if d := s.a.failures; d != nil {
+					if boundary.rejected {
+						// Host grant denial can precede count validation.
+						if host {
+							d.record(s.n, failureFatal, "capability_denial", token.EmbeddedDenied, e.At, c.native)
+						}
+					} else {
+						d.native(s.n, c.native, e, host)
+						if !known {
+							d.unknown(s.n, failureBoth, e.At, c.native)
+						}
+					}
 				}
 				borrowFirst = effects&effectBorrowFirst != 0
 				borrowCallArgs = effects&effectBorrowAll != 0
@@ -547,7 +553,7 @@ func (s *effectScanner) expr(root *ast.Expr, borrowed bool) {
 				switch c.native {
 				case "list.Sorted":
 					if len(e.Args) == 3 {
-						s.edge(s.value(e.Args[2], 0), e.At, false)
+						s.callbackEdge(s.value(e.Args[2], 0), e.At, 2)
 					}
 				case "text.WordCounts":
 					if len(e.Args) > 1 {
@@ -555,7 +561,7 @@ func (s *effectScanner) expr(root *ast.Expr, borrowed bool) {
 					}
 				default:
 					if parallelExperimentEnabled && isParallelTransform(c.native) && len(e.Args) == 3 {
-						s.edge(s.value(e.Args[2], 0), e.At, false)
+						s.callbackEdge(s.value(e.Args[2], 0), e.At, 1)
 					}
 				}
 			}
@@ -635,7 +641,8 @@ func (s *effectScanner) block(body []ast.Stmt, bindings []token.Token, guard *as
 		case "let":
 			v := s.value(stmt.Value, 0)
 			if s.a.failures != nil && stmt.Names[0].Text != "_" {
-				v.result = s.knownResult(stmt.Value)
+				b := s.expressionBoundary(stmt.Value)
+				v.result = b.result && !b.rejected
 			}
 			if stmt.Names[0].Text != "_" && !s.assigned[stmt.Names[0].Text] && v.owner == freshObject {
 				s.owned = append(s.owned, privateMutation{})
@@ -660,11 +667,17 @@ func (s *effectScanner) block(body []ast.Stmt, bindings []token.Token, guard *as
 		case "if", "forCondition", "match", "matchValue":
 			s.failure(stmt.Kind, stmt.Op, stmt.At)
 		case "expr":
-			if s.a.failures != nil && s.knownResult(stmt.Value) {
-				s.failure("result_discard", "", stmt.At)
-			} else {
-				s.failure(stmt.Kind, stmt.Op, stmt.At)
+			if s.a.failures != nil {
+				b := s.expressionBoundary(stmt.Value)
+				if b.rejected {
+					break // already reported; no returned value to discard
+				}
+				if b.result {
+					s.failure("result_discard", "", stmt.At)
+					break
+				}
 			}
+			s.failure(stmt.Kind, stmt.Op, stmt.At)
 		case "ret":
 			// Returning an unknown dynamic value can hit the closure-return
 			// restriction, even with no return contract.

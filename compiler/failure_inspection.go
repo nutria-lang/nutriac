@@ -78,6 +78,7 @@ type nativeFailureContract struct {
 	FatalCategories []string `json:"fatal_categories"`
 	FatalCodes      []string `json:"fatal_codes"`
 	result          bool     // from the audited signature, independent of recoverable codes
+	argumentRule    string   // audited count bounds and diagnostic, not inferred from signature
 }
 type failureDiscovery struct {
 	root      string
@@ -239,12 +240,6 @@ func (d *failureDiscovery) summary(n *effectNode) *FailureSummary {
 			c.Findings = append(c.Findings, f.findings[k])
 		}
 	}
-	// A legacy unknown can originate at a scanner path not classified by the
-	// failure collector. Never advertise completeness in that case.
-	if n.effects&effectUnknown != 0 {
-		s.Recoverable.Complete = false
-		s.Fatal.Complete = false
-	}
 	for _, c := range []*FailureChannel{&s.Recoverable, &s.Fatal} {
 		sort.Slice(c.Findings, func(i, j int) bool {
 			a, b := c.Findings[i], c.Findings[j]
@@ -307,7 +302,7 @@ func installedFailureContract(key string) *nativeFailureContract {
 		return nil
 	}
 	_, section := docSection(standardDocs, path)
-	signature, _, _, raw, ok := docExportLine(section, path, name, "(")
+	signature, _, rule, raw, ok := docExportLine(section, path, name, "(")
 	if !ok || raw == "" {
 		return nil
 	}
@@ -320,6 +315,7 @@ func installedFailureContract(key string) *nativeFailureContract {
 	c := info.Failures
 	if c != nil {
 		c.result = strings.HasSuffix(signature, ") Result")
+		c.argumentRule = rule
 		nativeFailureCache.contracts[key] = c
 	}
 	return c
@@ -377,6 +373,53 @@ var fatalFailureGroups = [...]failureCategoryGroup{
 func fatalFailureCategory(code string) string {
 	return failureCategory(fatalFailureGroups[:], code)
 }
+
+// A boundary rejects only a statically resolved, provably invalid count.
+// Unknown arities and runtime-dependent values remain conservative.
+type failureCallBoundary struct {
+	rejected, result bool
+	code             string
+}
+
+func (s *effectScanner) callBoundary(c effectValue, e *ast.Expr) (b failureCallBoundary) {
+	actual := len(e.Args) - 1
+	if c.target != nil {
+		decl := c.target.fn.decl
+		expected := len(decl.Params)
+		if decl.Receiver.Text != "" && e.Args[0].Kind == "member" {
+			expected--
+		}
+		b.rejected = expected != actual
+		b.code = token.ArgumentCount
+		b.result = decl.Return != nil && decl.Return.Type.Text == "Result"
+	} else if c.native != "" {
+		if expected, ok := s.a.programHostArity(c.native); programEffectExperiment && ok {
+			b.rejected, b.result, b.code = expected != actual, true, token.ArgumentCount
+		} else if contract := s.a.failures.contract(c.native); contract != nil {
+			b.result = contract.result
+			if r, ok := decodeNativeRule(contract.argumentRule); ok {
+				b.rejected = actual < r.min || r.max >= 0 && actual > r.max
+				if b.rejected {
+					b.code = nativeCode(r.countCode)
+				}
+			}
+		}
+	}
+	return b
+}
+
+// Reject at the enclosing call site, preserving the runner's uncoded
+// diagnostic convention and all argument expressions.
+func (d *failureDiscovery) rejectedCall(n *effectNode, at token.Pos, code, category, operation string) {
+	if code == "" && d.embedded {
+		code = token.EmbeddedRuntime
+	}
+	if code != "" {
+		category = fatalFailureCategory(code)
+	}
+	d.record(n, failureFatal, category, code, at, operation)
+}
+
 func (d *failureDiscovery) native(n *effectNode, key string, e *ast.Expr, host bool) {
 	if host {
 		d.unknown(n, failureRecoverable, e.At, key)

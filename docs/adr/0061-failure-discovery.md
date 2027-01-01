@@ -31,11 +31,15 @@ One bounded witness per category/code identity and channel, by deterministic
 breadth-first propagation on reverse call edges, includes original site and
 at most eight call sites. Each function/channel retains at most 64 facts.
 Drop excess identities with incompleteness propagated independently of the
-fact propagation. A resolved wrong-arity call retains the legacy effect edge
-and argument-expression failures, but cannot propagate failures from the
-callee body. Registered prepared-program adapters are known Result boundaries;
-implicit discard reports N3029 without making adapter failure codes exhaustive.
-Unknown call targets remain unknown. No recursion over
+fact propagation. A shared boundary classification uses resolved declarations,
+audited native count rules and registered host signatures. A rejected call
+retains legacy effects and argument-expression failures, but cannot propagate
+callee failures or imply a returned Result. Collection callbacks rejected for
+arity cannot propagate their body failures. Unknown failure facts originate at
+scanner sites and propagate only over failure edges, not legacy effect edges.
+Host denial can precede arity validation; registered host adapters otherwise
+remain Result boundaries whose recoverable codes are unknown. Unknown call
+targets remain unknown. No recursion over
 the call graph or path enumeration; bounded identity count ensures finite
 propagation even in cycles. Actual guest resource accounting is unchanged.
 

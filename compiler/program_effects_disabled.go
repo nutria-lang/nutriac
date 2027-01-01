@@ -8,4 +8,4 @@ type programEffectState struct{}
 
 func (*effectAnalysis) recordProgramHostEffects(*effectNode, string) bool { return false }
 
-func (*effectAnalysis) isProgramHostAdapter(string) bool { return false }
+func (*effectAnalysis) programHostArity(string) (int, bool) { return 0, false }

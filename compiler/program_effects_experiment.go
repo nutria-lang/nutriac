@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 	"sort"
+	"strings"
 
 	"github.com/nutria-lang/nutriac/ast"
 )
@@ -50,9 +51,18 @@ func newProgramEffectState(schema []ProgramHostModule) programEffectState {
 	return state
 }
 
-func (a *effectAnalysis) isProgramHostAdapter(key string) bool {
-	_, ok := a.nativeLabels[key]
-	return ok
+func (a *effectAnalysis) programHostArity(key string) (int, bool) {
+	if _, ok := a.nativeLabels[key]; ok && a.m != nil && a.m.embedded != nil {
+		path, name, _ := strings.Cut(key, ".")
+		if host := a.m.embedded.host; host != nil {
+			if pkg := host.modules[path]; pkg != nil {
+				if fn := pkg.hostCalls[name]; fn != nil {
+					return len(fn.params), true
+				}
+			}
+		}
+	}
+	return 0, false
 }
 
 func (a *effectAnalysis) recordProgramHostEffects(n *effectNode, key string) bool {
