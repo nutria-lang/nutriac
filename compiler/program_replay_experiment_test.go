@@ -313,6 +313,38 @@ func TestProgramReplayCancellationAndCaptureLimits(t *testing.T) {
 	}
 }
 
+func TestProgramReplayMetadataCaptureReservation(t *testing.T) {
+	ctx := context.Background()
+	p, err := CompileProgram(ctx, CompileOptions{Source: "pkg main\nfun Main() {}\n"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const entry, policy = "Main", "x"
+	metadataBytes := 128 + len(entry) + len(p.descriptor.ProgramSHA256) + len(policy)
+	for _, limit := range []int{1, metadataBytes - 1, metadataBytes} {
+		t.Run(fmt.Sprint(limit), func(t *testing.T) {
+			r, err := p.Record(ctx, RecordOptions{PolicyIdentity: policy, CaptureLimits: ReplayCaptureLimits{Bytes: limit}})
+			if !errors.Is(err, ErrReplayCaptureLimit) || r.Receipt == nil || !reflect.DeepEqual(r.Outcome, ReplayOutcome{}) {
+				t.Fatalf("capture limit: %+v %v", r, err)
+			}
+			info := r.Receipt.Info()
+			if info.Complete {
+				t.Fatal(info)
+			}
+			if limit < metadataBytes {
+				if info.Entry != "" || info.PolicyIdentity != "" || info.Capture != (ReplayCaptureStats{}) {
+					t.Fatalf("unreserved metadata retained: %+v", info)
+				}
+			} else if info.Entry != entry || info.PolicyIdentity != policy || info.Capture != (ReplayCaptureStats{Nodes: 1, Bytes: metadataBytes}) {
+				t.Fatalf("metadata exact fit: %+v", info)
+			}
+			if _, err := p.Replay(ctx, r.Receipt); !errors.Is(err, ErrReplayIncomplete) {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
 func TestProgramReplayTypedDetachedValues(t *testing.T) {
 	p, err := CompileProgram(context.Background(), CompileOptions{Source: `pkg main
 record Data { values: List, attributes: Dict, number: Float }

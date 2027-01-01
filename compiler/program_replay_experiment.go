@@ -212,14 +212,12 @@ func (p *Program) Record(ctx context.Context, opts RecordOptions) (recording Pro
 		info.Entry = ""
 		return recording, fmt.Errorf("%w: invalid entry or policy identity", ErrReplayUnsupported)
 	}
+	// Reserve all metadata together before retaining either caller string.
+	if err = s.budget.take(1, 128+len(entry)+len(info.ProgramSHA256)+len(opts.PolicyIdentity)); err != nil {
+		return recording, err
+	}
 	info.Entry = strings.Clone(entry)
-	info.PolicyIdentity, err = s.budget.text(opts.PolicyIdentity)
-	if err != nil {
-		return recording, err
-	}
-	if err = s.budget.take(1, 128+len(info.Entry)+len(info.ProgramSHA256)); err != nil {
-		return recording, err
-	}
+	info.PolicyIdentity = strings.Clone(opts.PolicyIdentity)
 	if o.Stdout != nil || o.Clock != nil || o.ReadFS != nil || o.CreateFS != nil || len(o.HTTPSHosts) != 0 {
 		return recording, fmt.Errorf("%w: recording owns output and accepts no direct I/O grants", ErrReplayUnsupported)
 	}
