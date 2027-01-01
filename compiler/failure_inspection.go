@@ -1,0 +1,443 @@
+package compiler
+
+import (
+	"encoding/json"
+	"path/filepath"
+	"slices"
+	"sort"
+	"strings"
+
+	"github.com/nutria-lang/nutriac/ast"
+	"github.com/nutria-lang/nutriac/token"
+)
+
+// Failure summaries describe possible encounters, not escaping Results,
+// authority, or proofs of infallibility. Codes and categories are independent
+// of the old effect bits, which still control execution eligibility.
+type FailureSite struct {
+	File      string `json:"file"`
+	Line      int    `json:"line"`
+	Column    int    `json:"column"`
+	Operation string `json:"operation"`
+}
+type FailureFinding struct {
+	Category         string        `json:"category"`
+	Code             string        `json:"code,omitempty"`
+	Origin           FailureSite   `json:"origin"`
+	Calls            []FailureSite `json:"calls,omitempty"`
+	WitnessTruncated bool          `json:"witness_truncated,omitempty"`
+}
+type FailureChannel struct {
+	Findings  []FailureFinding `json:"findings"`
+	Complete  bool             `json:"complete"`
+	Truncated bool             `json:"truncated,omitempty"`
+}
+type FailureSummary struct {
+	Recoverable FailureChannel `json:"recoverable"`
+	Fatal       FailureChannel `json:"fatal"`
+}
+
+// These apply to every invocation, not a claim about particular paths or
+// an evaluation of the active runner's resource policy.
+type ExecutionFailureConstraints struct {
+	Categories []string `json:"categories"`
+}
+
+func executionFailureConstraints() *ExecutionFailureConstraints {
+	return &ExecutionFailureConstraints{Categories: []string{"cancellation", "resource_limit"}}
+}
+
+const (
+	failureMaxIdentities = 64 // per channel, per function
+	failureMaxCalls      = 8
+	failureRecoverable   = uint8(1)
+	failureFatal         = uint8(2)
+	failureBoth          = failureRecoverable | failureFatal
+)
+
+type failureKey struct {
+	channel        uint8
+	category, code string
+}
+type failureCall struct {
+	caller *effectNode
+	site   FailureSite
+}
+type failureNode struct {
+	findings              map[failureKey]FailureFinding
+	order                 []failureKey
+	counts                [2]int
+	callers               []failureCall
+	incomplete, truncated uint8
+}
+type nativeFailureContract struct {
+	Codes           []string `json:"recoverable_codes"`
+	Complete        bool     `json:"recoverable_complete"`
+	Argument        *int     `json:"recoverable_code_argument_index"`
+	FatalCategories []string `json:"fatal_categories"`
+	FatalCodes      []string `json:"fatal_codes"`
+}
+type failureDiscovery struct {
+	root      string
+	embedded  bool
+	nodes     map[*effectNode]*failureNode
+	contracts map[string]*nativeFailureContract
+	files     map[string]string
+	paths     map[string]string
+}
+
+func newFailureDiscovery(root string, embedded bool) *failureDiscovery {
+	paths := map[string]string{"core": "builtin"}
+	for _, p := range standardPackages {
+		paths[docPackageName(p.path)] = p.path
+	}
+	return &failureDiscovery{root: root, embedded: embedded, nodes: make(map[*effectNode]*failureNode), contracts: make(map[string]*nativeFailureContract), files: make(map[string]string), paths: paths}
+}
+func (d *failureDiscovery) node(n *effectNode) *failureNode {
+	f := d.nodes[n]
+	if f == nil {
+		f = &failureNode{}
+		d.nodes[n] = f
+	}
+	return f
+}
+func (d *failureDiscovery) site(at token.Pos, operation string) FailureSite {
+	file, ok := d.files[at.File]
+	if !ok {
+		file = at.File
+		if d.root != "" {
+			if rel, err := filepath.Rel(d.root, file); err == nil {
+				file = rel
+			}
+		}
+		file = filepath.ToSlash(file)
+		d.files[at.File] = file
+	}
+	return FailureSite{File: file, Line: at.Line, Column: at.Column, Operation: operation}
+}
+func (f *failureNode) add(k failureKey, v FailureFinding) bool {
+	if _, ok := f.findings[k]; ok {
+		return false
+	}
+	if f.counts[k.channel-1] >= failureMaxIdentities {
+		// channel is a bit but the two accepted values are 1 and 2.
+		f.incomplete |= k.channel
+		f.truncated |= k.channel
+		return false
+	}
+	if f.findings == nil {
+		f.findings = make(map[failureKey]FailureFinding)
+	}
+	f.findings[k] = v
+	f.order = append(f.order, k)
+	f.counts[k.channel-1]++
+	return true
+}
+func (d *failureDiscovery) record(n *effectNode, channel uint8, category, code string, at token.Pos, op string) {
+	k := failureKey{channel: channel, category: category, code: code}
+	d.node(n).add(k, FailureFinding{Category: category, Code: code, Origin: d.site(at, op)})
+}
+func (d *failureDiscovery) unknown(n *effectNode, channel uint8, at token.Pos, op string) {
+	f := d.node(n)
+	f.incomplete |= channel
+	for _, c := range []uint8{failureRecoverable, failureFatal} {
+		if channel&c != 0 {
+			d.record(n, c, "unknown", "", at, op)
+		}
+	}
+}
+func (d *failureDiscovery) edge(callee, caller *effectNode, at token.Pos) {
+	d.node(callee).callers = append(d.node(callee).callers, failureCall{caller: caller, site: d.site(at, "call")})
+}
+
+// Visit direct facts in deterministic source scan order, then breadth-first
+// reverse edges. First discovery picks a shortest witness; each identity
+// propagates at most once per node, even inside a recursive component.
+// The witness prefix and origin survive long paths without retaining an
+// unbounded call chain. Incomplete/truncated flags are propagated separately
+// so a full identity table cannot hide uncertainty from callers.
+func (d *failureDiscovery) propagate(nodes []*effectNode) {
+	type work struct {
+		n   *effectNode
+		key failureKey
+	}
+	var queue []work
+	for _, n := range nodes {
+		if f := d.nodes[n]; f != nil {
+			for _, k := range f.order {
+				queue = append(queue, work{n, k})
+			}
+		}
+	}
+	for i := 0; i < len(queue); i++ {
+		w := queue[i]
+		from := d.nodes[w.n]
+		v := from.findings[w.key]
+		for _, edge := range from.callers {
+			to := d.node(edge.caller)
+			if _, exists := to.findings[w.key]; exists {
+				continue
+			}
+			if to.counts[w.key.channel-1] >= failureMaxIdentities {
+				to.incomplete |= w.key.channel
+				to.truncated |= w.key.channel
+				continue
+			}
+			next := v
+			n := len(v.Calls)
+			if n >= failureMaxCalls {
+				n = failureMaxCalls - 1
+				next.WitnessTruncated = true
+			}
+			next.Calls = make([]FailureSite, n+1)
+			next.Calls[0] = edge.site
+			copy(next.Calls[1:], v.Calls[:n])
+			if to.add(w.key, next) {
+				queue = append(queue, work{edge.caller, w.key})
+			}
+		}
+	}
+	// At most four new flag bits per node; no recursion or map iteration.
+	var flags []*effectNode
+	for _, n := range nodes {
+		if f := d.nodes[n]; f != nil && (f.incomplete != 0 || f.truncated != 0) {
+			flags = append(flags, n)
+		}
+	}
+	for i := 0; i < len(flags); i++ {
+		f := d.nodes[flags[i]]
+		for _, edge := range f.callers {
+			to := d.node(edge.caller)
+			inc, trunc := to.incomplete|f.incomplete, to.truncated|f.truncated
+			if inc != to.incomplete || trunc != to.truncated {
+				to.incomplete, to.truncated = inc, trunc
+				flags = append(flags, edge.caller)
+			}
+		}
+	}
+}
+func (d *failureDiscovery) summary(n *effectNode) *FailureSummary {
+	s := &FailureSummary{Recoverable: FailureChannel{Complete: true, Findings: []FailureFinding{}}, Fatal: FailureChannel{Complete: true, Findings: []FailureFinding{}}}
+	if f := d.nodes[n]; f != nil {
+		s.Recoverable.Complete = f.incomplete&failureRecoverable == 0
+		s.Fatal.Complete = f.incomplete&failureFatal == 0
+		s.Recoverable.Truncated = f.truncated&failureRecoverable != 0
+		s.Fatal.Truncated = f.truncated&failureFatal != 0
+		for _, k := range f.order {
+			c := &s.Fatal
+			if k.channel == failureRecoverable {
+				c = &s.Recoverable
+			}
+			c.Findings = append(c.Findings, f.findings[k])
+		}
+	}
+	// A legacy unknown can originate at a scanner path not classified by the
+	// failure collector. Never advertise completeness in that case.
+	if n.effects&effectUnknown != 0 {
+		s.Recoverable.Complete = false
+		s.Fatal.Complete = false
+	}
+	for _, c := range []*FailureChannel{&s.Recoverable, &s.Fatal} {
+		sort.Slice(c.Findings, func(i, j int) bool {
+			a, b := c.Findings[i], c.Findings[j]
+			if a.Category != b.Category {
+				return a.Category < b.Category
+			}
+			return a.Code < b.Code
+		})
+	}
+	return s
+}
+
+func cloneFailureSummary(s *FailureSummary) *FailureSummary {
+	if s == nil {
+		return nil
+	}
+	out := *s
+	for _, c := range []*FailureChannel{&out.Recoverable, &out.Fatal} {
+		c.Findings = slices.Clone(c.Findings)
+		for i := range c.Findings {
+			c.Findings[i].Calls = slices.Clone(c.Findings[i].Calls)
+		}
+	}
+	return &out
+}
+
+// Read the same installed compact descriptor used by Document. Decode at
+// most once per resolved native identity, only during discovery.
+func (d *failureDiscovery) contract(key string) *nativeFailureContract {
+	if c, ok := d.contracts[key]; ok {
+		return c
+	}
+	var c *nativeFailureContract
+	defer func() { d.contracts[key] = c }()
+	module, name, ok := strings.Cut(key, ".")
+	if !ok {
+		return nil
+	}
+	path := d.paths[module]
+	if path == "" {
+		return nil
+	}
+	_, section := docSection(standardDocs, path)
+	_, _, _, raw, ok := docExportLine(section, path, name, "(")
+	if !ok || raw == "" {
+		return nil
+	}
+	var info struct {
+		Failures *nativeFailureContract `json:"failures"`
+	}
+	if json.Unmarshal([]byte(raw), &info) != nil {
+		return nil
+	}
+	c = info.Failures
+	return c
+}
+
+func recoverableFailureCategory(code string) string {
+	switch code {
+	case "invalid_integer", "invalid_float", "invalid_json", "invalid_jsonpath", "invalid_pattern", "invalid_timestamp":
+		return "parse"
+	case "not_found", "empty_list":
+		return "absent_data"
+	case "out_of_range", "timestamp_out_of_range":
+		return "bounds"
+	case "response_too_large", "timestamp_too_long":
+		return "resource_limit"
+	case "io_error", "http_status", "redirect", "request_failed", "timeout", "already_exists":
+		return "external_operation"
+	case "invalid_json_shape", "invalid_json_value", "invalid_shape":
+		return "contract"
+	case "invalid_code_point", "invalid_code_point_count", "invalid_rule", "invalid_url", "invalid_utf8", "offset_zone_mismatch", "unknown_time_zone", "unsupported_annotation", "unsupported_leap_second", "unsupported_precision":
+		return "invalid_input"
+	default:
+		return "unknown"
+	}
+}
+
+// Known codes are never inferred from text. The categories are stable
+// groupings; descriptor categories without an exact code remain separate.
+func fatalFailureCategory(code string) string {
+	switch code {
+	case token.ContractMismatch, token.ReturnContractMismatch, token.InvalidJSONShape, token.InvalidJSONTarget:
+		return "contract"
+	case token.IndexBounds:
+		return "bounds"
+	case token.DivisionByZero, token.InvalidArithmeticOperands, token.InvalidBitwise, token.UnknownRecordMember, token.RecordUpdateBase:
+		return "invalid_value"
+	case token.ArgumentCount, token.InvalidValueType:
+		return "argument"
+	case token.NetworkDenied, token.EmbeddedDenied, token.FileReadDenied, token.FileCreateDenied, token.ClockDenied:
+		return "capability_denial"
+	case token.InvalidRegex, token.InvalidGlob, token.InvalidJSONDocument, token.InvalidDatetime:
+		return "parse"
+	case token.NumericConversion, token.InvalidClosure, token.InvalidRepeat, token.InvalidRandom, token.InvalidSplit, token.InvalidTrimSpace, token.InvalidJoin, token.InvalidStdin, token.InvalidTextMatch, token.InvalidEnvLookup, token.InvalidTextReplace, token.InvalidTextFormat, token.InvalidCodePoint, token.InvalidResultCode:
+		return "invalid_input"
+	case token.DiscardedResult, token.ResultComparison:
+		return "result_state"
+	case token.TestAssertion:
+		return "assertion"
+	case token.JSONDocumentLimit, token.StepLimit, token.EmbeddedStepLimit:
+		return "resource_limit"
+	case token.EmbeddedNotFound:
+		return "absent_data"
+	case token.EmbeddedRuntime, token.ProgramFailure:
+		return "program_failure"
+	case token.MissingHTTPFixture:
+		return "runtime_availability"
+	default:
+		return "unknown"
+	}
+}
+func (d *failureDiscovery) native(n *effectNode, key string, e *ast.Expr, host bool) {
+	if host {
+		d.unknown(n, failureRecoverable, e.At, key)
+		for _, code := range []string{token.EmbeddedDenied, token.EmbeddedRuntime, token.ArgumentCount} {
+			d.record(n, failureFatal, fatalFailureCategory(code), code, e.At, key)
+		}
+		d.record(n, failureFatal, "resource_limit", "", e.At, key)
+		d.node(n).incomplete |= failureFatal
+		return
+	}
+	c := d.contract(key)
+	if c == nil {
+		d.unknown(n, failureBoth, e.At, key)
+		return
+	}
+	for _, code := range c.Codes {
+		d.record(n, failureRecoverable, recoverableFailureCategory(code), code, e.At, key)
+	}
+	complete := c.Complete
+	if c.Argument != nil {
+		i := *c.Argument + 1
+		if i < len(e.Args) && i > 0 && e.Args[i].Kind == "string" && validResultCode(e.Args[i].Text) {
+			d.record(n, failureRecoverable, "domain", e.Args[i].Text, e.At, key)
+			// Only the audited constructor has this literal-code relation.
+			if key == "result.Failure" {
+				complete = true
+			}
+		}
+	}
+	if !complete {
+		d.unknown(n, failureRecoverable, e.At, key)
+	}
+	for _, category := range c.FatalCategories {
+		d.record(n, failureFatal, category, "", e.At, key)
+	}
+	for _, code := range c.FatalCodes {
+		d.record(n, failureFatal, fatalFailureCategory(code), code, e.At, key)
+	}
+	// #117 documents fatal examples, not a closed enumeration.
+	d.node(n).incomplete |= failureFatal
+}
+func (d *failureDiscovery) intrinsic(n *effectNode, kind, op string, at token.Pos) {
+	// These are witnesses of possible diagnostic paths, never assertions
+	// about dynamic types or that the particular branch will be executed.
+	var codes []string
+	switch kind {
+	case "parameter_contract":
+		codes = []string{token.ContractMismatch}
+	case "return_contract":
+		codes = []string{token.ReturnContractMismatch}
+	case "record_contract":
+		codes = []string{token.ContractMismatch}
+	case "record_spread":
+		codes = []string{token.RecordUpdateBase}
+	case "index", "indexAssign":
+		codes = []string{token.IndexBounds}
+	case "binary", "assign":
+		switch op {
+		case "/", "%":
+			codes = []string{token.DivisionByZero, token.InvalidArithmeticOperands}
+		case "+", "-", "*":
+			codes = []string{token.InvalidArithmeticOperands}
+		case "==", "!=":
+			codes = []string{token.ResultComparison}
+		case "&", "|", "^", "<<", ">>":
+			codes = []string{token.InvalidBitwise}
+		}
+	case "closure", "closure_return":
+		codes = []string{token.InvalidClosure}
+	case "result_discard":
+		codes = []string{token.DiscardedResult}
+	}
+	operation := kind
+	if op != "" && (kind == "binary" || kind == "unary" || kind == "assign") {
+		operation += " " + op
+	}
+	for _, code := range codes {
+		category := fatalFailureCategory(code)
+		if d.embedded && code == token.DivisionByZero {
+			code = token.EmbeddedRuntime
+		}
+		d.record(n, failureFatal, category, code, at, operation)
+	}
+	// The scanner intentionally overapproximates and many runtime failures
+	// still have generic diagnostics. Retain an explicit unknown on sites
+	// without classified codes, and never claim exhaustive intrinsic codes.
+	if len(codes) == 0 {
+		d.unknown(n, failureFatal, at, operation)
+	} else {
+		d.node(n).incomplete |= failureFatal
+	}
+}

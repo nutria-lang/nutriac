@@ -70,6 +70,7 @@ They are not new language requirements or guarantees of universal speedups.
 | [0058](0058-agent-contract-catalog-expansion.md) | Agent-facing native contract catalog expansion | Proposed (#117) |
 | [0059](0059-complete-native-contract-coverage.md) | Complete native contracts across all build profiles | Proposed (#117) |
 | [0060](0060-prepared-program-replay.md) | Process-local deterministic prepared-program replay | Experimental (#122) |
+| [0061](0061-failure-discovery.md) | Conservative categorized failure encounters and bounded witnesses | Proposed (#120) |
 
 ## How to maintain these records
 

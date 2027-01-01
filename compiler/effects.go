@@ -15,20 +15,22 @@ import (
 // EffectReport is a conservative, source-only summary. Unknown is never pure.
 // MayFail describes ordinary runtime failures, not universal execution limits.
 type EffectReport struct {
-	SchemaVersion int             `json:"schema_version"`
-	Entry         EffectSummary   `json:"entry"`
-	Functions     []EffectSummary `json:"functions"`
+	SchemaVersion        int                          `json:"schema_version"`
+	Entry                EffectSummary                `json:"entry"`
+	Functions            []EffectSummary              `json:"functions"`
+	ExecutionConstraints *ExecutionFailureConstraints `json:"execution_constraints,omitempty"`
 }
 
 type EffectSummary struct {
-	Package string   `json:"package"`
-	Name    string   `json:"name"`
-	File    string   `json:"file"`
-	Line    int      `json:"line"`
-	Effects []string `json:"effects"`
-	Unknown bool     `json:"unknown"`
-	MayFail bool     `json:"may_fail"`
-	Pure    bool     `json:"pure"`
+	Package  string          `json:"package"`
+	Name     string          `json:"name"`
+	File     string          `json:"file"`
+	Line     int             `json:"line"`
+	Effects  []string        `json:"effects"`
+	Unknown  bool            `json:"unknown"`
+	MayFail  bool            `json:"may_fail"`
+	Pure     bool            `json:"pure"`
+	Failures *FailureSummary `json:"failures,omitempty"`
 }
 
 type effectSet jpEffectSet
@@ -78,7 +80,7 @@ func InspectEffects(filename string) (EffectReport, CheckResult) {
 	if len(checked.Diagnostics) != 0 || entry == nil {
 		return EffectReport{}, checked
 	}
-	a := effectAnalysis{m: &m, named: make(map[*function]*effectNode), closures: make(map[*ast.Expr]*effectNode)}
+	a := effectAnalysis{m: &m, named: make(map[*function]*effectNode), closures: make(map[*ast.Expr]*effectNode), failures: newFailureDiscovery(m.root, false)}
 	for _, pkg := range m.loaded {
 		for _, f := range pkg.funcs {
 			a.addNamed(f)
@@ -105,9 +107,11 @@ func InspectEffects(filename string) (EffectReport, CheckResult) {
 		a.scan(node, nil)
 	}
 	a.propagate()
-	report := EffectReport{SchemaVersion: 2, Functions: make([]EffectSummary, 0, namedCount)}
+	a.failures.propagate(a.nodes)
+	report := EffectReport{SchemaVersion: 2, Functions: make([]EffectSummary, 0, namedCount), ExecutionConstraints: executionFailureConstraints()}
 	for _, n := range a.nodes[:namedCount] {
 		summary := n.summary(m.root)
+		summary.Failures = a.failures.summary(n)
 		report.Functions = append(report.Functions, summary)
 		if n.fn == entry {
 			report.Entry = summary
@@ -177,6 +181,7 @@ type effectAnalysis struct {
 	named              map[*function]*effectNode
 	closures           map[*ast.Expr]*effectNode
 	nodes              []*effectNode
+	failures           *failureDiscovery // nil for execution/parallel eligibility
 }
 
 func (a *effectAnalysis) addNamed(fn *function) *effectNode {
@@ -246,10 +251,10 @@ func (a *effectAnalysis) scan(n *effectNode, captured map[string]effectValue) {
 	}
 	for _, c := range n.fn.contracts {
 		s.bind(n.fn.decl.Params[c.slot].Text, effectValue{record: c.record, nonstream: true})
-		n.effects |= effectFailure
+		s.failure("parameter_contract", "", n.fn.decl.Params[c.slot].At)
 	}
 	if n.fn.decl.Return != nil {
-		n.effects |= effectFailure
+		s.failure("return_contract", "", n.fn.decl.Return.Type.At)
 	}
 	s.block(n.fn.decl.Body, nil, nil)
 	for _, proof := range s.owned {
@@ -271,14 +276,29 @@ func (s *effectScanner) bind(name string, v effectValue) {
 	}
 	s.locals[name] = v
 }
-func (s *effectScanner) edge(v effectValue) {
+func (s *effectScanner) failure(kind, op string, at token.Pos) {
+	s.n.effects |= effectFailure
+	if s.a.failures != nil {
+		s.a.failures.intrinsic(s.n, kind, op, at)
+	}
+}
+func (s *effectScanner) unknown(at token.Pos, op string) {
+	s.n.effects |= effectUnknown
+	if s.a.failures != nil {
+		s.a.failures.unknown(s.n, failureBoth, at, op)
+	}
+}
+func (s *effectScanner) edge(v effectValue, at token.Pos) {
 	if v.target == nil {
-		s.n.effects |= effectUnknown
+		s.unknown(at, "unresolved_call")
 		return
 	}
 	// One edge per call site; repeated edges are harmless and avoid a
 	// separate deduplication map for each function.
 	v.target.callers = append(v.target.callers, s.n)
+	if s.a.failures != nil {
+		s.a.failures.edge(v.target, s.n, at)
+	}
 }
 func (s *effectScanner) closure(e *ast.Expr) *effectNode {
 	if n := s.a.closures[e]; n != nil {
@@ -376,12 +396,12 @@ func (s *effectScanner) value(e *ast.Expr, depth int) effectValue {
 	}
 	return effectValue{}
 }
-func (s *effectScanner) streamEffects(v effectValue) {
+func (s *effectScanner) streamEffects(v effectValue, at token.Pos) {
 	if v.stream != 0 {
 		s.n.effects |= v.stream
 	} else if !v.nonstream {
 		// An indirect stream may read either a file or stdin.
-		s.n.effects |= effectUnknown
+		s.unknown(at, "stream_consumption")
 	}
 }
 
@@ -428,17 +448,18 @@ func (s *effectScanner) expr(root *ast.Expr, borrowed bool) {
 		var borrowCallArgs bool
 		switch e.Kind {
 		case "closure":
-			s.n.effects |= effectFailure // capture validation may fail
+			s.failure("closure", "", e.At) // capture validation may fail
 			s.closure(e)
 			continue // A closure's body executes only when invoked.
 		case "call":
 			s.n.effects |= effectFailure
 			c := s.value(e.Args[0], 0)
 			if c.native == "" {
-				s.edge(c)
+				s.edge(c, e.At)
 			} else {
 				effects, known := nativeEffect(c.native)
-				if programEffectExperiment && !known && s.a.recordProgramHostEffects(s.n, c.native) {
+				host := programEffectExperiment && !known && s.a.recordProgramHostEffects(s.n, c.native)
+				if host {
 					// Host declarations are tracked separately from fixed native
 					// bits. This is a static declaration, not a runtime grant.
 					// Both the grant and callback receive detached, typed copies.
@@ -447,6 +468,9 @@ func (s *effectScanner) expr(root *ast.Expr, borrowed bool) {
 				}
 				if !known {
 					effects |= effectUnknown
+				}
+				if s.a.failures != nil {
+					s.a.failures.native(s.n, c.native, e, host)
 				}
 				borrowFirst = effects&effectBorrowFirst != 0
 				borrowCallArgs = effects&effectBorrowAll != 0
@@ -459,33 +483,55 @@ func (s *effectScanner) expr(root *ast.Expr, borrowed bool) {
 				switch c.native {
 				case "list.Sorted":
 					if len(e.Args) == 3 {
-						s.edge(s.value(e.Args[2], 0))
+						s.edge(s.value(e.Args[2], 0), e.Args[2].At)
 					}
 				case "text.WordCounts":
 					if len(e.Args) > 1 {
-						s.streamEffects(s.value(e.Args[1], 0))
+						s.streamEffects(s.value(e.Args[1], 0), e.At)
 					}
 				default:
 					if parallelExperimentEnabled && isParallelTransform(c.native) && len(e.Args) == 3 {
-						s.edge(s.value(e.Args[2], 0))
+						s.edge(s.value(e.Args[2], 0), e.Args[2].At)
 					}
 				}
 			}
-		case "membership", "binary", "unary", "index", "member", "record", "dict", "set", "tuple", "list", "range", "halfOpenRange":
+		case "record":
 			s.n.effects |= effectFailure
+			if d := s.a.failures; d != nil {
+				kind := s.value(e, 0).record
+				classified := false
+				if kind != nil {
+					for _, field := range kind.fields {
+						if field.Contract.Text != "" {
+							d.intrinsic(s.n, "record_contract", "", e.At)
+							classified = true
+							break
+						}
+					}
+				}
+				if len(e.Args) > 1 && e.Args[1].Kind == "recordBase" {
+					d.intrinsic(s.n, "record_spread", "", e.Args[1].At)
+					classified = true
+				}
+				if !classified {
+					d.unknown(s.n, failureFatal, e.At, "record")
+				}
+			}
+		case "membership", "binary", "unary", "index", "member", "dict", "set", "tuple", "list", "range", "halfOpenRange":
+			s.failure(e.Kind, e.Text, e.At)
 		case "integer":
 			if _, err := strconv.ParseInt(e.Text, 10, 64); err != nil {
-				s.n.effects |= effectFailure
+				s.failure(e.Kind, e.Text, e.At)
 			}
 		case "float":
 			if v, err := strconv.ParseFloat(e.Text, 64); err != nil || math.IsNaN(v) || math.IsInf(v, 0) {
-				s.n.effects |= effectFailure
+				s.failure(e.Kind, e.Text, e.At)
 			}
 		case "identifier", "string", "true", "false", "null", "recordBase", "recordField", "enumVariant":
 			// No external effect from these nodes.
 		default:
 			if !(typedJSONEnabled && (e.Kind == "typedJSONTarget" || e.Kind == "typedJSONTypeOperand")) {
-				s.n.effects |= effectUnknown
+				s.unknown(e.At, "unclassified_expression")
 			}
 		}
 		// Iterative walk avoids stack growth on long left-folded expressions.
@@ -513,7 +559,7 @@ func (s *effectScanner) block(body []ast.Stmt, bindings []token.Token, guard *as
 		add(b, effectValue{})
 	}
 	if guard != nil {
-		s.n.effects |= effectFailure
+		s.failure("guard", "", guard.At)
 		s.expr(guard, false)
 	}
 	for _, stmt := range body {
@@ -530,31 +576,31 @@ func (s *effectScanner) block(body []ast.Stmt, bindings []token.Token, guard *as
 			}
 			add(stmt.Names[0], v)
 		case "letTuple":
-			s.n.effects |= effectFailure
+			s.failure(stmt.Kind, stmt.Op, stmt.At)
 			for _, b := range stmt.Names {
 				add(b, effectValue{})
 			}
 		case "indexAssign":
 			s.mutate(stmt.Target.Args[0])
-			s.n.effects |= effectFailure
+			s.failure(stmt.Kind, stmt.Op, stmt.At)
 		case "assign":
 			if stmt.Op != "" {
-				s.n.effects |= effectFailure
+				s.failure(stmt.Kind, stmt.Op, stmt.At)
 			}
 		case "for":
-			s.n.effects |= effectFailure
-			s.streamEffects(s.value(stmt.Value, 0))
+			s.failure(stmt.Kind, stmt.Op, stmt.At)
+			s.streamEffects(s.value(stmt.Value, 0), stmt.At)
 		case "if", "forCondition", "match", "matchValue", "expr":
-			s.n.effects |= effectFailure
+			s.failure(stmt.Kind, stmt.Op, stmt.At)
 		case "ret":
 			// Returning an unknown dynamic value can hit the closure-return
 			// restriction, even with no return contract.
 			if stmt.Value != nil && !s.value(stmt.Value, 0).nonstream {
-				s.n.effects |= effectFailure
+				s.failure("closure_return", "", stmt.Value.At)
 			}
 		case "break", "continue":
 		default:
-			s.n.effects |= effectUnknown
+			s.unknown(stmt.At, "unclassified_statement")
 		}
 		if stmt.Kind == "for" {
 			s.block(stmt.Body, stmt.Names, nil)

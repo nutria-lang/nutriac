@@ -61,8 +61,38 @@ func runInspect(args []string, stdout, stderr io.Writer) int {
 			labels = append(labels, "may_fail")
 		}
 		fmt.Fprintf(stdout, "%s.%s (%s:%d)  %s\n", s.Package, s.Name, safeText(s.File, 240), s.Line, strings.Join(labels, ", "))
+		if s.Failures != nil {
+			printFailures := func(label string, channel compiler.FailureChannel) {
+				var values []string
+				for i, f := range channel.Findings {
+					if i == 8 {
+						values = append(values, fmt.Sprintf("+%d more", len(channel.Findings)-i))
+						break
+					}
+					value := f.Category
+					if f.Code != "" {
+						value += ":" + f.Code
+					}
+					values = append(values, value)
+				}
+				if !channel.Complete {
+					values = append(values, "incomplete")
+				}
+				if channel.Truncated {
+					values = append(values, "truncated")
+				}
+				if len(values) > 0 {
+					fmt.Fprintf(stdout, "  %s encounters: %s\n", label, strings.Join(values, ", "))
+				}
+			}
+			printFailures("recoverable", s.Failures.Recoverable)
+			printFailures("fatal", s.Failures.Fatal)
+		}
 	}
 	fmt.Fprintln(stdout, "Entry point (transitive effects):")
+	if report.ExecutionConstraints != nil {
+		fmt.Fprintf(stdout, "Universal execution constraints: %s\n", strings.Join(report.ExecutionConstraints.Categories, ", "))
+	}
 	printSummary(report.Entry)
 	fmt.Fprintln(stdout, "\nFunctions and methods:")
 	for _, s := range report.Functions {

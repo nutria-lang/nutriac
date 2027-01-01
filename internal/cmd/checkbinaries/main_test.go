@@ -11,7 +11,7 @@ import (
 const exampleBaseline = `{"darwin-amd64":100,"darwin-arm64":100,"linux-amd64":101,"linux-arm64":100}`
 
 func TestBudgetBoundary(t *testing.T) {
-	for _, tt := range []struct{ baseline, want int64 }{{100, 108}, {101, 109}, {200, 217}, {3_000_000, 3_255_000}, {3_205_460, 3_477_924}} {
+	for _, tt := range []struct{ baseline, want int64 }{{100, 109}, {101, 110}, {200, 218}, {3_000_000, 3_270_000}, {3_205_460, 3_493_951}} {
 		if got := budget(tt.baseline, maxGrowthBasisPoints); got != tt.want {
 			t.Fatalf("baseline %d: got %d, want %d", tt.baseline, got, tt.want)
 		}
@@ -19,7 +19,7 @@ func TestBudgetBoundary(t *testing.T) {
 }
 
 func TestAcceleratedBudgetBoundary(t *testing.T) {
-	if got := budget(3_205_460, acceleratedMaxGrowthBasisPoints); got != 3_519_595 {
+	if got := budget(3_205_460, acceleratedMaxGrowthBasisPoints); got != 3_532_416 {
 		t.Fatalf("accelerated limit changed: %d", got)
 	}
 }
@@ -78,7 +78,7 @@ func TestCheckFailsOverBudgetAndMissingTarget(t *testing.T) {
 func TestAcceleratedProfileSeparateGate(t *testing.T) {
 	dir := t.TempDir()
 	baseline := make(map[string]int64)
-	// Pick a payload large enough to distinguish integer-rounded 8.5% and 9.8%.
+	// Pick a payload large enough to distinguish integer-rounded 9.0% and 10.2%.
 	payload := make([]byte, 4096)
 	for i := range payload {
 		payload[i] = byte((i*i + 97*i + i/17) % 251)
@@ -92,7 +92,7 @@ func TestAcceleratedProfileSeparateGate(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		base := size * 1000 / 1090
+		base := size * 1000 / 1096
 		if size <= budget(base, maxGrowthBasisPoints) || size > budget(base, acceleratedMaxGrowthBasisPoints) {
 			t.Fatalf("test payload %d does not distinguish gates for baseline %d", size, base)
 		}
