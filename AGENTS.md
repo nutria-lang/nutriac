@@ -22,3 +22,11 @@ Before adding or removing a language feature, answer these questions in the desi
 Use existing constructs first. Identify tradeoffs, alternatives, and unanswered questions explicitly; do not treat an unknown as a passed gate. For removals, consider existing programs, diagnostics, and migration or compatibility implications. Prefer a small, reversible experimental slice when evidence is missing, with independent correctness oracles and matched benchmarks where applicable. Keep experimental and permanent features distinct: a successful prototype is evidence for a graduation decision, not automatic approval to ship it.
 
 Record the reasoning and evidence before committing to permanent behavior. If the answers reveal a simpler solution or insufficient benefit, narrow, defer, or reject the proposal.
+
+## Project positioning
+
+Use the following canonical wording in public-facing project descriptions and
+taglines. Preserve it verbatim unless the maintainer explicitly changes it.
+
+- **Description:** Nutria is a small programming language for building automation whose behavior can be understood, tested and controlled, whether written by humans or AI agents.
+- **Tagline:** Build tools you can reason about.
