@@ -423,7 +423,7 @@ func (d *failureDiscovery) rejectedCall(n *effectNode, at token.Pos, code, categ
 }
 
 func (d *failureDiscovery) native(n *effectNode, key string, e *ast.Expr, host, arityKnown bool) {
-	if host {
+	if programEffectExperiment && host {
 		d.unknown(n, failureRecoverable, e.At, key)
 		for _, code := range []string{token.EmbeddedDenied, token.EmbeddedRuntime, token.ArgumentCount} {
 			if arityKnown && code == token.ArgumentCount {
