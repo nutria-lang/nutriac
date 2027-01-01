@@ -5,6 +5,7 @@ package compiler
 import (
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 
 	"github.com/nutria-lang/nutriac/token"
@@ -111,8 +112,27 @@ func (b *replayBudget) fields(in map[string]any, depth int) (map[string]any, err
 	if in == nil {
 		return nil, nil
 	}
+	// Check the aggregate key bytes before sorting: a maliciously long
+	// shared prefix must not multiply sorting work outside the budget.
+	remaining := b.limits.Bytes - b.stats.Bytes - 16*b.pending
+	for key := range in {
+		if len(key) > remaining {
+			return nil, ErrReplayCaptureLimit
+		}
+		remaining -= len(key)
+	}
+	var scratch [16]string
+	keys := scratch[:0]
+	if len(in) > len(scratch) {
+		keys = make([]string, 0, len(in))
+	}
+	for key := range in {
+		keys = append(keys, key)
+	}
+	slices.Sort(keys)
 	out := make(map[string]any, len(in))
-	for key, x := range in {
+	for _, key := range keys {
+		x := in[key]
 		k, err := b.text(key)
 		if err != nil {
 			return nil, err

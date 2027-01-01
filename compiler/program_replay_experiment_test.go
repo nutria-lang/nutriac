@@ -441,10 +441,48 @@ func TestProgramReplayPinnedPolicy(t *testing.T) {
 	}
 }
 
+const replayNestedKey = "host/catalog.Read"
+const replayNestedSource = `pkg main
+import host/catalog
+import os/cli
+fun Main(){
+    let input = catalog.Box { items: [catalog.Item { labels: [cli.Args()[0]] }] }
+    match catalog.Read(input) {
+        ok(box) -> Println(box.items[0].labels[0])
+        err(code,_) -> Println(code)
+    }
+    match catalog.Read(input) {
+        ok(box) -> Println(box.items[0].labels[0])
+        err(code,_) -> Println(code)
+    }
+}
+`
+
+func replayNestedSchema() []ProgramHostModule {
+	return []ProgramHostModule{{Path: "host/catalog", Records: []HostRecord{
+		{Name: "Item", Fields: []HostField{{Name: "labels", Type: "List<String>"}}},
+		{Name: "Box", Fields: []HostField{{Name: "items", Type: "List<Item>"}}},
+	}, Functions: []ProgramHostFunction{{Name: "Read", Params: []string{"Box"}, Result: "Box", Effects: []string{"catalog.read"}}}}}
+}
+func replayNestedLabels(v any) []any {
+	return v.(map[string]any)["items"].([]any)[0].(map[string]any)["labels"].([]any)
+}
+
 func BenchmarkProgramReplay(b *testing.B) {
 	p := replayProgram(b, "review.read")
 	o := replayOpts(replayAllow, replayRead)
 	b.Run("SyntheticVerifier", func(b *testing.B) { benchmarkReplay(b, p, o) })
+	b.Run("NestedAdapter", func(b *testing.B) {
+		p, err := CompileProgram(context.Background(), CompileOptions{Source: replayNestedSource, HostModules: replayNestedSchema()})
+		if err != nil {
+			b.Fatal(err)
+		}
+		o := RecordOptions{PolicyIdentity: "nested-verifier", RecordableAdapters: []string{replayNestedKey}, Run: ProgramRunOptions{Args: []string{"revision"},
+			HostBindings: map[string]HostCallback{replayNestedKey: func(_ context.Context, a []any) HostResult { return HostResult{Value: a[0]} }},
+			HostGrants:   map[string]HostGrant{replayNestedKey: replayAllow}, HostCallLimit: 2}}
+		benchmarkReplay(b, p, o)
+	})
+
 	p, rows := pinnedReplayCases(b)
 	b.Run("PinnedReviewStep", func(b *testing.B) {
 		row := rows[reviewPolicyRepresentative].(ProgramTuple).Items
@@ -458,9 +496,26 @@ func BenchmarkProgramReplay(b *testing.B) {
 }
 func benchmarkReplay(b *testing.B, p *Program, o RecordOptions) {
 	ctx := context.Background()
+	var live atomic.Int64
+	if len(o.Run.HostBindings) > 0 {
+		bindings := make(map[string]HostCallback, len(o.Run.HostBindings))
+		for key, call := range o.Run.HostBindings {
+			call := call
+			if call != nil {
+				bindings[key] = func(ctx context.Context, args []any) HostResult {
+					live.Add(1)
+					return call(ctx, args)
+				}
+			} else {
+				bindings[key] = nil
+			}
+		}
+		o.Run.HostBindings = bindings
+	}
 	record := checkReplayParity(b, p, o)
 	for _, mode := range []string{"Run", "Record", "Replay"} {
 		b.Run(mode, func(b *testing.B) {
+			live.Store(0)
 			b.ReportAllocs()
 			b.ResetTimer()
 			for i := 0; i < b.N; i++ {
@@ -489,11 +544,14 @@ func benchmarkReplay(b *testing.B, p *Program, o RecordOptions) {
 			b.StopTimer()
 			b.ReportMetric(float64(record.Outcome.Result.Stats.Steps), "steps/op")
 			b.ReportMetric(float64(record.Outcome.Result.Stats.HostCalls), "billed-host-calls/op")
-			if mode == "Replay" {
-				b.ReportMetric(0, "live-callbacks/op")
-			} else {
-				b.ReportMetric(float64(record.Outcome.Result.Stats.HostCalls), "live-callbacks/op")
+			actual := live.Load()
+			if mode == "Replay" && actual != 0 {
+				b.Fatal("replay invoked live callback", actual)
 			}
+			if mode != "Replay" && actual != int64(b.N)*int64(record.Outcome.Result.Stats.HostCalls) {
+				b.Fatal("unexpected synthetic benchmark callback count", actual)
+			}
+			b.ReportMetric(float64(actual)/float64(b.N), "live-callbacks/op")
 			if mode != "Run" {
 				b.ReportMetric(float64(record.Receipt.Info().Capture.Bytes), "logical-receipt-B/op")
 			}
@@ -567,5 +625,144 @@ fun Main(){
 	got, err := p.Replay(context.Background(), &ExecutionReceipt{data: &bad})
 	if !errors.Is(err, ErrReplayMismatch) || !reflect.DeepEqual(got, ReplayOutcome{}) {
 		t.Fatal(got, err)
+	}
+}
+
+func TestProgramReplayDeterministicCaptureErrors(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		fields map[string]any
+		want   error
+	}{
+		{"budget-first", map[string]any{"a": strings.Repeat("x", 4096), "z": struct{}{}}, ErrReplayCaptureLimit},
+		{"unsupported-first", map[string]any{"a": "value", "b": struct{}{}, "z": strings.Repeat("x", 4096)}, ErrReplayUnsupported},
+		{"oversize-field-name", map[string]any{strings.Repeat("k", 4096): struct{}{}, "a": struct{}{}}, ErrReplayCaptureLimit},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var first ReplayCaptureStats
+			for i := 0; i < 100; i++ {
+				b, _ := newReplayBudget(ReplayCaptureLimits{Nodes: 100, Bytes: 1024})
+				_, err := b.value(ProgramRecord{Type: "main.X", Fields: tc.fields}, 0)
+				if !errors.Is(err, tc.want) || b.pending != 0 {
+					t.Fatalf("iteration %d: %v %+v", i, err, b.stats)
+				}
+				if i == 0 {
+					first = b.stats
+				} else if first != b.stats {
+					t.Fatalf("nondeterministic partial stats: %+v != %+v", first, b.stats)
+				}
+			}
+		})
+	}
+}
+
+func TestProgramReplayReusesGrantArgsWithoutAliasing(t *testing.T) {
+	ctx := context.Background()
+	p, err := CompileProgram(ctx, CompileOptions{Source: replayNestedSource, HostModules: replayNestedSchema()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var calls, grants atomic.Int64
+	run := ProgramRunOptions{Args: []string{"A"}, HostCallLimit: 2,
+		HostGrants: map[string]HostGrant{replayNestedKey: func(_ context.Context, a []any) bool {
+			grants.Add(1)
+			if replayNestedLabels(a[0])[0] != "A" {
+				t.Error("grant arguments mutated")
+			}
+			replayNestedLabels(a[0])[0] = "grant edit"
+			return true
+		}},
+		HostBindings: map[string]HostCallback{replayNestedKey: func(_ context.Context, a []any) HostResult {
+			calls.Add(1)
+			if replayNestedLabels(a[0])[0] != "A" {
+				t.Error("grant mutation reached callback")
+			}
+			replayNestedLabels(a[0])[0] = "callback edit"
+			return HostResult{Value: map[string]any{"items": []any{map[string]any{"labels": []any{"A"}}}}}
+		}},
+	}
+	r, err := p.Record(ctx, RecordOptions{Run: run, RecordableAdapters: []string{replayNestedKey}, PolicyIdentity: "isolation"})
+	if err != nil || r.Outcome.Stdout != "A\nA\n" {
+		t.Fatal(r, err)
+	}
+	for _, e := range r.Receipt.data.events {
+		label := e.args[0].(map[string]any)["items"].([]any)[0].(map[string]any)["labels"].([]any)[0]
+		if label != "A" {
+			t.Fatal("captured mutated grant/callback argument", label)
+		}
+	}
+	got, err := p.Replay(context.Background(), r.Receipt)
+	if err != nil || !reflect.DeepEqual(got, r.Outcome) || calls.Load() != 2 || grants.Load() != 2 {
+		t.Fatal(got, err, calls.Load(), grants.Load())
+	}
+	// A pre-grant failure still stores typed arguments without live calls.
+	o := replayOpts(replayAllow, replayRead)
+	o.Run.HostCallLimit = 1
+	two := checkReplayParity(t, replayProgram(t, "review.read"), o)
+	last := two.Receipt.data.events[1]
+	if !last.argsValid || last.grant != "" || last.reply != "" || last.args[1] != int64(13) {
+		t.Fatal(last)
+	}
+}
+
+func TestProgramReplaySelectiveDispatch(t *testing.T) {
+	ctx := context.Background()
+	p, err := CompileProgram(ctx, CompileOptions{Source: `pkg main
+import host/verify
+import host/unrelated
+fun Choose() Result { return verify.Read() }
+fun Other() Result { return unrelated.Read() }
+fun Pure() Int { return 1 }
+`, Entrypoints: []string{"Choose", "Other", "Pure"},
+		HostModules: []ProgramHostModule{
+			{Path: "host/verify", Functions: []ProgramHostFunction{{Name: "Read", Result: "String", Effects: []string{"review.read"}}}},
+			{Path: "host/unrelated", Functions: []ProgramHostFunction{{Name: "Read", Result: "String", Effects: []string{"other.read"}}}},
+		}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const extra = "host/unrelated.Read"
+	allow := []string{replayKey, extra}
+	allowed, err := p.replayPreflight("Choose", allow)
+	if err != nil || len(allowed) != 1 || !allowed[replayKey] {
+		t.Fatal(allowed, err)
+	}
+	h := (&programReplaySession{allowed: allowed}).bind(p, nil, 0)
+	if len(h.modules) != 2 || h.modules["host/unrelated"] != nil || h.modules[replayGuardPath] == nil {
+		t.Fatal("unrelated dispatch setup")
+	}
+	var calls atomic.Int64
+	o := RecordOptions{PolicyIdentity: "selected", RecordableAdapters: allow, Run: ProgramRunOptions{Entry: "Choose",
+		HostBindings: map[string]HostCallback{replayKey: func(context.Context, []any) HostResult { calls.Add(1); return HostResult{Value: "ok"} }, extra: func(context.Context, []any) HostResult {
+			t.Error("unrelated callback")
+			return HostResult{Value: "bad"}
+		}},
+		HostGrants: map[string]HostGrant{replayKey: replayAllow, extra: replayAllow}}}
+	r, err := p.Record(ctx, o)
+	if err != nil || r.Outcome.Diagnostic != nil || calls.Load() != 1 {
+		t.Fatal(r, err, calls.Load())
+	}
+	if _, err = p.Replay(ctx, r.Receipt); err != nil || calls.Load() != 1 {
+		t.Fatal(err, calls.Load())
+	}
+	o.Run.Entry = "Pure"
+	if r, err := p.Record(ctx, o); err != nil || r.Outcome.Result.Value != int64(1) || calls.Load() != 1 {
+		t.Fatal(r, err)
+	}
+	// Corrupt the static summary: the unselected live binding may not survive
+	// registry replacement or bypass the common fallback guard.
+	p.replayEffects["Choose"] = programReplayEffects{}
+	o.Run.Entry = "Choose"
+	if r, err := p.Record(ctx, o); !errors.Is(err, ErrReplayUnsupported) || r.Receipt.Info().Complete || calls.Load() != 1 {
+		t.Fatal(r, err, calls.Load())
+	}
+	pure, err := CompileProgram(ctx, CompileOptions{Source: `pkg main
+fun Main() {}`})
+	if err != nil {
+		t.Fatal(err)
+	}
+	run, err := pure.bindHost(ProgramRunOptions{HostCallLimit: 16})
+	if err != nil || run != nil || (&programReplaySession{}).bind(pure, run, 16) != nil {
+		t.Fatal("adapter-free run allocated host state", run, err)
 	}
 }

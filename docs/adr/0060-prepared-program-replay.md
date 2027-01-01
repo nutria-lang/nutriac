@@ -64,13 +64,17 @@ when a Go module is replaced locally.
   rejects other labels, and retains independent per-run grants. Labels and
   attestation are **not** a sandbox or proof about arbitrary Go code.
 - Runtime denies all direct live grants/clock/FS/HTTPS or caller stdout.
-  Private per-run dispatch checks the recording allowlist even if preflight
-  is imperfect. Recording uses ordinary grant and callback invocation, with
+  Private per-run dispatch selects only reachable, allowed slots and
+  declines unselected slots without invoking a live binding even if preflight
+  is imperfect. Adapter-free programs allocate no additional host state. Recording uses ordinary grant and callback invocation, with
   exactly the existing type validation and step/host-call charging. Replay
   substitutes recorded grant/predicate and callback results through that same
   boundary, not a live grant, live adapter, or publisher.
 - Every attempted adapter dispatch records exact qualified identity and
   call site. Bounded, schema-valid argument trees match strictly in order.
+  Capture validated grant arguments before invoking the predicate, without
+  re-converting them or sharing callback arguments. On a failure before the
+  predicate, independently capture the bounded typed argument witness.
   If argument conversion itself is invalid, record its rejection marker:
   replay reruns conversion and requires the same deterministic terminal
   outcome. A missing slot (binding or grant) bills no host call; a present
@@ -97,7 +101,9 @@ when a Go module is replaced locally.
 Capture uses independent cumulative bounded events, nodes and logical bytes:
 defaults 128 / 32,768 / 2 MiB, hard maxima 256 / 65,536 / 4 MiB.
 Depth is bounded by the prepared value depth (32). Reserve backing slots of every
-ancestor’s outstanding siblings before allocating a nested container. Structural units and
+ancestor’s outstanding siblings before allocating a nested container.
+Go record fields are visited in sorted key order after aggregate key-byte
+preflight, for deterministic error precedence and partial capture stats. Structural units and
 owned strings, outputs and diagnostic fields count towards capture limits;
 these are not exact physical heap usage. Validate argument capture before a
 grant or callback executes, cap response capture before retaining it, abort

@@ -400,6 +400,11 @@ func programSlotNative(path, name string) builtin {
 					return fn.invoke(m, at, values)
 				}
 			}
+			// In recording/replay runs the registry contains only selected
+			// interposed slots, never a fallback live binding.
+			if guard := m.embedded.host.modules[replayGuardPath]; guard != nil {
+				return guard.native["deny"](m, at, []any{path + "." + name})
+			}
 		}
 		failEmbedded(at, token.EmbeddedDenied, path+"."+name+": host grant denied")
 		return nil
@@ -419,7 +424,7 @@ func (p *Program) bindHost(opts ProgramRunOptions) (*hostRun, error) {
 	if err := programValidateBindingKeys(opts.HostGrants, p.slots, "grant"); err != nil {
 		return nil, err
 	}
-	if len(opts.HostBindings) == 0 && len(opts.HostGrants) == 0 && opts.HostCallLimit == 0 {
+	if len(p.slots) == 0 || len(opts.HostBindings) == 0 && len(opts.HostGrants) == 0 && opts.HostCallLimit == 0 {
 		return nil, nil
 	}
 	run := &hostRun{modules: make(map[string]*module), callLimit: opts.HostCallLimit, output: newHostBudget()}

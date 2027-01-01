@@ -86,3 +86,48 @@ go test -tags nutria_experimental_prepared_program ./compiler -run '^$' \
 Replay remains process-local/read-only adapter only. Portable receipts,
 durable workflows, exact cross-version build identity, capture of writes,
 secret redaction and signing are subsequent design decisions.
+
+## PR #204 review follow-up
+
+Five 200 ms warm samples on the same M1/Go 1.27.4. Baseline signed
+`70e92a5` was copied to an isolated checkout and **only its benchmark
+harness** was updated to the same actual callback counters and nested
+host-record case. The baseline and revised groups ran sequentially
+(rather than interleaved). Time medians do not by themselves prove small
+throughput differences.
+
+| Workload / mode | Before → after time | Allocations/op | Allocated B/op | Steps (both) | Live callbacks (both) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Synthetic Run | 2.464 → 2.504 µs | 40 → 40 | 4,818 → 4,818 | 61 | 2 |
+| Synthetic Record | 3.923 → 3.941 µs | 88 → 86 | 7,275 → 7,307 | 61 | 2 |
+| Synthetic Replay | 2.867 → 2.812 µs | 56 → 53 | 5,778 → 5,666 | 61 | 0 |
+| Nested adapter Run | 3.016 → 3.050 µs | 80 → 80 | 8,304 → 8,304 | 79 | 2 |
+| Nested adapter Record | 6.495 → 6.403 µs | 192 → 174 | 15,656 → 14,200 | 79 | 2 |
+| Nested adapter Replay | 4.227 → 3.782 µs | 116 → 97 | 10,808 → 9,226 | 79 | 0 |
+| Pinned Step Run | 7.253 → 7.273 µs | 104 → 104 | 7,736 → 7,736 | 222 | 0 |
+| Pinned Step Record | 11.343 → 11.808 µs | 227 → 224 | 12,925 → 12,760 | 222 | 0 |
+| Pinned Step Replay | 8.070 → 7.945 µs | 109 → 106 | 8,096 → 7,920 | 222 | 0 |
+| Pinned batch Run | 10.712 → 10.495 ms | 57,797 → 57,797 | 3,924,601 → 3,924,605 | 496,005 | 0 |
+| Pinned batch Record | 10.473 → 10.506 ms | 57,807 → 57,804 | 3,925,383 → 3,925,211 | 496,005 | 0 |
+| Pinned batch Replay | 10.444 → 10.520 ms | 57,802 → 57,799 | 3,924,965 → 3,924,805 | 496,005 | 0 |
+
+The nested adapter case makes two calls, each involving a typed Box
+containing a list of Item records with a list of String labels. Reusing
+validated grant arguments eliminates the redundant third conversion on
+the reached-predicate path while preserving a detached receipt, a separate
+callback copy, and early-rejection typed argument witnesses. Nested Replay
+allocates 19 fewer objects and 1,582 fewer bytes per operation (16% and
+15% reductions). Record saves 18 allocations and 1,456 bytes. Step
+recording's time median increased; deterministic field sorting is required
+for correctness and is intentionally not omitted for speed. The adapter-free
+fast path eliminates unnecessary host state; selected-entry dispatch
+interposes only reachable approved adapters and has a common deny fallback
+for unselected slots. The benchmark now counts real callback invocations via
+instrumented bindings and fails if a replay ever invokes one.
+
+A 100-trial witness on the prior head returned both capture-limit and
+unsupported-value errors with identical inputs. Sorted reserved fields
+and aggregate key-byte preflight now ensure stable error precedence and
+partial capture stats while leaving ordered Dict semantics untouched.
+All approved fixes preserve steps, historical billed host calls, receipt
+contents and regular/accelerated code.

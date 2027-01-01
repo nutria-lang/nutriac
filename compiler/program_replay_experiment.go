@@ -128,6 +128,9 @@ func (p *Program) replayPreflight(entry string, adapters []string) (map[string]b
 		bits := origin.native &^ supported
 		return nil, fmt.Errorf("%w: entry %s has unsupported direct effects %v (mask %#x)", ErrReplayUnsupported, entry, bits.labels(), bits)
 	}
+	if len(adapters) == 0 && len(origin.adapters) == 0 {
+		return nil, nil
+	}
 	names := make(map[string]bool, len(adapters))
 	for _, key := range adapters {
 		if len(key) > 128 || names[key] {
@@ -156,7 +159,19 @@ func (p *Program) replayPreflight(entry string, adapters []string) (map[string]b
 			return nil, fmt.Errorf("%w: reachable adapter %s is not explicitly recordable", ErrReplayUnsupported, key)
 		}
 	}
-	return names, nil
+	// The complete requested allowlist is validated above; only the selected
+	// entry's reachable subset needs runtime interposition.
+	if len(origin.adapters) == 0 {
+		return nil, nil
+	}
+	if len(origin.adapters) == len(names) {
+		return names, nil
+	}
+	selected := make(map[string]bool, len(origin.adapters))
+	for _, key := range origin.adapters {
+		selected[key] = true
+	}
+	return selected, nil
 }
 
 func (p *Program) Record(ctx context.Context, opts RecordOptions) (recording ProgramRecording, err error) {
@@ -359,24 +374,47 @@ func (s *programReplaySession) abort(at token.Pos, err error) {
 // All interception is installed only on this prepared invocation's private
 // module registry; ordinary hostFunction.invoke remains the accounting and
 // validation authority. Even missing bindings use the recorded dispatch seam.
+const replayGuardPath = "\x00replay" // Cannot be a registered host module path.
+
 func (s *programReplaySession) bind(p *Program, h *hostRun, limit int) *hostRun {
+	if len(p.slots) == 0 {
+		return h
+	}
 	if h == nil {
 		if limit == 0 {
 			limit = 16
 		}
 		h = &hostRun{modules: map[string]*module{}, callLimit: limit, output: newHostBudget()}
 	}
-	for _, slot := range p.slots {
-		slot := slot
+	bindings := h.modules
+	// If every slot is selected, interpose each in the existing registry.
+	// Otherwise replace the registry: no unselected live slot survives,
+	// and one deny fallback catches any unexpected path or missing module.
+	if len(s.allowed) != len(p.slots) {
+		h.modules = make(map[string]*module, len(s.allowed)+1)
+		h.modules[replayGuardPath] = &module{native: map[string]builtin{"deny": func(_ *machine, at token.Pos, values []any) any {
+			kind := ErrReplayUnsupported
+			if s.replaying {
+				kind = ErrReplayMismatch
+			}
+			s.abort(at, fmt.Errorf("%w: adapter %s outside selected recording scope", kind, values[0]))
+			return nil
+		}}}
+	}
+	for key := range s.allowed {
+		slot := p.slots[key]
+		var bound *hostFunction
+		if live := bindings[slot.path]; live != nil {
+			bound = live.hostCalls[slot.name]
+		}
 		pkg := h.modules[slot.path]
 		if pkg == nil {
-			pkg = &module{hostCalls: map[string]*hostFunction{}}
+			pkg = &module{}
 			h.modules[slot.path] = pkg
 		}
 		if pkg.native == nil {
 			pkg.native = map[string]builtin{}
 		}
-		bound := pkg.hostCalls[slot.name]
 		pkg.native[slot.name] = func(m *machine, at token.Pos, values []any) any {
 			return s.invoke(m, at, slot.signature, bound, values)
 		}
@@ -424,30 +462,52 @@ func replayTypedArgs(fn *hostFunction, values []any) ([]any, bool) {
 	}
 	return args, true
 }
-func (s *programReplaySession) invoke(m *machine, at token.Pos, decl, bound *hostFunction, values []any) any {
-	e := s.next(decl.key, at)
-	args, valid := replayTypedArgs(decl, values)
+
+// Called with already validated, separate grant arguments when the ordinary
+// invoke reaches its predicate. Capture must finish before invoking that
+// predicate. For missing slots or a fatal pre-predicate rejection, recheck the
+// bounded argument shape independently, since the normal path may not convert it.
+func (s *programReplaySession) observeArgs(e *replayEvent, args []any, valid bool) error {
 	if s.replaying {
 		if valid != e.argsValid || valid && !replayListEqual(args, e.args) {
-			s.abort(at, fmt.Errorf("%w: typed arguments at event %d", ErrReplayMismatch, s.cursor))
+			return fmt.Errorf("%w: typed arguments at event %d", ErrReplayMismatch, s.cursor)
 		}
-	} else {
+		return nil
+	}
+	e.argsValid = valid
+	if valid {
+		var err error
+		e.args, err = s.budget.list(args, 0)
+		return err
+	}
+	return nil
+}
+
+func (s *programReplaySession) invoke(m *machine, at token.Pos, decl, bound *hostFunction, values []any) any {
+	e := s.next(decl.key, at)
+	if !s.replaying {
 		e.bound = bound != nil
-		e.argsValid = valid
-		if valid {
-			var err error
-			e.args, err = s.budget.list(args, 0)
-			if err != nil {
-				s.abort(at, err)
-			}
-		}
 	}
 	if !e.bound {
+		args, valid := replayTypedArgs(decl, values)
+		if err := s.observeArgs(e, args, valid); err != nil {
+			s.abort(at, err)
+		}
 		if s.replaying && (e.grant != "" || e.reply != "") {
 			s.abort(at, fmt.Errorf("%w: unavailable adapter has historical phases", ErrReplayMismatch))
 		}
 		failEmbedded(at, token.EmbeddedDenied, decl.key+": host grant denied")
 	}
+	observed := false
+	defer func() {
+		if !observed && s.ctx.Err() == nil && s.err == nil {
+			args, valid := replayTypedArgs(decl, values)
+			if err := s.observeArgs(e, args, valid); err != nil {
+				s.err = err
+			}
+		}
+	}()
+
 	fn := *decl
 	var grantSeen, replySeen string
 	if s.replaying {
@@ -458,7 +518,11 @@ func (s *programReplaySession) invoke(m *machine, at token.Pos, decl, bound *hos
 				s.err = fmt.Errorf("%w: adapter phase at event %d", ErrReplayMismatch, s.cursor)
 			}
 		}()
-		fn.grant = func(_ context.Context, _ []any) bool {
+		fn.grant = func(_ context.Context, a []any) bool {
+			observed = true
+			if err := s.observeArgs(e, a, true); err != nil {
+				s.abort(at, err)
+			}
 			grantSeen = e.grant
 			switch e.grant {
 			case "allowed":
@@ -490,6 +554,10 @@ func (s *programReplaySession) invoke(m *machine, at token.Pos, decl, bound *hos
 		}
 	} else {
 		fn.grant = func(ctx context.Context, a []any) bool {
+			observed = true
+			if err := s.observeArgs(e, a, true); err != nil {
+				s.abort(at, err)
+			}
 			e.grant = "panic"
 			ok := bound.grant(ctx, a)
 			e.grant = "denied"
