@@ -5,6 +5,7 @@ Use the source-only inspector to understand what a native entry package may do:
 ```sh
 nutria inspect examples/inspect_effects/main.nutria
 nutria inspect --format=json examples/inspect_effects/main.nutria
+nutria inspect --entry-only --format=json examples/inspect_effects/main.nutria
 ```
 
 Inspection parses, checks and links local source files and imports. It does
@@ -20,6 +21,14 @@ not included in the entry report. Each row identifies the declaration by
 package, name, source-relative file and line, so similarly named imported
 packages do not get conflated. Recursive calls converge to a common
 conservative summary; conditional branches are not evaluated.
+
+For agents needing only Main's transitive summary, use `--entry-only`.
+The entire linked graph is still checked and analyzed. The JSON report
+retains the exact same `entry` and `execution_constraints`, marks
+`entry_only: true` and emits an empty `functions` array; the absent
+detail is a projection, not a claim that there are no functions. The
+default report remains unchanged. Go consumers can use
+`compiler.InspectEntryEffects(filename)`.
 
 ## Categories
 
@@ -125,6 +134,13 @@ and categories. Additional categories include `parse`, `bounds`, `absent_data`,
 code can be unknown; matching a category never grants authority. Native fatal
 codes/categories are examples, not exhaustive; known intrinsic failure sites
 also retain incomplete coverage when other dynamic diagnostics are possible.
+Resolved call arity is checked at its caller site; known Result-producing
+expressions discarded implicitly report N3029, including stable local
+bindings. Unresolved dynamic return shapes remain incomplete. Indexed
+compound assignments include the arithmetic as well as indexing witnesses.
+Native diagnostic examples are projected for the ordinary native or
+embedded runner, without changing the shared documentation catalog.
+Callback witnesses use the enclosing native call's position.
 A known empty channel is not a proof of termination or unlimited resources.
 
 The report-level `execution_constraints` lists universal cancellation and

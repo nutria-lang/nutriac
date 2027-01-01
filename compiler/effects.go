@@ -19,6 +19,7 @@ type EffectReport struct {
 	Entry                EffectSummary                `json:"entry"`
 	Functions            []EffectSummary              `json:"functions"`
 	ExecutionConstraints *ExecutionFailureConstraints `json:"execution_constraints,omitempty"`
+	EntryOnly            bool                         `json:"entry_only,omitempty"`
 }
 
 type EffectSummary struct {
@@ -72,6 +73,17 @@ var effectLabels = []struct {
 // InspectEffects validates and links the same source graph as --check but
 // never executes it. An invalid program produces diagnostics, not a report.
 func InspectEffects(filename string) (EffectReport, CheckResult) {
+	return inspectEffects(filename, false)
+}
+
+// InspectEntryEffects returns exactly the transitive entry summary of
+// InspectEffects without materializing the per-function summaries.
+// The entire source graph is still checked; omission is explicit in the report.
+func InspectEntryEffects(filename string) (EffectReport, CheckResult) {
+	return inspectEffects(filename, true)
+}
+
+func inspectEffects(filename string, entryOnly bool) (EffectReport, CheckResult) {
 	state := newCheckState(nil)
 	m := machine{check: state}
 	var entry *function
@@ -108,11 +120,20 @@ func InspectEffects(filename string) (EffectReport, CheckResult) {
 	}
 	a.propagate()
 	a.failures.propagate(a.nodes)
-	report := EffectReport{SchemaVersion: 2, Functions: make([]EffectSummary, 0, namedCount), ExecutionConstraints: executionFailureConstraints()}
+	capacity := namedCount
+	if entryOnly {
+		capacity = 0
+	}
+	report := EffectReport{SchemaVersion: 2, Functions: make([]EffectSummary, 0, capacity), ExecutionConstraints: executionFailureConstraints(), EntryOnly: entryOnly}
 	for _, n := range a.nodes[:namedCount] {
+		if entryOnly && n.fn != entry {
+			continue
+		}
 		summary := n.summary(m.root)
 		summary.Failures = a.failures.summary(n)
-		report.Functions = append(report.Functions, summary)
+		if !entryOnly {
+			report.Functions = append(report.Functions, summary)
+		}
 		if n.fn == entry {
 			report.Entry = summary
 		}
@@ -198,6 +219,7 @@ type effectValue struct {
 	record *recordType
 	// nonstream excludes deferred file or stdin consumption when iterating.
 	nonstream bool
+	result    bool // proven Result for failure discovery only
 	stream    effectSet
 	owner     uint32 // one-based proof index, or freshObject for a new expression
 }
@@ -396,6 +418,31 @@ func (s *effectScanner) value(e *ast.Expr, depth int) effectValue {
 	}
 	return effectValue{}
 }
+
+// Only attach the exact discard code when the expression has a known Result
+// boundary. Unknown, unchecked return values retain the incomplete expr report.
+func (s *effectScanner) knownResult(e *ast.Expr) bool {
+	if e == nil {
+		return false
+	}
+	switch e.Kind {
+	case "identifier":
+		return s.locals[e.Text].result
+	case "call":
+		v := s.value(e.Args[0], 0)
+		if v.target != nil {
+			r := v.target.fn.decl.Return
+			return r != nil && r.Type.Text == "Result"
+		}
+		if v.native != "" {
+			if c := s.a.failures.contract(v.native); c != nil {
+				return c.result
+			}
+		}
+	}
+	return false
+}
+
 func (s *effectScanner) streamEffects(v effectValue, at token.Pos) {
 	if v.stream != 0 {
 		s.n.effects |= v.stream
@@ -455,6 +502,16 @@ func (s *effectScanner) expr(root *ast.Expr, borrowed bool) {
 			s.n.effects |= effectFailure
 			c := s.value(e.Args[0], 0)
 			if c.native == "" {
+				if d := s.a.failures; d != nil && c.target != nil {
+					decl := c.target.fn.decl
+					expected := len(decl.Params)
+					if decl.Receiver.Text != "" && e.Args[0].Kind == "member" {
+						expected-- // a direct method call supplies its receiver
+					}
+					if expected != len(e.Args)-1 {
+						d.record(s.n, failureFatal, "argument", token.ArgumentCount, e.At, "call_arity")
+					}
+				}
 				s.edge(c, e.At)
 			} else {
 				effects, known := nativeEffect(c.native)
@@ -483,7 +540,7 @@ func (s *effectScanner) expr(root *ast.Expr, borrowed bool) {
 				switch c.native {
 				case "list.Sorted":
 					if len(e.Args) == 3 {
-						s.edge(s.value(e.Args[2], 0), e.Args[2].At)
+						s.edge(s.value(e.Args[2], 0), e.At)
 					}
 				case "text.WordCounts":
 					if len(e.Args) > 1 {
@@ -491,7 +548,7 @@ func (s *effectScanner) expr(root *ast.Expr, borrowed bool) {
 					}
 				default:
 					if parallelExperimentEnabled && isParallelTransform(c.native) && len(e.Args) == 3 {
-						s.edge(s.value(e.Args[2], 0), e.Args[2].At)
+						s.edge(s.value(e.Args[2], 0), e.At)
 					}
 				}
 			}
@@ -570,6 +627,9 @@ func (s *effectScanner) block(body []ast.Stmt, bindings []token.Token, guard *as
 		switch stmt.Kind {
 		case "let":
 			v := s.value(stmt.Value, 0)
+			if s.a.failures != nil && stmt.Names[0].Text != "_" {
+				v.result = s.knownResult(stmt.Value)
+			}
 			if stmt.Names[0].Text != "_" && !s.assigned[stmt.Names[0].Text] && v.owner == freshObject {
 				s.owned = append(s.owned, privateMutation{})
 				v.owner = uint32(len(s.owned))
@@ -590,8 +650,14 @@ func (s *effectScanner) block(body []ast.Stmt, bindings []token.Token, guard *as
 		case "for":
 			s.failure(stmt.Kind, stmt.Op, stmt.At)
 			s.streamEffects(s.value(stmt.Value, 0), stmt.At)
-		case "if", "forCondition", "match", "matchValue", "expr":
+		case "if", "forCondition", "match", "matchValue":
 			s.failure(stmt.Kind, stmt.Op, stmt.At)
+		case "expr":
+			if s.a.failures != nil && s.knownResult(stmt.Value) {
+				s.failure("result_discard", "", stmt.At)
+			} else {
+				s.failure(stmt.Kind, stmt.Op, stmt.At)
+			}
 		case "ret":
 			// Returning an unknown dynamic value can hit the closure-return
 			// restriction, even with no return contract.

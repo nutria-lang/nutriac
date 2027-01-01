@@ -12,6 +12,12 @@ import (
 // Identical harness can run against pre-discovery versions. Work is source-
 // only: no runtime input acquisition, model call, or provider invocation.
 func BenchmarkFailureDiscoveryCatalog(b *testing.B) {
+	benchmarkFailureDiscoveryCatalog(b, InspectEffects)
+}
+func BenchmarkFailureDiscoveryEntry(b *testing.B) {
+	benchmarkFailureDiscoveryCatalog(b, InspectEntryEffects)
+}
+func benchmarkFailureDiscoveryCatalog(b *testing.B, inspect func(string) (EffectReport, CheckResult)) {
 	for _, count := range []int{20, 200} {
 		b.Run(fmt.Sprint(count), func(b *testing.B) {
 			var src strings.Builder
@@ -30,7 +36,7 @@ func BenchmarkFailureDiscoveryCatalog(b *testing.B) {
 			b.ReportAllocs()
 			b.ResetTimer()
 			for i := 0; i < b.N; i++ {
-				report, checked := InspectEffects(path)
+				report, checked := inspect(path)
 				if len(checked.Diagnostics) > 0 {
 					b.Fatal(checked.Diagnostics)
 				}

@@ -6,6 +6,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 
 	"github.com/nutria-lang/nutriac/ast"
 	"github.com/nutria-lang/nutriac/token"
@@ -76,6 +77,7 @@ type nativeFailureContract struct {
 	Argument        *int     `json:"recoverable_code_argument_index"`
 	FatalCategories []string `json:"fatal_categories"`
 	FatalCodes      []string `json:"fatal_codes"`
+	result          bool     // from the audited signature, independent of recoverable codes
 }
 type failureDiscovery struct {
 	root      string
@@ -83,15 +85,19 @@ type failureDiscovery struct {
 	nodes     map[*effectNode]*failureNode
 	contracts map[string]*nativeFailureContract
 	files     map[string]string
-	paths     map[string]string
 }
 
 func newFailureDiscovery(root string, embedded bool) *failureDiscovery {
-	paths := map[string]string{"core": "builtin"}
-	for _, p := range standardPackages {
-		paths[docPackageName(p.path)] = p.path
-	}
-	return &failureDiscovery{root: root, embedded: embedded, nodes: make(map[*effectNode]*failureNode), contracts: make(map[string]*nativeFailureContract), files: make(map[string]string), paths: paths}
+	// Initialize from the public inspection path, never from the scanner:
+	// standardPackages itself indirectly depends on parallel proof scanning.
+	nativeFailureCache.once.Do(func() {
+		nativeFailureCache.paths = map[string]string{"core": "builtin"}
+		for _, p := range standardPackages {
+			nativeFailureCache.paths[docPackageName(p.path)] = p.path
+		}
+		nativeFailureCache.contracts = make(map[string]*nativeFailureContract)
+	})
+	return &failureDiscovery{root: root, embedded: embedded, nodes: make(map[*effectNode]*failureNode), contracts: make(map[string]*nativeFailureContract), files: make(map[string]string)}
 }
 func (d *failureDiscovery) node(n *effectNode) *failureNode {
 	f := d.nodes[n]
@@ -223,6 +229,8 @@ func (d *failureDiscovery) summary(n *effectNode) *FailureSummary {
 		s.Fatal.Complete = f.incomplete&failureFatal == 0
 		s.Recoverable.Truncated = f.truncated&failureRecoverable != 0
 		s.Fatal.Truncated = f.truncated&failureFatal != 0
+		s.Recoverable.Findings = make([]FailureFinding, 0, f.counts[failureRecoverable-1])
+		s.Fatal.Findings = make([]FailureFinding, 0, f.counts[failureFatal-1])
 		for _, k := range f.order {
 			c := &s.Fatal
 			if k.channel == failureRecoverable {
@@ -263,24 +271,43 @@ func cloneFailureSummary(s *FailureSummary) *FailureSummary {
 	return &out
 }
 
-// Read the same installed compact descriptor used by Document. Decode at
-// most once per resolved native identity, only during discovery.
+// Only successful decodes of the finite installed documentation catalog enter
+// this process cache. It contains no source positions, runner state, or host
+// contracts. Published values are read-only; the per-inspection memo avoids
+// repeated synchronization and keeps misses local.
+var nativeFailureCache struct {
+	sync.Mutex
+	once      sync.Once
+	paths     map[string]string
+	contracts map[string]*nativeFailureContract
+}
+
 func (d *failureDiscovery) contract(key string) *nativeFailureContract {
 	if c, ok := d.contracts[key]; ok {
 		return c
 	}
-	var c *nativeFailureContract
-	defer func() { d.contracts[key] = c }()
+	c := installedFailureContract(key)
+	d.contracts[key] = c
+	return c
+}
+
+func installedFailureContract(key string) *nativeFailureContract {
+	nativeFailureCache.Lock()
+	defer nativeFailureCache.Unlock()
+	if c := nativeFailureCache.contracts[key]; c != nil {
+		return c
+	}
 	module, name, ok := strings.Cut(key, ".")
 	if !ok {
 		return nil
 	}
-	path := d.paths[module]
+
+	path := nativeFailureCache.paths[module]
 	if path == "" {
 		return nil
 	}
 	_, section := docSection(standardDocs, path)
-	_, _, _, raw, ok := docExportLine(section, path, name, "(")
+	signature, _, _, raw, ok := docExportLine(section, path, name, "(")
 	if !ok || raw == "" {
 		return nil
 	}
@@ -290,64 +317,65 @@ func (d *failureDiscovery) contract(key string) *nativeFailureContract {
 	if json.Unmarshal([]byte(raw), &info) != nil {
 		return nil
 	}
-	c = info.Failures
+	c := info.Failures
+	if c != nil {
+		c.result = strings.HasSuffix(signature, ") Result")
+		nativeFailureCache.contracts[key] = c
+	}
 	return c
 }
 
-func recoverableFailureCategory(code string) string {
-	switch code {
-	case "invalid_integer", "invalid_float", "invalid_json", "invalid_jsonpath", "invalid_pattern", "invalid_timestamp":
-		return "parse"
-	case "not_found", "empty_list":
-		return "absent_data"
-	case "out_of_range", "timestamp_out_of_range":
-		return "bounds"
-	case "response_too_large", "timestamp_too_long":
-		return "resource_limit"
-	case "io_error", "http_status", "redirect", "request_failed", "timeout", "already_exists":
-		return "external_operation"
-	case "invalid_json_shape", "invalid_json_value", "invalid_shape":
-		return "contract"
-	case "invalid_code_point", "invalid_code_point_count", "invalid_rule", "invalid_url", "invalid_utf8", "offset_zone_mismatch", "unknown_time_zone", "unsupported_annotation", "unsupported_leap_second", "unsupported_precision":
-		return "invalid_input"
-	default:
+// Delimited constant groups avoid a large set of emitted string comparison
+// branches in both release binaries. Match exact codes only.
+type failureCategoryGroup struct{ category, codes string }
+
+func failureCategory(groups []failureCategoryGroup, code string) string {
+	if code == "" || strings.Contains(code, "|") {
 		return "unknown"
 	}
+	key := "|" + code + "|"
+	for _, g := range groups {
+		if strings.Contains(g.codes, key) {
+			return g.category
+		}
+	}
+	return "unknown"
+}
+
+var recoverableFailureGroups = [...]failureCategoryGroup{
+	{"parse", "|invalid_integer|invalid_float|invalid_json|invalid_jsonpath|invalid_pattern|invalid_timestamp|"},
+	{"absent_data", "|not_found|empty_list|"},
+	{"bounds", "|out_of_range|timestamp_out_of_range|"},
+	{"resource_limit", "|response_too_large|timestamp_too_long|"},
+	{"external_operation", "|io_error|http_status|redirect|request_failed|timeout|already_exists|"},
+	{"contract", "|invalid_json_shape|invalid_json_value|invalid_shape|"},
+	{"invalid_input", "|invalid_code_point|invalid_code_point_count|invalid_rule|invalid_url|invalid_utf8|offset_zone_mismatch|unknown_time_zone|unsupported_annotation|unsupported_leap_second|unsupported_precision|"},
+}
+
+func recoverableFailureCategory(code string) string {
+	return failureCategory(recoverableFailureGroups[:], code)
 }
 
 // Known codes are never inferred from text. The categories are stable
 // groupings; descriptor categories without an exact code remain separate.
+var fatalFailureGroups = [...]failureCategoryGroup{
+	{"contract", "|" + token.ContractMismatch + "|" + token.ReturnContractMismatch + "|" + token.InvalidJSONShape + "|" + token.InvalidJSONTarget + "|"},
+	{"bounds", "|" + token.IndexBounds + "|"},
+	{"invalid_value", "|" + token.DivisionByZero + "|" + token.InvalidArithmeticOperands + "|" + token.InvalidBitwise + "|" + token.UnknownRecordMember + "|" + token.RecordUpdateBase + "|"},
+	{"argument", "|" + token.ArgumentCount + "|" + token.InvalidValueType + "|"},
+	{"capability_denial", "|" + token.NetworkDenied + "|" + token.EmbeddedDenied + "|" + token.FileReadDenied + "|" + token.FileCreateDenied + "|" + token.ClockDenied + "|"},
+	{"parse", "|" + token.InvalidRegex + "|" + token.InvalidGlob + "|" + token.InvalidJSONDocument + "|" + token.InvalidDatetime + "|"},
+	{"invalid_input", "|" + token.NumericConversion + "|" + token.InvalidClosure + "|" + token.InvalidRepeat + "|" + token.InvalidRandom + "|" + token.InvalidSplit + "|" + token.InvalidTrimSpace + "|" + token.InvalidJoin + "|" + token.InvalidStdin + "|" + token.InvalidTextMatch + "|" + token.InvalidEnvLookup + "|" + token.InvalidTextReplace + "|" + token.InvalidTextFormat + "|" + token.InvalidCodePoint + "|" + token.InvalidResultCode + "|"},
+	{"result_state", "|" + token.DiscardedResult + "|" + token.ResultComparison + "|"},
+	{"assertion", "|" + token.TestAssertion + "|"},
+	{"resource_limit", "|" + token.JSONDocumentLimit + "|" + token.StepLimit + "|" + token.EmbeddedStepLimit + "|"},
+	{"absent_data", "|" + token.EmbeddedNotFound + "|"},
+	{"program_failure", "|" + token.EmbeddedRuntime + "|" + token.ProgramFailure + "|"},
+	{"runtime_availability", "|" + token.MissingHTTPFixture + "|"},
+}
+
 func fatalFailureCategory(code string) string {
-	switch code {
-	case token.ContractMismatch, token.ReturnContractMismatch, token.InvalidJSONShape, token.InvalidJSONTarget:
-		return "contract"
-	case token.IndexBounds:
-		return "bounds"
-	case token.DivisionByZero, token.InvalidArithmeticOperands, token.InvalidBitwise, token.UnknownRecordMember, token.RecordUpdateBase:
-		return "invalid_value"
-	case token.ArgumentCount, token.InvalidValueType:
-		return "argument"
-	case token.NetworkDenied, token.EmbeddedDenied, token.FileReadDenied, token.FileCreateDenied, token.ClockDenied:
-		return "capability_denial"
-	case token.InvalidRegex, token.InvalidGlob, token.InvalidJSONDocument, token.InvalidDatetime:
-		return "parse"
-	case token.NumericConversion, token.InvalidClosure, token.InvalidRepeat, token.InvalidRandom, token.InvalidSplit, token.InvalidTrimSpace, token.InvalidJoin, token.InvalidStdin, token.InvalidTextMatch, token.InvalidEnvLookup, token.InvalidTextReplace, token.InvalidTextFormat, token.InvalidCodePoint, token.InvalidResultCode:
-		return "invalid_input"
-	case token.DiscardedResult, token.ResultComparison:
-		return "result_state"
-	case token.TestAssertion:
-		return "assertion"
-	case token.JSONDocumentLimit, token.StepLimit, token.EmbeddedStepLimit:
-		return "resource_limit"
-	case token.EmbeddedNotFound:
-		return "absent_data"
-	case token.EmbeddedRuntime, token.ProgramFailure:
-		return "program_failure"
-	case token.MissingHTTPFixture:
-		return "runtime_availability"
-	default:
-		return "unknown"
-	}
+	return failureCategory(fatalFailureGroups[:], code)
 }
 func (d *failureDiscovery) native(n *effectNode, key string, e *ast.Expr, host bool) {
 	if host {
@@ -385,6 +413,21 @@ func (d *failureDiscovery) native(n *effectNode, key string, e *ast.Expr, host b
 		d.record(n, failureFatal, category, "", e.At, key)
 	}
 	for _, code := range c.FatalCodes {
+		// The source catalog spans runners; only advertise witnesses possible
+		// in this ordinary program runner. Keep shared network/clock codes.
+		switch code {
+		case token.EmbeddedDenied, token.EmbeddedNotFound:
+			if !d.embedded {
+				continue
+			}
+		case token.FileReadDenied, token.FileCreateDenied:
+			if d.embedded {
+				continue
+			}
+		case token.MissingHTTPFixture:
+			// Only test execution can consult the HTTP fixture table.
+			continue
+		}
 		d.record(n, failureFatal, fatalFailureCategory(code), code, e.At, key)
 	}
 	// #117 documents fatal examples, not a closed enumeration.
@@ -403,18 +446,21 @@ func (d *failureDiscovery) intrinsic(n *effectNode, kind, op string, at token.Po
 		codes = []string{token.ContractMismatch}
 	case "record_spread":
 		codes = []string{token.RecordUpdateBase}
-	case "index", "indexAssign":
+	case "index":
 		codes = []string{token.IndexBounds}
+	case "indexAssign":
+		codes = []string{token.IndexBounds}
+		fallthrough
 	case "binary", "assign":
 		switch op {
 		case "/", "%":
-			codes = []string{token.DivisionByZero, token.InvalidArithmeticOperands}
+			codes = append(codes, token.DivisionByZero, token.InvalidArithmeticOperands)
 		case "+", "-", "*":
-			codes = []string{token.InvalidArithmeticOperands}
+			codes = append(codes, token.InvalidArithmeticOperands)
 		case "==", "!=":
-			codes = []string{token.ResultComparison}
+			codes = append(codes, token.ResultComparison)
 		case "&", "|", "^", "<<", ">>":
-			codes = []string{token.InvalidBitwise}
+			codes = append(codes, token.InvalidBitwise)
 		}
 	case "closure", "closure_return":
 		codes = []string{token.InvalidClosure}
@@ -422,7 +468,7 @@ func (d *failureDiscovery) intrinsic(n *effectNode, kind, op string, at token.Po
 		codes = []string{token.DiscardedResult}
 	}
 	operation := kind
-	if op != "" && (kind == "binary" || kind == "unary" || kind == "assign") {
+	if op != "" && (kind == "binary" || kind == "unary" || kind == "assign" || kind == "indexAssign") {
 		operation += " " + op
 	}
 	for _, code := range codes {

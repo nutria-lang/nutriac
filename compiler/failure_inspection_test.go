@@ -132,7 +132,12 @@ func TestFailureInspectionPerChannelBounds(t *testing.T) {
 		fmt.Fprintf(&b, "let _ = result.Failure(\"e_%d\",\"\")\n", i)
 	}
 	b.WriteString("}\n")
-	r := inspectFixture(t, b.String())
+	path := source(t, t.TempDir(), "main.nutria", b.String())
+	r, checked := InspectEffects(path)
+	projected, pc := InspectEntryEffects(path)
+	if len(checked.Diagnostics) > 0 || len(pc.Diagnostics) > 0 || !reflect.DeepEqual(r.Entry, projected.Entry) {
+		t.Fatal(checked.Diagnostics, pc.Diagnostics, r.Entry, projected.Entry)
+	}
 	c := r.Entry.Failures.Recoverable
 	if c.Complete || !c.Truncated || len(c.Findings) != failureMaxIdentities {
 		t.Fatalf("unbounded or hidden cutoff: %+v", c)
@@ -199,9 +204,290 @@ func TestFailureInspectionNativeCatalogProjection(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
+			if contract.Failures != nil {
+				contract.Failures.result = strings.HasSuffix(ex.Signature, ") Result")
+			}
 			key := alias + "." + ex.Name
 			if got := d.contract(key); !reflect.DeepEqual(got, contract.Failures) {
 				t.Fatalf("%s projected %+v want %+v", key, got, contract.Failures)
+			}
+		}
+	}
+}
+
+func noFailure(t testing.TB, c FailureChannel, code string) {
+	t.Helper()
+	for _, f := range c.Findings {
+		if f.Code == code {
+			t.Fatalf("unexpected %s: %+v", code, f)
+		}
+	}
+}
+
+func TestFailureInspectionResolvedArity(t *testing.T) {
+	for _, tc := range []struct {
+		name, body string
+		wrong      bool
+	}{
+		{"alias missing", "let callback = One; let _ = callback()", true},
+		{"alias extra", "let callback = One; let _ = callback(1,2)", true},
+		{"alias valid", "let callback = One; let _ = callback(1)", false},
+		{"method valid", "let b = Box {x: 1}; let _ = b.Get(1)", false},
+		{"closure missing", "let callback = fun(x) { return 1 }; let _ = callback()", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			file := source(t, t.TempDir(), "main.nutria", "pkg main\nrecord Box { x }\nfun Box::Get(self, n) { return 1 }\nfun One(x) { return 1 }\nfun Main(){ "+tc.body+" }")
+			report, checked := InspectEffects(file)
+			if len(checked.Diagnostics) != 0 {
+				t.Fatal(checked.Diagnostics)
+			}
+			err := Run(file, io.Discard)
+			if tc.wrong {
+				var d *token.Diagnostic
+				if !errors.As(err, &d) || d.Code != token.ArgumentCount {
+					t.Fatalf("runtime oracle: %v", err)
+				}
+				f := findFailure(t, report.Entry.Failures.Fatal, d.Code)
+				if f.Origin.Line != d.At.Line || f.Origin.Column != d.At.Column || f.Origin.Operation != "call_arity" {
+					t.Fatalf("wrong caller site: %+v vs %+v", f, d)
+				}
+			} else {
+				if err != nil {
+					t.Fatal(err)
+				}
+				noFailure(t, report.Entry.Failures.Fatal, token.ArgumentCount)
+				if tc.name == "alias valid" && (!report.Entry.Failures.Fatal.Complete || len(report.Entry.Failures.Fatal.Findings) != 0) {
+					t.Fatal(report.Entry)
+				}
+			}
+		})
+	}
+}
+func TestFailureInspectionResultDiscard(t *testing.T) {
+	for _, tc := range []struct {
+		body    string
+		discard bool
+	}{
+		{`strconv.TryParseInt("42")`, true},
+		{`let f = strconv.TryParseInt; f("bad")`, true},
+		{`let r = strconv.TryParseInt("42"); r`, true},
+		{`let f = Parse; f("42")`, true},
+		{`let _ = strconv.TryParseInt("42")`, false},
+		{`let r = strconv.TryParseInt("42"); let _ = r`, false},
+		{`Println("ok"); 42`, false},
+		{`let r = strconv.TryParseInt("42"); r = 1; r`, false},
+	} {
+		t.Run(tc.body, func(t *testing.T) {
+			path := source(t, t.TempDir(), "main.nutria", "pkg main\nimport strconv\nfun Parse(s: String) Result { return strconv.TryParseInt(s) }\nfun Main(){ "+tc.body+" }")
+			r, c := InspectEffects(path)
+			if len(c.Diagnostics) > 0 {
+				t.Fatal(c.Diagnostics)
+			}
+			err := Run(path, io.Discard)
+			if tc.discard {
+				var d *token.Diagnostic
+				if !errors.As(err, &d) || d.Code != token.DiscardedResult {
+					t.Fatal(err)
+				}
+				f := findFailure(t, r.Entry.Failures.Fatal, d.Code)
+				if f.Origin.Line != d.At.Line || f.Origin.Column != d.At.Column || f.Origin.Operation != "result_discard" {
+					t.Fatal(f, d)
+				}
+			} else {
+				if err != nil {
+					t.Fatal(err)
+				}
+				noFailure(t, r.Entry.Failures.Fatal, token.DiscardedResult)
+			}
+		})
+	}
+}
+func TestFailureInspectionIndexedArithmetic(t *testing.T) {
+	for _, tc := range []struct{ body, code string }{
+		{`let xs=[1]; let n=0; xs[0] /= n`, token.DivisionByZero},
+		{`let xs=[1]; let n="bad"; xs[0] -= n`, token.InvalidArithmeticOperands},
+		{`let xs=[1]; xs[2] = 0`, token.IndexBounds},
+	} {
+		path := source(t, t.TempDir(), "main.nutria", "pkg main\nfun Main(){ "+tc.body+" }")
+		r, c := InspectEffects(path)
+		if len(c.Diagnostics) > 0 {
+			t.Fatal(c.Diagnostics)
+		}
+		var d *token.Diagnostic
+		if err := Run(path, io.Discard); !errors.As(err, &d) || d.Code != tc.code {
+			t.Fatalf("%s: %v", tc.body, err)
+		}
+		findFailure(t, r.Entry.Failures.Fatal, tc.code)
+		findFailure(t, r.Entry.Failures.Fatal, token.IndexBounds)
+		if tc.code == token.IndexBounds {
+			noFailure(t, r.Entry.Failures.Fatal, token.DivisionByZero)
+		}
+	}
+}
+func TestFailureInspectionRunnerProjection(t *testing.T) {
+	r := inspectFixture(t, `pkg main
+import (io/text, enc/json, datetime, net/http)
+fun Main(){
+    let _ = text.TryLoad("missing")
+    let _ = text.TryCreate("new","")
+    let _ = json.Load("missing")
+    let _ = http.TryGetJSON("https://example.invalid")
+    let _ = datetime.Now()
+}`)
+	c := r.Entry.Failures.Fatal
+	for _, code := range []string{token.FileReadDenied, token.FileCreateDenied, token.NetworkDenied, token.ClockDenied} {
+		findFailure(t, c, code)
+	}
+	for _, code := range []string{token.EmbeddedDenied, token.EmbeddedNotFound, token.MissingHTTPFixture} {
+		noFailure(t, c, code)
+	}
+}
+func TestFailureInspectionCallbackCallsite(t *testing.T) {
+	for _, callback := range []string{"Sorted", "ParallelMap", "ParallelFilter"} {
+		if callback != "Sorted" && !parallelExperimentEnabled {
+			continue
+		}
+		f := "fun Compare(a,b){ let _=strconv.TryParseInt(\"bad\"); return true }"
+		if callback != "Sorted" {
+			f = "fun Compare(a){ let _=strconv.TryParseInt(\"bad\"); return true }"
+		}
+		src := "pkg main\nimport (collections/list,strconv)\n" + f + "\nfun Main(){\n    let _=list." + callback + "(\n        [1,2],\n        Compare)\n}\n"
+		r := inspectFixture(t, src)
+		w := findFailure(t, r.Entry.Failures.Recoverable, "invalid_integer")
+		if len(w.Calls) != 1 || w.Calls[0].Line != 5 || w.Calls[0].Column != len("    let _=list."+callback)+1 {
+			t.Fatalf("wrong %s call witness %+v", callback, w)
+		}
+	}
+}
+
+func TestFailureInspectionNativeCacheConcurrent(t *testing.T) {
+	sourcePath := source(t, t.TempDir(), "main.nutria", `pkg main
+import (io/text,strconv)
+fun Main(){ let _=text.TryLoad("data"); strconv.TryParseInt("bad") }
+`)
+	want, check := InspectEffects(sourcePath)
+	if len(check.Diagnostics) > 0 {
+		t.Fatal(check.Diagnostics)
+	}
+	for i := 0; i < 12; i++ {
+		i := i // Go 1.21 loop capture
+		t.Run(fmt.Sprint(i), func(t *testing.T) {
+			t.Parallel()
+			got, c := InspectEffects(sourcePath)
+			if len(c.Diagnostics) > 0 || !reflect.DeepEqual(got, want) {
+				t.Fatal(c.Diagnostics, got)
+			}
+			// Returned findings are detached from cached contract metadata.
+			got.Entry.Failures.Fatal.Findings[0].Code = "changed"
+			next, c := InspectEffects(sourcePath)
+			if len(c.Diagnostics) > 0 || !reflect.DeepEqual(next, want) {
+				t.Fatal(c.Diagnostics, next)
+			}
+			d := newFailureDiscovery("", false)
+			if d.contract("strconv.TryParseInt") != newFailureDiscovery("", true).contract("strconv.TryParseInt") {
+				t.Fatal("contract not reused")
+			}
+			miss := fmt.Sprintf("text.DoesNotExist%d", i)
+			if d.contract(miss) != nil {
+				t.Fatal("unexpected contract")
+			}
+			nativeFailureCache.Lock()
+			_, cached := nativeFailureCache.contracts[miss]
+			nativeFailureCache.Unlock()
+			if cached {
+				t.Fatal("unresolved key escaped into process cache")
+			}
+		})
+	}
+}
+
+func TestFailureInspectionEntryProjection(t *testing.T) {
+	for _, src := range []string{
+		`pkg main
+import core/result
+fun Main(){ A(); C(); Dynamic(A) }
+fun Dynamic(f){ f() }
+fun C(){ let _=result.Failure("second","") }
+fun A(){ let _=result.Failure("first",""); B() }
+fun B(){ let _=result.Failure("second",""); A() }
+fun Unused(){ let _=result.Failure("unused","") }`,
+		`pkg main
+import collections/list
+fun Main(){ let _=list.Sorted([1,2],fun(a,b){ return a<b }) }
+fun Unused(){ Println("unused") }`,
+		`pkg main
+fun Main(){}
+fun Unused(){ unknown() }`,
+	} {
+		p := source(t, t.TempDir(), "main.nutria", src)
+		full, fc := InspectEffects(p)
+		entry, ec := InspectEntryEffects(p)
+		if !reflect.DeepEqual(fc.Diagnostics, ec.Diagnostics) {
+			t.Fatal(fc.Diagnostics, ec.Diagnostics)
+		}
+		if len(fc.Diagnostics) > 0 {
+			if !reflect.DeepEqual(full, entry) {
+				t.Fatal("partial invalid projection")
+			}
+			continue
+		}
+		if full.EntryOnly || !entry.EntryOnly || entry.Functions == nil || len(entry.Functions) != 0 || len(full.Functions) < 2 ||
+			!reflect.DeepEqual(full.Entry, entry.Entry) || !reflect.DeepEqual(full.ExecutionConstraints, entry.ExecutionConstraints) || full.SchemaVersion != entry.SchemaVersion {
+			t.Fatal(full, entry)
+		}
+		out, err := json.Marshal(entry)
+		if err != nil || !bytes.Contains(out, []byte(`"entry_only":true`)) || !bytes.Contains(out, []byte(`"functions":[]`)) {
+			t.Fatal(string(out), err)
+		}
+		out, err = json.Marshal(full)
+		if err != nil || bytes.Contains(out, []byte(`"entry_only"`)) {
+			t.Fatal(string(out), err)
+		}
+	}
+}
+
+func TestFailureInspectionCategoryMapping(t *testing.T) {
+	for _, group := range []struct {
+		want  string
+		codes []string
+	}{
+		{"parse", []string{"invalid_integer", "invalid_float", "invalid_json", "invalid_jsonpath", "invalid_pattern", "invalid_timestamp"}},
+		{"absent_data", []string{"not_found", "empty_list"}},
+		{"bounds", []string{"out_of_range", "timestamp_out_of_range"}},
+		{"resource_limit", []string{"response_too_large", "timestamp_too_long"}},
+		{"external_operation", []string{"io_error", "http_status", "redirect", "request_failed", "timeout", "already_exists"}},
+		{"contract", []string{"invalid_json_shape", "invalid_json_value", "invalid_shape"}},
+		{"invalid_input", []string{"invalid_code_point", "invalid_code_point_count", "invalid_rule", "invalid_url", "invalid_utf8", "offset_zone_mismatch", "unknown_time_zone", "unsupported_annotation", "unsupported_leap_second", "unsupported_precision"}},
+		{"unknown", []string{"", "N3001|N3028", "invalid", "N3099", "not_found|empty_list"}},
+	} {
+		for _, code := range group.codes {
+			if got := recoverableFailureCategory(code); got != group.want {
+				t.Fatalf("%s: got %s want %s", code, got, group.want)
+			}
+		}
+	}
+	for _, group := range []struct {
+		want  string
+		codes []string
+	}{
+		{"contract", []string{token.ContractMismatch, token.ReturnContractMismatch, token.InvalidJSONShape, token.InvalidJSONTarget}},
+		{"bounds", []string{token.IndexBounds}},
+		{"invalid_value", []string{token.DivisionByZero, token.InvalidArithmeticOperands, token.InvalidBitwise, token.UnknownRecordMember, token.RecordUpdateBase}},
+		{"argument", []string{token.ArgumentCount, token.InvalidValueType}},
+		{"capability_denial", []string{token.NetworkDenied, token.EmbeddedDenied, token.FileReadDenied, token.FileCreateDenied, token.ClockDenied}},
+		{"parse", []string{token.InvalidRegex, token.InvalidGlob, token.InvalidJSONDocument, token.InvalidDatetime}},
+		{"invalid_input", []string{token.NumericConversion, token.InvalidClosure, token.InvalidRepeat, token.InvalidRandom, token.InvalidSplit, token.InvalidTrimSpace, token.InvalidJoin, token.InvalidStdin, token.InvalidTextMatch, token.InvalidEnvLookup, token.InvalidTextReplace, token.InvalidTextFormat, token.InvalidCodePoint, token.InvalidResultCode}},
+		{"result_state", []string{token.DiscardedResult, token.ResultComparison}},
+		{"assertion", []string{token.TestAssertion}},
+		{"resource_limit", []string{token.JSONDocumentLimit, token.StepLimit, token.EmbeddedStepLimit}},
+		{"absent_data", []string{token.EmbeddedNotFound}},
+		{"program_failure", []string{token.EmbeddedRuntime, token.ProgramFailure}},
+		{"runtime_availability", []string{token.MissingHTTPFixture}},
+		{"unknown", []string{"", "N3001|N3028", "invalid", "N3099", "not_found|empty_list"}},
+	} {
+		for _, code := range group.codes {
+			if got := fatalFailureCategory(code); got != group.want {
+				t.Fatalf("%s: got %s want %s", code, got, group.want)
 			}
 		}
 	}

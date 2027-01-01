@@ -12,10 +12,13 @@ import (
 
 // parseReport handles the options shared by commands that print one report.
 // It returns done if there is nothing left to run.
-func parseReport(name, operand, help string, minArgs int, args []string, stdout, stderr io.Writer) (arg, format string, code int, done bool) {
+func parseReport(name, operand, help string, minArgs int, args []string, stdout, stderr io.Writer, entryOnly *bool) (arg, format string, code int, done bool) {
 	p := flag.NewFlagSet(name, flag.ContinueOnError)
 	p.SetOutput(io.Discard) // Help text is maintained in help.go.
 	p.StringVar(&format, "format", "text", "")
+	if entryOnly != nil {
+		p.BoolVar(entryOnly, "entry-only", false, "")
+	}
 	err := p.Parse(args)
 	if err == flag.ErrHelp {
 		return "", "", showHelp(stdout, stderr, "auto", help), true
@@ -30,11 +33,16 @@ func parseReport(name, operand, help string, minArgs int, args []string, stdout,
 }
 
 func runInspect(args []string, stdout, stderr io.Writer) int {
-	path, format, code, done := parseReport("inspect", "<file.nutria>", inspectHelp, 1, args, stdout, stderr)
+	var entryOnly bool
+	path, format, code, done := parseReport("inspect", "<file.nutria>", inspectHelp, 1, args, stdout, stderr, &entryOnly)
 	if done {
 		return code
 	}
-	report, checked := compiler.InspectEffects(path)
+	inspect := compiler.InspectEffects
+	if entryOnly {
+		inspect = compiler.InspectEntryEffects
+	}
+	report, checked := inspect(path)
 	if len(checked.Diagnostics) > 0 {
 		for _, d := range checked.Diagnostics {
 			writeDiagnostic(stderr, d, format, false)
@@ -94,9 +102,11 @@ func runInspect(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stdout, "Universal execution constraints: %s\n", strings.Join(report.ExecutionConstraints.Categories, ", "))
 	}
 	printSummary(report.Entry)
-	fmt.Fprintln(stdout, "\nFunctions and methods:")
-	for _, s := range report.Functions {
-		printSummary(s)
+	if !entryOnly {
+		fmt.Fprintln(stdout, "\nFunctions and methods:")
+		for _, s := range report.Functions {
+			printSummary(s)
+		}
 	}
 	return 0
 }

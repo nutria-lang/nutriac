@@ -97,3 +97,100 @@ fun Read() Result { return text.TryLoad("data.txt") }
 		t.Fatal(err)
 	}
 }
+
+func TestProgramFailureInspectionRunnerProjection(t *testing.T) {
+	ctx := context.Background()
+	p, err := CompileProgram(ctx, CompileOptions{Source: `pkg main
+import (io/text, enc/json,datetime,net/http)
+fun Read() Result { return text.TryLoad("data") }
+fun Strict() Int { let _ = json.Load("data"); return 1 }
+fun Create() Result { return text.TryCreate("data","x") }
+fun ClockAndNetwork() Int { let _ = datetime.Now(); let _ = http.TryGetJSON("https://example.invalid"); return 1 }
+fun Divide() Int { let xs=[1]; let n=0; xs[0]/=n; return 1 }
+`, Entrypoints: []string{"Read", "Strict", "Create", "ClockAndNetwork", "Divide"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range p.Descriptor().Entrypoints {
+		c := e.Effects.Failures.Fatal
+		noFailure(t, c, token.FileReadDenied)
+		noFailure(t, c, token.FileCreateDenied)
+		noFailure(t, c, token.MissingHTTPFixture)
+		switch e.Name {
+		case "Read", "Create":
+			findFailure(t, c, token.EmbeddedDenied)
+		case "Strict":
+			findFailure(t, c, token.EmbeddedNotFound)
+		case "ClockAndNetwork":
+			findFailure(t, c, token.ClockDenied)
+			findFailure(t, c, token.NetworkDenied)
+		case "Divide":
+			findFailure(t, c, token.EmbeddedRuntime)
+			noFailure(t, c, token.DivisionByZero)
+		}
+	}
+	for _, tc := range []struct {
+		entry, code string
+		fs          fstest.MapFS
+	}{
+		{"Read", token.EmbeddedDenied, nil}, {"Create", token.EmbeddedDenied, nil}, {"Strict", token.EmbeddedNotFound, fstest.MapFS{}}, {"Divide", token.EmbeddedRuntime, nil},
+	} {
+		var d *token.Diagnostic
+		o := ProgramRunOptions{Entry: tc.entry}
+		if tc.fs != nil {
+			o.ReadFS = tc.fs
+		}
+		if _, err := p.Run(ctx, o); !errors.As(err, &d) || d.Code != tc.code {
+			t.Fatalf("%s: %v", tc.entry, err)
+		}
+	}
+}
+
+// Cross-runner reuse must not cache the mode-projected diagnostics.
+func TestProgramFailureInspectionCacheRunnerOrder(t *testing.T) {
+	for _, tc := range []struct {
+		name, call, code string
+		embeddedFirst    bool
+	}{
+		{"read-then-embedded", `text.TryLoad("missing.txt")`, token.FileReadDenied, false},
+		{"embedded-then-create", `text.TryCreate("new.txt","x")`, token.FileCreateDenied, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			src := "pkg main\nimport io/text\nfun Main(){ let _ = " + tc.call + " }"
+			path := source(t, t.TempDir(), "main.nutria", src)
+			native := func() *FailureSummary {
+				r, c := InspectEffects(path)
+				if len(c.Diagnostics) > 0 {
+					t.Fatal(c.Diagnostics)
+				}
+				return r.Entry.Failures
+			}
+			embedded := func() *FailureSummary {
+				p, err := CompileProgram(context.Background(), CompileOptions{Source: src, Entrypoints: []string{"Main"}})
+				if err != nil {
+					t.Fatal(err)
+				}
+				return p.Descriptor().Entrypoints[0].Effects.Failures
+			}
+			var n, e *FailureSummary
+			if tc.embeddedFirst {
+				e = embedded()
+				n = native()
+			} else {
+				n = native()
+				e = embedded()
+			}
+			findFailure(t, n.Fatal, tc.code)
+			noFailure(t, n.Fatal, token.EmbeddedDenied)
+			findFailure(t, e.Fatal, token.EmbeddedDenied)
+			noFailure(t, e.Fatal, tc.code)
+			// Embedded source has a synthetic filename, but no other finding field changes.
+			for i := range n.Recoverable.Findings {
+				n.Recoverable.Findings[i].Origin.File = "embedded.nutria"
+			}
+			if !reflect.DeepEqual(n.Recoverable, e.Recoverable) {
+				t.Fatal(n.Recoverable, e.Recoverable)
+			}
+		})
+	}
+}

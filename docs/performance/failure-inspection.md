@@ -24,7 +24,7 @@ and from 26,490 to 475,331 bytes at 200. This is actual serialized report
 size, not context tokens or peak resident memory. Bounded per-function
 witnesses make it useful for investigation but significantly increase
 output; compact/shared witnesses or a targeted entry-only projection are
-possible future work, not a reason to remove evidence silently.
+options, not a reason to remove evidence silently. The entry-only prototype is measured below.
 
 ## Runtime parity
 
@@ -58,3 +58,74 @@ caps. The maintainer approved 9.0% / 10.2% with the baseline unchanged.
 These figures were measured prior to the signed PR commit; the exact
 signed-head size checks and CI use the new caps. Further discovery-output
 optimization is future work; no runtime feature graduation is implied.
+
+
+## Reviewed correctness and entry projection follow-up
+
+Same machine/toolchain, five 150 ms samples, median per stage, native-heavy
+chain from the existing benchmark. Corrected baseline is PR head fb5d007
+plus five review fixes (resolved alias arity, implicit Result discard,
+indexed compound arithmetic, runner-specific diagnostics, callback call
+sites). Identical default JSON after internal optimizations. Compare
+scoped changes cumulatively, not against a different workload.
+
+| Functions | Stage | Time | B/op | Allocations/op | JSON bytes |
+|---:|---|---:|---:|---:|---:|
+| 20 | Corrected full | 672.08 µs | 852,293 | 4,062 | 50,623 |
+| 20 | Preallocated full | 656.38 µs | 768,368 | 3,914 | 50,623 |
+| 20 | + Native contract cache | 624.36 µs | 759,645 | 3,863 | 50,623 |
+| 20 | Final full (compact category lookup) | 661.19 µs | 754,136 | 3,863 | 50,623 |
+| 20 | Final entry-only | 458.29 µs | 605,418 | 3,659 | 3,414 |
+| 200 | Corrected full | 6.723 ms | 10,908,359 | 37,458 | 449,031 |
+| 200 | Preallocated full | 6.615 ms | 10,142,926 | 36,051 | 449,031 |
+| 200 | + Native contract cache | 6.556 ms | 10,131,763 | 35,987 | 449,031 |
+| 200 | Final full (compact category lookup) | 6.804 ms | 10,131,773 | 35,987 | 449,031 |
+| 200 | Final entry-only | 4.576 ms | 6,676,492 | 33,965 | 3,414 |
+
+The entry-only output is 99.24% smaller on 200 functions and preserves
+the exact entry summary. The full graph still propagates bounded
+witnesses, so analysis memory is not proportional solely to the exported
+entry. Preallocation accounts for the majority of the full-report
+allocation savings; cache savings are modest. Small timing differences
+are not reliable speedup claims. Compact exact code groups are used in
+the final variant to fit the existing binary-size caps; the full report
+latency is effectively unchanged from the corrected baseline.
+
+Cold CLI process comparison (21 interleaved fresh invocations per
+variant; filesystem/toolchain caches warm, process contract cache cold):
+
+| Functions | Corrected full | Final full | Final entry-only |
+|---:|---:|---:|---:|
+| 20 | 7.75 ms | 8.10 ms | 7.78 ms |
+| 200 | 14.14 ms | 14.23 ms | 12.07 ms |
+
+Full CLI outputs matched byte-for-byte; the entry-only entry object was
+identical. CLI encoding appends one newline (449,032 vs 3,415 bytes at
+200 functions). No token-count, peak resident memory, or runtime
+execution speedup inference. No user program is executed during discovery.
+
+Local final (uncommitted prototype, Go deterministic gzip) gates:
+
+| Target | Regular | Accelerated |
+|---|---:|---:|
+| darwin-amd64 | 3,782,372 (+8.42%) | 3,825,964 (+9.67%) |
+| darwin-arm64 | 3,492,798 (+8.96%) | 3,531,229 (+10.16%) |
+| linux-amd64 | 3,733,402 (+8.44%) | 3,774,487 (+9.64%) |
+| linux-arm64 | 3,379,547 (+8.76%) | 3,416,840 (+9.96%) |
+
+All eight pass the approved 9.0% / 10.2% caps with unchanged baselines.
+The Darwin ARM64 headroom is only 1,153 / 1,187 bytes: verify again on
+the exact signed revision before publishing.
+
+Matched follow-up runtime and prepared-compile medians (same five-sample
+method):
+
+| Workload | Corrected | Final | Allocations before → after | Billed steps |
+|---|---:|---:|---:|---:|
+| Regular policy Step | 1.608 µs | 1.582 µs | 8 → 8 | 102 both |
+| Regular linked 4,096 transitions | 10.485 ms | 10.322 ms | 57,790 → 57,790 | 496,003 both |
+| Prepared synthetic verifier compile | 97.75 µs | 86.92 µs | 861 → 815 | Not execution |
+
+Prepared compile allocated 124,666 → 112,555 B/op; no warm-runtime
+improvement is claimed from the small timing differences. Existing
+checking and execution behavior are unchanged.

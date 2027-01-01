@@ -35,6 +35,21 @@ fact propagation. Unknown call targets remain unknown. No recursion over
 the call graph or path enumeration; bounded identity count ensures finite
 propagation even in cycles. Actual guest resource accounting is unchanged.
 
+## Entry projection and internal costs
+
+An agent consuming only Main's transitive report need not receive every
+function's witnesses. Keep the complete default report and use the same
+validation, graph, propagation and entry witness in the explicit
+`--entry-only` projection. JSON identifies it with `entry_only: true`
+and an empty `functions` array. This does not change the language,
+eligibility, runtime authority or billing. Invalid unused declarations
+still produce diagnostics. Use the same compact installed native
+contracts, decoded lazily into a process-wide bounded read-only cache
+with per-inspection memoization; host declarations and unresolved keys
+never populate it. Allocate channel findings at their bounded counts.
+All three changes preserve the corrected default report and are
+measured separately.
+
 ## Validation and graduation
 
 Test a Result handled internally, a missing granted file versus a denied
