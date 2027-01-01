@@ -42,7 +42,7 @@ type ExportDoc struct {
 	CLI bool `json:"cli"`
 	// Arguments is absent for a type or an unavailable descriptor.
 	Arguments *ArgumentRules `json:"arguments,omitempty"`
-	// Contract is generated schema-v1 JSON for audited exports. Absent means not enriched.
+	// Contract is generated schema-v1 JSON for audited exports. Older builds may omit it.
 	Contract json.RawMessage `json:"contract,omitempty"`
 }
 
@@ -213,9 +213,9 @@ func documentPackage(path string, mod *module, member string, single bool) (*Pac
 		export := &ExportDoc{Name: name, Kind: kind, Signature: prefix + name + signature, Summary: summary, Example: nativeExample(path, name), Effects: effects.labels(), CLI: true}
 		if kind == "function" {
 			export.Arguments = docArgumentRules(rule)
-			if contract != "" {
-				export.Contract = json.RawMessage(contract)
-			}
+		}
+		if contract != "" {
+			export.Contract = json.RawMessage(contract)
 		}
 		export.Grant = docGrant(effects)
 		pkg.Exports = append(pkg.Exports, export)

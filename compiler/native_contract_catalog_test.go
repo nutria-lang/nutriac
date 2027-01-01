@@ -32,7 +32,7 @@ func TestNativeDescriptorCatalogParity(t *testing.T) {
 	for _, pkg := range source.Packages {
 		for _, e := range pkg.Exports {
 			if e.Contract == nil {
-				continue
+				t.Fatalf("missing contract: %s.%s", pkg.Path, e.Name)
 			}
 			installed := true
 			switch e.BuildCondition {

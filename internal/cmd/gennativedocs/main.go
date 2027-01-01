@@ -50,6 +50,7 @@ type argumentRule struct {
 }
 type contract struct {
 	Returns      []shape      `json:"returns"`
+	TypeShape    *shape       `json:"type_shape,omitempty"`
 	Failures     failures     `json:"failures"`
 	Capabilities capabilities `json:"capabilities"`
 	Availability availability `json:"availability"`
@@ -63,6 +64,7 @@ type shape struct {
 	Relationship *shapeRelationship `json:"relationship,omitempty"`
 	Options      []shape            `json:"options,omitempty"`
 	Fields       []shapeField       `json:"fields,omitempty"`
+	Items        []shape            `json:"items,omitempty"`
 }
 type shapeRelationship struct {
 	Kind          string `json:"kind"`
@@ -105,7 +107,7 @@ func fail(format string, args ...any) { fmt.Fprintf(os.Stderr, format+"\n", args
 // Require every referenced argument to be present and compatible in all
 // alternatives. An empty expected kind means no value-kind restriction.
 func relationshipArgument(r *argumentRule, index *int, expected string) bool {
-	if index == nil || *index < 0 || *index >= *r.MinArgs {
+	if r == nil || index == nil || *index < 0 || *index >= *r.MinArgs {
 		return false
 	}
 	if expected == "" {
@@ -134,7 +136,7 @@ func typeOperandIndex(key, condition string) int {
 }
 
 func checkShape(s shape, r *argumentRule, typeOperand, depth int) bool {
-	if depth > 16 {
+	if depth > 16 || s.Kind != "Tuple" && len(s.Items) != 0 {
 		return false
 	}
 	// A refinement extends a legacy unknown shape without redefining its kind.
@@ -143,10 +145,26 @@ func checkShape(s shape, r *argumentRule, typeOperand, depth int) bool {
 	}
 	plain := s.Element == nil && s.Success == nil && s.Reason == "" && s.Relationship == nil && len(s.Options) == 0 && len(s.Fields) == 0
 	switch s.Kind {
-	case "Int", "Float", "String", "Bool", "null", "never", "JSON Document", "json_value", "compiled JSONPath":
+	case "Int", "Float", "String", "Bool", "null", "never", "JSON Document", "json_value", "compiled JSONPath", "datetime.Timestamp", "duration", "compiled glob", "compiled regex", "text replacer", "random generator":
 		return plain
-	case "List", "JSON item stream":
+	case "text line stream", "text result stream":
+		if s.Element == nil || s.Kind == "text line stream" && s.Element.Kind != "String" ||
+			s.Kind == "text result stream" && (s.Element.Kind != "Result" || s.Element.Success == nil || s.Element.Success.Kind != "String") {
+			return false
+		}
+		fallthrough
+	case "List", "Set", "JSON item stream":
 		return s.Element != nil && checkShape(*s.Element, r, typeOperand, depth+1) && s.Success == nil && s.Reason == "" && s.Relationship == nil && len(s.Options) == 0 && len(s.Fields) == 0
+	case "Tuple":
+		if !plain || len(s.Items) < 2 {
+			return false
+		}
+		for _, item := range s.Items {
+			if !checkShape(item, r, typeOperand, depth+1) {
+				return false
+			}
+		}
+		return true
 	case "Dict":
 		if s.Success != nil || s.Reason != "" || s.Relationship != nil || len(s.Options) != 0 {
 			return false
@@ -210,20 +228,20 @@ func checkShape(s shape, r *argumentRule, typeOperand, depth int) bool {
 // successful value or an opaque handle. All return alternatives must qualify.
 func returnsResult(returns []shape) bool {
 	for _, s := range returns {
-		if s.Kind != "Result" {
+		if s.Kind != "Result" && (s.Kind != "union" || !returnsResult(s.Options)) {
 			return false
 		}
 	}
 	return len(returns) != 0
 }
 
-// Static codes may be returned directly or emitted by the explicit JSON
-// item stream. A Result nested inside an ordinary List/Dict is merely data.
+// Static codes may be returned directly or emitted by explicit Result
+// streams. A Result nested inside an ordinary List/Dict is merely data.
 func canReportCode(s shape, allowStream bool) bool {
 	switch s.Kind {
 	case "Result":
 		return true
-	case "JSON item stream":
+	case "JSON item stream", "text result stream":
 		return allowStream && s.Element != nil && canReportCode(*s.Element, false)
 	case "union":
 		for _, option := range s.Options {
@@ -244,20 +262,126 @@ func hasRecoverableReturn(returns []shape) bool {
 	return false
 }
 
-// Track the agreed pilot independently of source rows so deleting a whole
-// export (or package) cannot silently reduce coverage. New JSON/Result exports
-// also need contracts; runtime registry parity remains a separate check.
-var requiredPilotExports = []string{
-	"collections/list.Filter", "collections/list.Map",
-	"collections/list.ParallelFilter", "collections/list.ParallelMap",
-	"core/result.Code", "core/result.Error", "core/result.Failure",
-	"core/result.Ok", "core/result.Success", "core/result.Value", "core/result.Details",
-	"enc/json.Dumps", "enc/json.Load", "enc/json.Loads", "enc/json.TryLoad", "enc/json.TryStdinItems",
-	"enc/json.CompilePath", "enc/json.Query", "enc/json.QueryPaths",
-	"enc/json.TryCompilePath", "enc/json.TryQuery", "enc/json.TryQueryPaths",
-	"enc/json.Parse", "enc/json.TryParse", "enc/json.Decode", "enc/json.TryDecode",
-	"enc/json.Encode", "enc/json.TryEncode", "enc/json.Schema",
-	"io/text.ByteLen", "io/text.Split", "io/text.TryCreate", "io/text.TryLoad", "math.Min",
+// Independent all-build export inventory. A native API addition/removal must
+// update this list deliberately as well as its registration and descriptor.
+// Runtime registry/documentation parity tests cover the build profiles; this
+// guard rejects omissions even in standalone generation before publication.
+var requiredNativeExports = []string{
+	"builtin.Len",
+	"builtin.Print",
+	"builtin.Println",
+	"collections/dict.Get",
+	"collections/list.Append",
+	"collections/list.Filter",
+	"collections/list.Map",
+	"collections/list.ParallelFilter",
+	"collections/list.ParallelMap",
+	"collections/list.Pop",
+	"collections/list.Reverse",
+	"collections/list.Slice",
+	"collections/list.Sorted",
+	"collections/list.TryPop",
+	"collections/set.Add",
+	"collections/set.Contains",
+	"collections/set.FromList",
+	"collections/set.New",
+	"core/result.Code",
+	"core/result.Details",
+	"core/result.Error",
+	"core/result.Failure",
+	"core/result.Ok",
+	"core/result.Success",
+	"core/result.Value",
+	"core/test.Equal",
+	"core/test.EqualAll",
+	"core/test.ExpectError",
+	"datetime.Between",
+	"datetime.Compare",
+	"datetime.DurationParts",
+	"datetime.Format",
+	"datetime.FormatUTC",
+	"datetime.Now",
+	"datetime.Parse",
+	"datetime.Timestamp",
+	"datetime.TryParse",
+	"enc/json.CompilePath",
+	"enc/json.Decode",
+	"enc/json.Dumps",
+	"enc/json.Encode",
+	"enc/json.Load",
+	"enc/json.Loads",
+	"enc/json.Parse",
+	"enc/json.Query",
+	"enc/json.QueryPaths",
+	"enc/json.Schema",
+	"enc/json.TryCompilePath",
+	"enc/json.TryDecode",
+	"enc/json.TryEncode",
+	"enc/json.TryLoad",
+	"enc/json.TryParse",
+	"enc/json.TryQuery",
+	"enc/json.TryQueryPaths",
+	"enc/json.TryStdinItems",
+	"glob.Compile",
+	"glob.Match",
+	"glob.TryCompile",
+	"io/text.ByteLen",
+	"io/text.CodePoint",
+	"io/text.Contains",
+	"io/text.Format",
+	"io/text.FromCodePoint",
+	"io/text.HasAnySuffix",
+	"io/text.HasPrefix",
+	"io/text.HasSuffix",
+	"io/text.IsBlank",
+	"io/text.Join",
+	"io/text.Lines",
+	"io/text.Load",
+	"io/text.Lower",
+	"io/text.NewReplacer",
+	"io/text.ReadLine",
+	"io/text.Repeat",
+	"io/text.Replace",
+	"io/text.Split",
+	"io/text.StdinLines",
+	"io/text.TrimSpace",
+	"io/text.TryCodePoint",
+	"io/text.TryCreate",
+	"io/text.TryFromCodePoint",
+	"io/text.TryLines",
+	"io/text.TryLoad",
+	"io/text.TryNewReplacer",
+	"io/text.WordCounts",
+	"io/text.Words",
+	"math.Abs",
+	"math.CeilToInt",
+	"math.FloorToInt",
+	"math.Max",
+	"math.Min",
+	"math.Sqrt",
+	"math.ToFloat",
+	"math.ToInt",
+	"math.TruncToInt",
+	"math.TryAbs",
+	"math.TryCeilToInt",
+	"math.TryFloorToInt",
+	"math.TryTruncToInt",
+	"net/http.TryGetJSON",
+	"os/cli.Args",
+	"os/cli.Fail",
+	"os/env.Lookup",
+	"random.IntN",
+	"random.New",
+	"random.SystemSeed",
+	"regex.Compile",
+	"regex.FindFirst",
+	"regex.Match",
+	"regex.TryCompile",
+	"strconv.FormatInt",
+	"strconv.ParseFloat",
+	"strconv.ParseInt",
+	"strconv.TryParseFloat",
+	"strconv.TryParseInt",
 }
 
 func distinct(values []string) bool {
@@ -313,9 +437,9 @@ func generate(check bool) {
 		fail("missing kind codes")
 	}
 	seen := map[string]bool{}
-	pilot := map[string]bool{}
-	for _, key := range requiredPilotExports {
-		pilot[key] = true
+	expected := map[string]bool{}
+	for _, key := range requiredNativeExports {
+		expected[key] = true
 	}
 	standard.WriteByte('\n')
 	jp.WriteByte('\n')
@@ -372,17 +496,32 @@ func generate(check bool) {
 			if e.Arguments != nil {
 				fmt.Fprintf(out, " | %s", encodeArgumentRule(key, e.Arguments, tags))
 			}
-			if e.Contract == nil && (pilot[key] || p.Path == "enc/json" || p.Path == "core/result") {
-				fail("missing pilot contract: %s", key)
+			if e.Contract == nil {
+				fail("missing native contract: %s", key)
 			}
 			if c := e.Contract; c != nil {
-				delete(pilot, key)
-				if e.Arguments == nil || len(c.Returns) == 0 || len(c.Returns) != 1 && len(c.Returns) != len(e.Arguments.Alternatives) {
-					fail("return alternatives do not match arguments: %s", key)
+				if !expected[key] {
+					fail("unlisted native export: %s", key)
 				}
-				for _, s := range c.Returns {
-					if !checkShape(s, e.Arguments, typeOperandIndex(key, e.BuildCondition), 0) {
-						fail("invalid return shape: %s", key)
+				delete(expected, key)
+				if e.Arguments == nil {
+					if c.TypeShape == nil || c.Returns == nil || len(c.Returns) != 0 || c.TypeShape.Kind != key || !checkShape(*c.TypeShape, nil, -1, 0) || len(c.Capabilities.Requirements) != 0 || len(c.Failures.FatalCodes) != 0 || len(c.Failures.FatalCategories) != 0 || len(c.Failures.RecoverableCodes) != 0 {
+						fail("invalid type contract: %s", key)
+					}
+					// Keep the empty argument-rule field for the common row parser.
+					fmt.Fprint(out, " | ")
+				} else {
+					if c.TypeShape != nil || len(c.Returns) == 0 || len(c.Returns) != 1 && len(c.Returns) != len(e.Arguments.Alternatives) {
+						fail("return alternatives do not match arguments: %s", key)
+					}
+					for i, s := range c.Returns {
+						r := *e.Arguments
+						if len(c.Returns) > 1 {
+							r.Alternatives = r.Alternatives[i : i+1]
+						}
+						if !checkShape(s, &r, typeOperandIndex(key, e.BuildCondition), 0) {
+							fail("invalid return shape: %s", key)
+						}
 					}
 				}
 				if c.Failures.RecoverableCodeArgumentIndex != nil && (!returnsResult(c.Returns) || !relationshipArgument(e.Arguments, c.Failures.RecoverableCodeArgumentIndex, "String") || c.Failures.RecoverableComplete == nil || *c.Failures.RecoverableComplete) {
@@ -420,7 +559,7 @@ func generate(check bool) {
 					if cap.Conditional == nil {
 						fail("missing or null conditional flag: %s", key)
 					}
-					if cap.Category == "" || cap.Resource == "" || cap.ArgumentIndex != nil && (*cap.ArgumentIndex < 0 || *cap.ArgumentIndex >= *e.Arguments.MinArgs) {
+					if cap.Category == "" || cap.Resource == "" || cap.ArgumentIndex != nil && !relationshipArgument(e.Arguments, cap.ArgumentIndex, "") {
 						fail("invalid capability selector: %s", key)
 					}
 				}
@@ -440,9 +579,9 @@ func generate(check bool) {
 			out.WriteByte('\n')
 		}
 	}
-	for _, key := range requiredPilotExports {
-		if pilot[key] {
-			fail("missing pilot export: %s", key)
+	for _, key := range requiredNativeExports {
+		if expected[key] {
+			fail("missing native export: %s", key)
 		}
 	}
 	var outputs []generatedOutput
@@ -466,14 +605,14 @@ func generate(check bool) {
 	gen("doc_jsonpath_generated.go", jsonPathTag, "jpDocs", jp.String())
 	gen("doc_typed_json_generated.go", typedJSONTag, "typedJSONDocs", typedJSON.String())
 	gen("doc_typed_result_generated.go", typedJSONTag, "typedResultDocs", typedResult.String())
-	// External source catalog is deliberately marked partial until every export
-	// has enriched metadata. Build conditions are not claims about this binary.
+	// Every source export has an audited contract. Build conditions are not
+	// claims about this binary; explicit unknowns remain possible.
 	catalog := struct {
 		SchemaVersion    int    `json:"schema_version"`
 		Scope            string `json:"scope"`
 		EnrichedComplete bool   `json:"enriched_complete"`
 		Packages         []pkg  `json:"packages"`
-	}{1, "all_builds", false, src.Packages}
+	}{1, "all_builds", true, src.Packages}
 	out, err := json.MarshalIndent(catalog, "", "  ")
 	if err != nil {
 		fail("%v", err)

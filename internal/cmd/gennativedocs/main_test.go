@@ -52,9 +52,62 @@ func TestGeneratorRejectsMalformedSource(t *testing.T) {
 		mutate  func(documentMap)
 		message string
 	}{
+		{"overload-specific-relationship", func(d documentMap) {
+			e := findExport(t, d, "math", "Abs")
+			e["arguments"].(documentMap)["alternatives"] = [][][]string{{{"List"}}, {{"Result"}}}
+			e["contract"].(documentMap)["returns"] = []documentMap{
+				{"kind": "unknown", "reason": "test list element", "relationship": documentMap{"kind": "argument_element", "argument_index": 0}},
+				{"kind": "unknown", "reason": "test Result payload", "relationship": documentMap{"kind": "result_success", "argument_index": 0}},
+			}
+		}, ""},
+		{"overload-relationship-wrong-alternative", func(d documentMap) {
+			e := findExport(t, d, "math", "Abs")
+			e["arguments"].(documentMap)["alternatives"] = [][][]string{{{"List"}}, {{"Result"}}}
+			e["contract"].(documentMap)["returns"] = []documentMap{
+				{"kind": "unknown", "reason": "test Result payload", "relationship": documentMap{"kind": "result_success", "argument_index": 0}},
+				{"kind": "unknown", "reason": "test list element", "relationship": documentMap{"kind": "argument_element", "argument_index": 0}},
+			}
+		}, "invalid return shape"},
+		{"missing-non-pilot-export", func(d documentMap) {
+			for _, raw := range d["packages"].([]any) {
+				p := raw.(documentMap)
+				if p["path"] != "builtin" {
+					continue
+				}
+				exports := p["exports"].([]any)
+				for i, raw := range exports {
+					if raw.(documentMap)["name"] == "Len" {
+						p["exports"] = append(exports[:i], exports[i+1:]...)
+						return
+					}
+				}
+			}
+			t.Fatal("missing fixture")
+		}, "missing native export: builtin.Len"},
+		{"missing-non-pilot-contract", func(d documentMap) {
+			delete(findExport(t, d, "builtin", "Len"), "contract")
+		}, "missing native contract: builtin.Len"},
+		{"tuple-needs-two-items", func(d documentMap) {
+			s := findExport(t, d, "datetime", "DurationParts")["contract"].(documentMap)["returns"].([]any)[0].(documentMap)
+			s["items"] = []documentMap{{"kind": "Int"}}
+		}, "invalid return shape"},
+		{"items-on-scalar", func(d documentMap) {
+			s := findExport(t, d, "builtin", "Len")["contract"].(documentMap)["returns"].([]any)[0].(documentMap)
+			s["items"] = []documentMap{{"kind": "Int"}}
+		}, "invalid return shape"},
+		{"noncallable-return", func(d documentMap) {
+			findExport(t, d, "datetime", "Timestamp")["contract"].(documentMap)["returns"] = []documentMap{{"kind": "Int"}}
+		}, "invalid type contract"},
+		{"missing-type-shape", func(d documentMap) {
+			delete(findExport(t, d, "datetime", "Timestamp")["contract"].(documentMap), "type_shape")
+		}, "invalid type contract"},
+		{"plain-text-stream-cannot-emit-result", func(d documentMap) {
+			f := findExport(t, d, "io/text", "Lines")["contract"].(documentMap)["failures"].(documentMap)
+			f["recoverable_codes"] = []string{"io_error"}
+		}, "recoverable codes require"},
 		{"missing-pilot-contract", func(d documentMap) {
 			delete(findExport(t, d, "enc/json", "Parse"), "contract")
-		}, "missing pilot contract"},
+		}, "missing native contract"},
 		{"missing-pilot-export", func(d documentMap) {
 			for _, raw := range d["packages"].([]any) {
 				p := raw.(documentMap)
@@ -69,7 +122,7 @@ func TestGeneratorRejectsMalformedSource(t *testing.T) {
 				}
 			}
 			t.Fatal("missing fixture")
-		}, "missing pilot export: collections/list.Map"},
+		}, "missing native export: collections/list.Map"},
 		{"missing-pilot-package", func(d documentMap) {
 			pkgs := d["packages"].([]any)
 			for i, raw := range pkgs {
@@ -79,7 +132,24 @@ func TestGeneratorRejectsMalformedSource(t *testing.T) {
 				}
 			}
 			t.Fatal("missing fixture")
-		}, "missing pilot export: core/result.Code"},
+		}, "missing native export: core/result.Code"},
+		{"unlisted-native-export", func(d documentMap) {
+			for _, raw := range d["packages"].([]any) {
+				p := raw.(documentMap)
+				if p["path"] != "builtin" {
+					continue
+				}
+				e := findExport(t, d, "builtin", "Len")
+				copy := documentMap{}
+				for k, v := range e {
+					copy[k] = v
+				}
+				copy["name"], copy["declaration"] = "OtherLen", strings.Replace(e["declaration"].(string), "Len(", "OtherLen(", 1)
+				p["exports"] = append(p["exports"].([]any), copy)
+				return
+			}
+			t.Fatal("missing fixture")
+		}, "unlisted native export: builtin.OtherLen"},
 		{"new-json-export-without-contract", func(d documentMap) {
 			for _, raw := range d["packages"].([]any) {
 				p := raw.(documentMap)
@@ -96,7 +166,7 @@ func TestGeneratorRejectsMalformedSource(t *testing.T) {
 				}
 			}
 			t.Fatal("missing fixture")
-		}, "missing pilot contract: enc/json.NewLoads"},
+		}, "missing native contract: enc/json.NewLoads"},
 		{"wrong-type-operand-index", func(d documentMap) {
 			s := findExport(t, d, "enc/json", "Decode")["contract"].(documentMap)["returns"].([]any)[0].(documentMap)
 			s["relationship"].(documentMap)["argument_index"] = 0

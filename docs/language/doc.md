@@ -85,10 +85,11 @@ succeed: runtime validation still checks values, grants and other conditions.
 A consumer should reject an unknown schema version and tolerate additive fields
 within a supported version. Consumers that reject every unknown key need updating.
 
-### Structured native descriptors (partial coverage)
+### Structured native descriptors
 
-The optional `contract` object is available for the audited text and math
-exports and every JSON and Result export, plus the four List transformations.
+The optional schema-v1 `contract` object now covers every native export in
+the all-build catalog, including the `datetime.Timestamp` type symbol.
+An older binary may still omit contracts.
 Only names actually registered in the installed build are returned. JSONPath
 and typed JSON require their experimental tags; List transformations are absent
 from isolated typed-loop builds unless parallel support is enabled.
@@ -97,16 +98,23 @@ failures. This does not change Nutria syntax or checker behavior.
 
 For `math.Min`, the two ordered `returns` shapes correspond to the two
 ordered argument alternatives: Int, then Float. A single return shape applies
-to all alternatives. Shapes can carry a List's `element` or Result's `success`
-shape. A Dict can describe either its value `element` or its fixed
-`fields` (name and shape). A `union` has ordered `options`; `null` is a
-value and `never` means there is no possible success payload.
+to all alternatives. Shapes can carry a List or Set's `element`, a
+Result's `success`, or a Tuple's ordered `items`. A Dict can describe
+either its value `element` or its fixed `fields` (name and shape).
+A `union` has ordered `options`; `null` describes null (including the
+internal return of valueless procedures) and `never` means there is
+no possible success payload. The type symbol has `returns: []` and a
+`type_shape`, not a callable signature or argument rule.
 `json_value` describes a JSON-compatible dynamic value rather than a
 language type. To preserve schema-v1 compatibility, `json.TryQuery` retains
 its existing element `kind: "unknown"` and `reason` and adds the optional
 `refined_kind: "json_value"`. Consumers may use this refinement when recognized;
-older consumers can continue reading the original fields. Opaque JSON Document, compiled JSONPath and JSON item stream
-shapes identify their distinct runtime values.
+older consumers can continue reading the original fields. Opaque JSON
+Document, compiled JSONPath/glob/regex, text replacer, random generator,
+duration and Timestamp shapes identify distinct runtime values; they
+are not promises of JSON serialization or general-purpose type syntax.
+The JSON item stream, text line stream and text result stream shapes
+describe values emitted during consumption, not materialized collections.
 
 An `unknown` shape has a reason and may have a bounded `relationship` with
 a zero-based `argument_index`:
@@ -123,12 +131,14 @@ facts for mutable values, implicit coercion, or generic inference.
 `failures.recoverable_codes` describes error-valued Results returned directly
 by the native export (including a possible direct Result in a union or return
 alternative, but not a Result inside an ordinary List or Dict). For an
-explicit JSON item stream these codes are emitted during consumption.
+explicit JSON item stream or text result stream these codes are emitted during consumption.
 `recoverable_code_argument_index` indicates a user-supplied code, as in
 `result.Failure`; it is data, not authority. This field requires a directly returned Result.
 `recoverable_complete` distinguishes an audited empty set from an incomplete
 enumeration. For example, `result.Value` can forward an inner failed Result
 with a code supplied by the caller; its enumeration is incomplete.
+Likewise `dict.Get` and `list.Pop` may forward a failed Result stored by
+the caller; `list.TryPop` instead wraps its element in a new Result.
 `fatal_categories` and `fatal_codes` are known examples, not an
 exhaustive fatal list: cancellation, resource exhaustion, argument errors
 and capability denials remain fatal where applicable. See [diagnostics](diagnostics.md).
@@ -136,7 +146,11 @@ and capability denials remain fatal where applicable. See [diagnostics](diagnost
 `capabilities.requirements` names required capability categories, resources
 and zero-based argument positions where known. `complete: false` means
 requirements cannot be exhaustively established by this descriptor (e.g. a
-callback). A known empty list is different. Metadata does not evaluate grants,
+callback). A known empty list is different. `conditional: true` indicates
+that a requirement depends on the execution path or input: `text.WordCounts`
+can consume a file or stdin line stream, and HTTP tests use declared fixtures
+instead of live HTTPS. The resource selectors for these cases describe the
+source of the stream or URL, not a literal path argument. Metadata does not evaluate grants,
 show active credentials/permissions, or authorize anything. Runtime checks
 remain authoritative.
 
@@ -146,8 +160,10 @@ the export can exist, not authority or guarantee of successful execution.
 For example, `json.TryStdinItems` is registered on native, JS/WASM and WASI,
 but only native script execution with exclusive stdin can consume items.
 The separate [all-build source catalog](../generated/native-api-catalog.json)
-has no installed claim and is explicitly marked incomplete during the pilot;
-it includes build-gated names. Its argument rule diagnostic fields are null
+has no installed claim and now sets `enriched_complete: true` because each
+source export has an audited contract. This does not mean every dynamic
+return, recoverable code, or capability requirement is statically known;
+explicit unknowns and incomplete enumerations remain. It includes build-gated names. Its argument rule diagnostic fields are null
 when no dedicated diagnostic is supplied. Do not use it instead of checking
 the installed binary.
 
