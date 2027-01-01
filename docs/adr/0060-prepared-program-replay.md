@@ -96,7 +96,8 @@ when a Go module is replaced locally.
 
 Capture uses independent cumulative bounded events, nodes and logical bytes:
 defaults 128 / 32,768 / 2 MiB, hard maxima 256 / 65,536 / 4 MiB.
-Depth is bounded by the prepared value depth (32). Structural units and
+Depth is bounded by the prepared value depth (32). Reserve backing slots of every
+ancestor’s outstanding siblings before allocating a nested container. Structural units and
 owned strings, outputs and diagnostic fields count towards capture limits;
 these are not exact physical heap usage. Validate argument capture before a
 grant or callback executes, cap response capture before retaining it, abort
@@ -104,7 +105,8 @@ with incomplete receipt on overflow. Guest step and host-call billing is
 unchanged. Host-provider resource consumption remains the trusted host's
 responsibility. stdout is buffered privately and participates in both the
 ordinary output budget and capture budget. A failed replay returns no
-partial output.
+partial output; over-limit divergent replay output is classified as a
+mismatch, not a new incomplete recording.
 
 ## Alternatives and evidence
 

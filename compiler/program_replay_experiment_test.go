@@ -500,3 +500,72 @@ func benchmarkReplay(b *testing.B, p *Program, o RecordOptions) {
 		})
 	}
 }
+
+// A wide outer allocation must leave room for its not-yet-copied siblings.
+// Without reservations, each nested first child can allocate almost the
+// entire remaining budget before the outer list eventually fails.
+func TestProgramReplayCaptureReservesAncestorSlots(t *testing.T) {
+	outer := []any{[]any{int64(1), int64(2), int64(3), int64(4)}, int64(5), int64(6), int64(7)}
+	for _, limits := range []ReplayCaptureLimits{{Nodes: 5, Bytes: 4096}, {Nodes: 128, Bytes: 80}} {
+		b, err := newReplayBudget(limits)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = b.list(outer, 0)
+		if !errors.Is(err, ErrReplayCaptureLimit) || b.stats.Nodes != 1 || b.stats.Bytes != 16 || b.pending != 0 {
+			t.Fatalf("nested allocation proceeded despite outstanding siblings: %+v %v", b.stats, err)
+		}
+	}
+}
+
+// The bad second response is not retained or reconstructed; the normal host
+// conversion fails at the same call with identical billed stats.
+func TestProgramReplayCumulativeHostReturnAndOutputLimits(t *testing.T) {
+	p := replayProgram(t, "review.read")
+	o := replayOpts(replayAllow, func(context.Context, []any) HostResult { return HostResult{Value: strings.Repeat("x", 40000)} })
+	r := checkReplayParity(t, p, o)
+	if r.Outcome.Diagnostic == nil || r.Outcome.Result.Stats.HostCalls != 2 || r.Receipt.data.events[1].reply != "bad-value" || r.Receipt.data.events[1].value != nil {
+		t.Fatal(r.Outcome, r.Receipt.Info())
+	}
+	p, err := CompileProgram(context.Background(), CompileOptions{Source: `pkg main
+import io/text
+fun Main(){ Println(text.Repeat("x", 4096)) }
+`})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err = p.Record(context.Background(), RecordOptions{PolicyIdentity: "output", CaptureLimits: ReplayCaptureLimits{Bytes: 1024}})
+	if !errors.Is(err, ErrReplayCaptureLimit) || r.Receipt.Info().Complete || !reflect.DeepEqual(r.Outcome, ReplayOutcome{}) {
+		t.Fatal(r, err)
+	}
+	if _, err := p.Replay(context.Background(), r.Receipt); !errors.Is(err, ErrReplayIncomplete) {
+		t.Fatal(err)
+	}
+}
+
+func TestProgramReplayDivergentOutputIsMismatch(t *testing.T) {
+	p, err := CompileProgram(context.Background(), CompileOptions{Source: `pkg main
+import host/verify
+fun Main(){
+	match verify.Read("revision",12){
+		ok(v) -> Println(v)
+		err(code,_) -> Println(code)
+	}
+}
+`, HostModules: []ProgramHostModule{{Path: "host/verify", Functions: []ProgramHostFunction{{Name: "Read", Params: []string{"String", "Int"}, Result: "String", Effects: []string{"review.read"}}}}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	o := replayOpts(replayAllow, replayRead)
+	o.Run.Entry = "Main"
+	o.Run.Inputs = nil
+	o.CaptureLimits.Bytes = 1024
+	r := checkReplayParity(t, p, o)
+	bad := *r.Receipt.data
+	bad.events = slices.Clone(bad.events)
+	bad.events[0].value = strings.Repeat("x", 4096)
+	got, err := p.Replay(context.Background(), &ExecutionReceipt{data: &bad})
+	if !errors.Is(err, ErrReplayMismatch) || !reflect.DeepEqual(got, ReplayOutcome{}) {
+		t.Fatal(got, err)
+	}
+}

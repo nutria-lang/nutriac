@@ -27,8 +27,9 @@ const (
 )
 
 type replayBudget struct {
-	limits ReplayCaptureLimits
-	stats  ReplayCaptureStats
+	limits  ReplayCaptureLimits
+	stats   ReplayCaptureStats
+	pending int // Reserved backing slots of not-yet-copied children.
 }
 
 func newReplayBudget(l ReplayCaptureLimits) (replayBudget, error) {
@@ -42,13 +43,13 @@ func newReplayBudget(l ReplayCaptureLimits) (replayBudget, error) {
 		l.Bytes = 2 << 20
 	}
 	if l.Events < 1 || l.Events > maxReplayEvents || l.Nodes < 1 || l.Nodes > maxReplayNodes || l.Bytes < 1 || l.Bytes > maxReplayBytes {
-		return replayBudget{}, fmt.Errorf("replay capture limits out of range")
+		return replayBudget{}, fmt.Errorf("%w: capture limits out of range", ErrReplayUnsupported)
 	}
 	return replayBudget{limits: l}, nil
 }
 
 func (b *replayBudget) take(nodes, size int) error {
-	if nodes < 0 || nodes > b.limits.Nodes-b.stats.Nodes || size < 0 || size > b.limits.Bytes-b.stats.Bytes {
+	if nodes < 0 || nodes > b.limits.Nodes-b.stats.Nodes-b.pending || size < 0 || size > b.limits.Bytes-b.stats.Bytes-16*b.pending {
 		return ErrReplayCaptureLimit
 	}
 	b.stats.Nodes += nodes
@@ -56,12 +57,23 @@ func (b *replayBudget) take(nodes, size int) error {
 	return nil
 }
 
-func (b *replayBudget) children(n int) error {
-	// Each child costs at least one node and 16 logical structural bytes.
-	if n < 0 || n > b.limits.Nodes-b.stats.Nodes || n > (b.limits.Bytes-b.stats.Bytes)/16 {
-		return ErrReplayCaptureLimit
+// Reservations account for still-outstanding slots in all ancestors before
+// allocating a backing array/map, not only the children of the current node.
+// Each child consumes its reservation immediately before charging actual work.
+func (b *replayBudget) reserve(n int) (int, error) {
+	if n < 0 || n > b.limits.Nodes-b.stats.Nodes-b.pending || n > (b.limits.Bytes-b.stats.Bytes-16*b.pending)/16 {
+		return 0, ErrReplayCaptureLimit
 	}
-	return nil
+	previous := b.pending
+	b.pending += n
+	return previous, nil
+}
+func (b *replayBudget) restore(previous int) { b.pending = previous }
+func (b *replayBudget) node() error {
+	if b.pending > 0 {
+		b.pending--
+	}
+	return b.take(1, 16)
 }
 
 func (b *replayBudget) text(s string) (string, error) {
@@ -72,9 +84,11 @@ func (b *replayBudget) text(s string) (string, error) {
 }
 
 func (b *replayBudget) list(in []any, depth int) ([]any, error) {
-	if err := b.children(len(in)); err != nil {
+	previous, err := b.reserve(len(in))
+	if err != nil {
 		return nil, err
 	}
+	defer b.restore(previous)
 	if in == nil {
 		return nil, nil
 	}
@@ -89,9 +103,11 @@ func (b *replayBudget) list(in []any, depth int) ([]any, error) {
 	return out, nil
 }
 func (b *replayBudget) fields(in map[string]any, depth int) (map[string]any, error) {
-	if err := b.children(len(in)); err != nil {
+	previous, err := b.reserve(len(in))
+	if err != nil {
 		return nil, err
 	}
+	defer b.restore(previous)
 	if in == nil {
 		return nil, nil
 	}
@@ -117,7 +133,7 @@ func (b *replayBudget) value(in any, depth int) (any, error) {
 	if depth >= ProgramValueMaxDepth {
 		return nil, ErrReplayCaptureLimit
 	}
-	if err := b.take(1, 16); err != nil {
+	if err := b.node(); err != nil {
 		return nil, err
 	}
 	switch x := in.(type) {
@@ -157,16 +173,23 @@ func (b *replayBudget) value(in any, depth int) (any, error) {
 		}
 		var v any
 		if x.Value != nil || x.OK {
+			previous, reserveErr := b.reserve(1)
+			if reserveErr != nil {
+				return nil, reserveErr
+			}
+			defer b.restore(previous)
 			v, err = b.value(x.Value, depth+1)
 		}
 		return ProgramResultValue{OK: x.OK, Value: v, Code: code, Message: msg}, err
 	case ProgramDict:
-		if len(x.Entries) > (b.limits.Nodes-b.stats.Nodes)/2 {
+		if len(x.Entries) > (b.limits.Nodes-b.stats.Nodes-b.pending)/2 {
 			return nil, ErrReplayCaptureLimit
 		}
-		if err := b.children(2 * len(x.Entries)); err != nil {
+		previous, err := b.reserve(2 * len(x.Entries))
+		if err != nil {
 			return nil, err
 		}
+		defer b.restore(previous)
 		var entries []ProgramDictEntry
 		if x.Entries != nil {
 			entries = make([]ProgramDictEntry, len(x.Entries))
@@ -184,19 +207,21 @@ func (b *replayBudget) value(in any, depth int) (any, error) {
 		}
 		return ProgramDict{Entries: entries}, nil
 	default:
-		return nil, fmt.Errorf("unsupported capture value kind %T", in)
+		return nil, fmt.Errorf("%w: capture value kind %T", ErrReplayUnsupported, in)
 	}
 }
 func (b *replayBudget) strings(in []string) ([]string, error) {
-	if err := b.children(len(in)); err != nil {
+	previous, err := b.reserve(len(in))
+	if err != nil {
 		return nil, err
 	}
+	defer b.restore(previous)
 	if in == nil {
 		return nil, nil
 	}
 	out := make([]string, len(in))
 	for i, x := range in {
-		if err := b.take(1, 16); err != nil {
+		if err := b.node(); err != nil {
 			return nil, err
 		}
 		v, err := b.text(x)

@@ -122,7 +122,11 @@ func (p *Program) replayPreflight(entry string, adapters []string) (map[string]b
 	origin, ok := p.replayEffects[entry]
 	const supported = effectArgs | effectStdout | effectSharedMutation | effectLocalMutation | effectFailure | effectNoParallel
 	if !ok || origin.native&^supported != 0 {
-		return nil, fmt.Errorf("%w: entry %s has unsupported direct or unknown effects %v", ErrReplayUnsupported, entry, (origin.native &^ supported).labels())
+		if !ok || origin.native&effectUnknown != 0 {
+			return nil, fmt.Errorf("%w: entry %s has unknown effects", ErrReplayUnsupported, entry)
+		}
+		bits := origin.native &^ supported
+		return nil, fmt.Errorf("%w: entry %s has unsupported direct effects %v (mask %#x)", ErrReplayUnsupported, entry, bits.labels(), bits)
 	}
 	names := make(map[string]bool, len(adapters))
 	for _, key := range adapters {
@@ -221,10 +225,10 @@ func (p *Program) Record(ctx context.Context, opts RecordOptions) (recording Pro
 		return recording, fmt.Errorf("%w: too many host bindings or grants", ErrReplayUnsupported)
 	}
 	if err = programValidateBindingKeys(o.HostBindings, p.slots, "binding"); err != nil {
-		return recording, err
+		return recording, fmt.Errorf("%w: %v", ErrReplayUnsupported, err)
 	}
 	if err = programValidateBindingKeys(o.HostGrants, p.slots, "grant"); err != nil {
-		return recording, err
+		return recording, fmt.Errorf("%w: %v", ErrReplayUnsupported, err)
 	}
 	inputs, err := s.budget.list(o.Inputs, 0)
 	if err != nil {
@@ -322,18 +326,28 @@ func (s *programReplaySession) execute(p *Program, o ProgramRunOptions) (ReplayO
 	return ReplayOutcome{Result: result, Diagnostic: d, Stdout: s.output.String()}, nil
 }
 func (s *programReplaySession) Write(b []byte) (int, error) {
-	if err := s.budget.take(0, len(b)); err != nil {
-		s.err = err
+	if err := s.captureOutput(len(b)); err != nil {
 		return 0, err
 	}
 	return s.output.Write(b)
 }
 func (s *programReplaySession) WriteString(v string) (int, error) {
-	if err := s.budget.take(0, len(v)); err != nil {
-		s.err = err
+	if err := s.captureOutput(len(v)); err != nil {
 		return 0, err
 	}
 	return s.output.WriteString(v)
+}
+func (s *programReplaySession) captureOutput(size int) error {
+	if err := s.budget.take(0, size); err != nil {
+		if s.replaying {
+			// A complete recording already fit its own limit. Divergent
+			// output cannot become a successful replay or a new receipt.
+			err = fmt.Errorf("%w: output exceeds historical capture limit", ErrReplayMismatch)
+		}
+		s.err = err
+		return err
+	}
+	return nil
 }
 func (s *programReplaySession) abort(at token.Pos, err error) {
 	if s.err == nil {
