@@ -68,6 +68,22 @@ func TestGeneratorRejectsMalformedSource(t *testing.T) {
 				{"kind": "unknown", "reason": "test list element", "relationship": documentMap{"kind": "argument_element", "argument_index": 0}},
 			}
 		}, "invalid return shape"},
+		{"missing-non-pilot-export", func(d documentMap) {
+			for _, raw := range d["packages"].([]any) {
+				p := raw.(documentMap)
+				if p["path"] != "builtin" {
+					continue
+				}
+				exports := p["exports"].([]any)
+				for i, raw := range exports {
+					if raw.(documentMap)["name"] == "Len" {
+						p["exports"] = append(exports[:i], exports[i+1:]...)
+						return
+					}
+				}
+			}
+			t.Fatal("missing fixture")
+		}, "missing native export: builtin.Len"},
 		{"missing-non-pilot-contract", func(d documentMap) {
 			delete(findExport(t, d, "builtin", "Len"), "contract")
 		}, "missing native contract: builtin.Len"},
@@ -106,7 +122,7 @@ func TestGeneratorRejectsMalformedSource(t *testing.T) {
 				}
 			}
 			t.Fatal("missing fixture")
-		}, "missing pilot export: collections/list.Map"},
+		}, "missing native export: collections/list.Map"},
 		{"missing-pilot-package", func(d documentMap) {
 			pkgs := d["packages"].([]any)
 			for i, raw := range pkgs {
@@ -116,7 +132,24 @@ func TestGeneratorRejectsMalformedSource(t *testing.T) {
 				}
 			}
 			t.Fatal("missing fixture")
-		}, "missing pilot export: core/result.Code"},
+		}, "missing native export: core/result.Code"},
+		{"unlisted-native-export", func(d documentMap) {
+			for _, raw := range d["packages"].([]any) {
+				p := raw.(documentMap)
+				if p["path"] != "builtin" {
+					continue
+				}
+				e := findExport(t, d, "builtin", "Len")
+				copy := documentMap{}
+				for k, v := range e {
+					copy[k] = v
+				}
+				copy["name"], copy["declaration"] = "OtherLen", strings.Replace(e["declaration"].(string), "Len(", "OtherLen(", 1)
+				p["exports"] = append(p["exports"].([]any), copy)
+				return
+			}
+			t.Fatal("missing fixture")
+		}, "unlisted native export: builtin.OtherLen"},
 		{"new-json-export-without-contract", func(d documentMap) {
 			for _, raw := range d["packages"].([]any) {
 				p := raw.(documentMap)

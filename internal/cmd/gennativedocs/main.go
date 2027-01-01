@@ -262,20 +262,126 @@ func hasRecoverableReturn(returns []shape) bool {
 	return false
 }
 
-// Track the agreed pilot independently of source rows so deleting a whole
-// export (or package) cannot silently reduce coverage. New JSON/Result exports
-// also need contracts; runtime registry parity remains a separate check.
-var requiredPilotExports = []string{
-	"collections/list.Filter", "collections/list.Map",
-	"collections/list.ParallelFilter", "collections/list.ParallelMap",
-	"core/result.Code", "core/result.Error", "core/result.Failure",
-	"core/result.Ok", "core/result.Success", "core/result.Value", "core/result.Details",
-	"enc/json.Dumps", "enc/json.Load", "enc/json.Loads", "enc/json.TryLoad", "enc/json.TryStdinItems",
-	"enc/json.CompilePath", "enc/json.Query", "enc/json.QueryPaths",
-	"enc/json.TryCompilePath", "enc/json.TryQuery", "enc/json.TryQueryPaths",
-	"enc/json.Parse", "enc/json.TryParse", "enc/json.Decode", "enc/json.TryDecode",
-	"enc/json.Encode", "enc/json.TryEncode", "enc/json.Schema",
-	"io/text.ByteLen", "io/text.Split", "io/text.TryCreate", "io/text.TryLoad", "math.Min",
+// Independent all-build export inventory. A native API addition/removal must
+// update this list deliberately as well as its registration and descriptor.
+// Runtime registry/documentation parity tests cover the build profiles; this
+// guard rejects omissions even in standalone generation before publication.
+var requiredNativeExports = []string{
+	"builtin.Len",
+	"builtin.Print",
+	"builtin.Println",
+	"collections/dict.Get",
+	"collections/list.Append",
+	"collections/list.Filter",
+	"collections/list.Map",
+	"collections/list.ParallelFilter",
+	"collections/list.ParallelMap",
+	"collections/list.Pop",
+	"collections/list.Reverse",
+	"collections/list.Slice",
+	"collections/list.Sorted",
+	"collections/list.TryPop",
+	"collections/set.Add",
+	"collections/set.Contains",
+	"collections/set.FromList",
+	"collections/set.New",
+	"core/result.Code",
+	"core/result.Details",
+	"core/result.Error",
+	"core/result.Failure",
+	"core/result.Ok",
+	"core/result.Success",
+	"core/result.Value",
+	"core/test.Equal",
+	"core/test.EqualAll",
+	"core/test.ExpectError",
+	"datetime.Between",
+	"datetime.Compare",
+	"datetime.DurationParts",
+	"datetime.Format",
+	"datetime.FormatUTC",
+	"datetime.Now",
+	"datetime.Parse",
+	"datetime.Timestamp",
+	"datetime.TryParse",
+	"enc/json.CompilePath",
+	"enc/json.Decode",
+	"enc/json.Dumps",
+	"enc/json.Encode",
+	"enc/json.Load",
+	"enc/json.Loads",
+	"enc/json.Parse",
+	"enc/json.Query",
+	"enc/json.QueryPaths",
+	"enc/json.Schema",
+	"enc/json.TryCompilePath",
+	"enc/json.TryDecode",
+	"enc/json.TryEncode",
+	"enc/json.TryLoad",
+	"enc/json.TryParse",
+	"enc/json.TryQuery",
+	"enc/json.TryQueryPaths",
+	"enc/json.TryStdinItems",
+	"glob.Compile",
+	"glob.Match",
+	"glob.TryCompile",
+	"io/text.ByteLen",
+	"io/text.CodePoint",
+	"io/text.Contains",
+	"io/text.Format",
+	"io/text.FromCodePoint",
+	"io/text.HasAnySuffix",
+	"io/text.HasPrefix",
+	"io/text.HasSuffix",
+	"io/text.IsBlank",
+	"io/text.Join",
+	"io/text.Lines",
+	"io/text.Load",
+	"io/text.Lower",
+	"io/text.NewReplacer",
+	"io/text.ReadLine",
+	"io/text.Repeat",
+	"io/text.Replace",
+	"io/text.Split",
+	"io/text.StdinLines",
+	"io/text.TrimSpace",
+	"io/text.TryCodePoint",
+	"io/text.TryCreate",
+	"io/text.TryFromCodePoint",
+	"io/text.TryLines",
+	"io/text.TryLoad",
+	"io/text.TryNewReplacer",
+	"io/text.WordCounts",
+	"io/text.Words",
+	"math.Abs",
+	"math.CeilToInt",
+	"math.FloorToInt",
+	"math.Max",
+	"math.Min",
+	"math.Sqrt",
+	"math.ToFloat",
+	"math.ToInt",
+	"math.TruncToInt",
+	"math.TryAbs",
+	"math.TryCeilToInt",
+	"math.TryFloorToInt",
+	"math.TryTruncToInt",
+	"net/http.TryGetJSON",
+	"os/cli.Args",
+	"os/cli.Fail",
+	"os/env.Lookup",
+	"random.IntN",
+	"random.New",
+	"random.SystemSeed",
+	"regex.Compile",
+	"regex.FindFirst",
+	"regex.Match",
+	"regex.TryCompile",
+	"strconv.FormatInt",
+	"strconv.ParseFloat",
+	"strconv.ParseInt",
+	"strconv.TryParseFloat",
+	"strconv.TryParseInt",
 }
 
 func distinct(values []string) bool {
@@ -331,9 +437,9 @@ func generate(check bool) {
 		fail("missing kind codes")
 	}
 	seen := map[string]bool{}
-	pilot := map[string]bool{}
-	for _, key := range requiredPilotExports {
-		pilot[key] = true
+	expected := map[string]bool{}
+	for _, key := range requiredNativeExports {
+		expected[key] = true
 	}
 	standard.WriteByte('\n')
 	jp.WriteByte('\n')
@@ -394,7 +500,10 @@ func generate(check bool) {
 				fail("missing native contract: %s", key)
 			}
 			if c := e.Contract; c != nil {
-				delete(pilot, key)
+				if !expected[key] {
+					fail("unlisted native export: %s", key)
+				}
+				delete(expected, key)
 				if e.Arguments == nil {
 					if c.TypeShape == nil || c.Returns == nil || len(c.Returns) != 0 || c.TypeShape.Kind != key || !checkShape(*c.TypeShape, nil, -1, 0) || len(c.Capabilities.Requirements) != 0 || len(c.Failures.FatalCodes) != 0 || len(c.Failures.FatalCategories) != 0 || len(c.Failures.RecoverableCodes) != 0 {
 						fail("invalid type contract: %s", key)
@@ -470,9 +579,9 @@ func generate(check bool) {
 			out.WriteByte('\n')
 		}
 	}
-	for _, key := range requiredPilotExports {
-		if pilot[key] {
-			fail("missing pilot export: %s", key)
+	for _, key := range requiredNativeExports {
+		if expected[key] {
+			fail("missing native export: %s", key)
 		}
 	}
 	var outputs []generatedOutput

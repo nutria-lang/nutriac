@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"reflect"
+	"strings"
 	"testing"
 	"testing/fstest"
 )
@@ -29,43 +30,108 @@ func contractDigest(t *testing.T, value any) string {
 var nativeContractV059 []byte
 
 func TestNativeDescriptorV059Compatibility(t *testing.T) {
+	if err := checkNativeDescriptorV059Compatibility(t, nativeContractSource); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func checkNativeDescriptorV059Compatibility(t *testing.T, raw []byte) error {
+	t.Helper()
 	var old struct {
 		Legacy    map[string]string `json:"legacy_exports"`
 		Contracts map[string]string `json:"contracts"`
 	}
 	if err := json.Unmarshal(nativeContractV059, &old); err != nil {
-		t.Fatal(err)
+		return err
+	}
+	if len(old.Contracts) != 34 || len(old.Legacy) != 115 {
+		return fmt.Errorf("invalid legacy fixture coverage: %d contracts, %d exports", len(old.Contracts), len(old.Legacy))
 	}
 	var source map[string]any
-	if err := json.Unmarshal(nativeContractSource, &source); err != nil {
-		t.Fatal(err)
+	if err := json.Unmarshal(raw, &source); err != nil {
+		return err
 	}
-	seen, legacySeen := 0, 0
+	seen := make(map[string]bool)
 	for _, p := range source["packages"].([]any) {
 		pkg := p.(map[string]any)
 		for _, export := range pkg["exports"].([]any) {
 			e := export.(map[string]any)
 			key := pkg["path"].(string) + "." + e["name"].(string)
+			if seen[key] {
+				return fmt.Errorf("duplicate native export: %s", key)
+			}
+			seen[key] = true
 			if expected, ok := old.Contracts[key]; ok {
-				seen++
 				if got := contractDigest(t, e["contract"]); got != expected {
-					t.Errorf("%s changed v0.59 contract: %s", key, got)
+					return fmt.Errorf("%s changed v0.59 contract: %s", key, got)
 				}
 			}
 			delete(e, "contract")
 			if expected, ok := old.Legacy[key]; ok {
-				legacySeen++
 				if got := contractDigest(t, e); got != expected {
-					t.Errorf("%s changed legacy export metadata: %s", key, got)
+					return fmt.Errorf("%s changed legacy export metadata: %s", key, got)
 				}
 			}
 		}
 	}
-	if seen != len(old.Contracts) || seen != 34 {
-		t.Fatalf("legacy coverage %d", seen)
+	for key := range old.Contracts {
+		if !seen[key] {
+			return fmt.Errorf("missing v0.59 contract: %s", key)
+		}
 	}
-	if legacySeen != len(old.Legacy) || legacySeen != 115 {
-		t.Fatalf("legacy export coverage %d", legacySeen)
+	for key := range old.Legacy {
+		if !seen[key] {
+			return fmt.Errorf("missing v0.59 export: %s", key)
+		}
+	}
+	return nil
+}
+
+func TestNativeDescriptorV059CoverageRejectsMissingAndDuplicate(t *testing.T) {
+	for _, tc := range []struct {
+		name, want string
+		duplicate  bool
+	}{
+		{"missing", "missing v0.59 contract: core/result.Error", false},
+		{"duplicate-masks-missing", "duplicate native export: core/result.Code", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var source map[string]any
+			if err := json.Unmarshal(nativeContractSource, &source); err != nil {
+				t.Fatal(err)
+			}
+			for _, raw := range source["packages"].([]any) {
+				p := raw.(map[string]any)
+				if p["path"] != "core/result" {
+					continue
+				}
+				exports := p["exports"].([]any)
+				var code any
+				for _, row := range exports {
+					if row.(map[string]any)["name"] == "Code" {
+						code = row
+					}
+				}
+				for i, row := range exports {
+					if row.(map[string]any)["name"] != "Error" {
+						continue
+					}
+					if tc.duplicate {
+						exports[i] = code
+					} else {
+						p["exports"] = append(exports[:i], exports[i+1:]...)
+					}
+					break
+				}
+			}
+			b, err := json.Marshal(source)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := checkNativeDescriptorV059Compatibility(t, b); err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("want %q, got %v", tc.want, err)
+			}
+		})
 	}
 }
 
