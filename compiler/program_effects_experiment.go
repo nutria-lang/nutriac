@@ -50,6 +50,11 @@ func newProgramEffectState(schema []ProgramHostModule) programEffectState {
 	return state
 }
 
+func (a *effectAnalysis) isProgramHostAdapter(key string) bool {
+	_, ok := a.nativeLabels[key]
+	return ok
+}
+
 func (a *effectAnalysis) recordProgramHostEffects(n *effectNode, key string) bool {
 	indices, ok := a.nativeLabels[key]
 	if !ok {

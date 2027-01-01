@@ -310,7 +310,7 @@ func (s *effectScanner) unknown(at token.Pos, op string) {
 		s.a.failures.unknown(s.n, failureBoth, at, op)
 	}
 }
-func (s *effectScanner) edge(v effectValue, at token.Pos) {
+func (s *effectScanner) edge(v effectValue, at token.Pos, skipFailures bool) {
 	if v.target == nil {
 		s.unknown(at, "unresolved_call")
 		return
@@ -318,7 +318,7 @@ func (s *effectScanner) edge(v effectValue, at token.Pos) {
 	// One edge per call site; repeated edges are harmless and avoid a
 	// separate deduplication map for each function.
 	v.target.callers = append(v.target.callers, s.n)
-	if s.a.failures != nil {
+	if s.a.failures != nil && !skipFailures {
 		s.a.failures.edge(v.target, s.n, at)
 	}
 }
@@ -435,6 +435,9 @@ func (s *effectScanner) knownResult(e *ast.Expr) bool {
 			return r != nil && r.Type.Text == "Result"
 		}
 		if v.native != "" {
+			if programEffectExperiment && s.a.isProgramHostAdapter(v.native) {
+				return true // registered adapters return Result, independent of grants
+			}
 			if c := s.a.failures.contract(v.native); c != nil {
 				return c.result
 			}
@@ -502,6 +505,7 @@ func (s *effectScanner) expr(root *ast.Expr, borrowed bool) {
 			s.n.effects |= effectFailure
 			c := s.value(e.Args[0], 0)
 			if c.native == "" {
+				wrongArity := false
 				if d := s.a.failures; d != nil && c.target != nil {
 					decl := c.target.fn.decl
 					expected := len(decl.Params)
@@ -509,10 +513,13 @@ func (s *effectScanner) expr(root *ast.Expr, borrowed bool) {
 						expected-- // a direct method call supplies its receiver
 					}
 					if expected != len(e.Args)-1 {
+						wrongArity = true
 						d.record(s.n, failureFatal, "argument", token.ArgumentCount, e.At, "call_arity")
 					}
 				}
-				s.edge(c, e.At)
+				// The legacy effect edge remains conservative. The rejected call
+				// cannot enter the callee; its argument expressions are still walked.
+				s.edge(c, e.At, wrongArity)
 			} else {
 				effects, known := nativeEffect(c.native)
 				host := programEffectExperiment && !known && s.a.recordProgramHostEffects(s.n, c.native)
@@ -540,7 +547,7 @@ func (s *effectScanner) expr(root *ast.Expr, borrowed bool) {
 				switch c.native {
 				case "list.Sorted":
 					if len(e.Args) == 3 {
-						s.edge(s.value(e.Args[2], 0), e.At)
+						s.edge(s.value(e.Args[2], 0), e.At, false)
 					}
 				case "text.WordCounts":
 					if len(e.Args) > 1 {
@@ -548,7 +555,7 @@ func (s *effectScanner) expr(root *ast.Expr, borrowed bool) {
 					}
 				default:
 					if parallelExperimentEnabled && isParallelTransform(c.native) && len(e.Args) == 3 {
-						s.edge(s.value(e.Args[2], 0), e.At)
+						s.edge(s.value(e.Args[2], 0), e.At, false)
 					}
 				}
 			}

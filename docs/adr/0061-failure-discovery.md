@@ -31,7 +31,11 @@ One bounded witness per category/code identity and channel, by deterministic
 breadth-first propagation on reverse call edges, includes original site and
 at most eight call sites. Each function/channel retains at most 64 facts.
 Drop excess identities with incompleteness propagated independently of the
-fact propagation. Unknown call targets remain unknown. No recursion over
+fact propagation. A resolved wrong-arity call retains the legacy effect edge
+and argument-expression failures, but cannot propagate failures from the
+callee body. Registered prepared-program adapters are known Result boundaries;
+implicit discard reports N3029 without making adapter failure codes exhaustive.
+Unknown call targets remain unknown. No recursion over
 the call graph or path enumeration; bounded identity count ensures finite
 propagation even in cycles. Actual guest resource accounting is unchanged.
 

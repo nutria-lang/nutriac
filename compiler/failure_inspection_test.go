@@ -492,3 +492,57 @@ func TestFailureInspectionCategoryMapping(t *testing.T) {
 		}
 	}
 }
+
+func TestFailureInspectionUnreachableCallee(t *testing.T) {
+	for _, tc := range []struct {
+		name, body string
+		wrong      bool
+	}{
+		{"missing", "let f = One; let _ = f()", true},
+		{"extra with argument failure", "let f = One; let _ = f(Arg(), 2)", true},
+		{"valid", "let f = One; let _ = f(Arg())", false},
+		{"wrong and valid", "let f = One; let _ = f(Arg()); let _ = f()", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := source(t, t.TempDir(), "main.nutria", `pkg main
+import core/result
+fun One(x) { let _ = result.Failure("body_only", ""); Println("body"); return 1 }
+fun Arg() { let _ = result.Failure("arg_only", ""); Println("argument"); return 1 }
+fun Main(){ `+tc.body+" }")
+			r, c := InspectEffects(path)
+			if len(c.Diagnostics) != 0 {
+				t.Fatal(c.Diagnostics)
+			}
+			f := r.Entry.Failures
+			var out bytes.Buffer
+			err := Run(path, &out)
+			if tc.wrong {
+				var d *token.Diagnostic
+				if !errors.As(err, &d) || d.Code != token.ArgumentCount {
+					t.Fatal(err)
+				}
+				findFailure(t, f.Fatal, token.ArgumentCount)
+			} else if err != nil {
+				t.Fatal(err)
+			}
+			if tc.name == "missing" || tc.name == "extra with argument failure" {
+				noFailure(t, f.Recoverable, "body_only")
+				if strings.Contains(out.String(), "body") {
+					t.Fatal(out.String())
+				}
+			} else {
+				findFailure(t, f.Recoverable, "body_only")
+			}
+			if strings.Contains(tc.body, "Arg()") {
+				findFailure(t, f.Recoverable, "arg_only")
+				if !strings.Contains(out.String(), "argument") {
+					t.Fatal(out.String())
+				}
+			}
+			findFailure(t, findEffect(t, r, "One").Failures.Recoverable, "body_only")
+			if !strings.Contains(strings.Join(r.Entry.Effects, ","), "stdout.write") {
+				t.Fatal("legacy effects changed", r.Entry)
+			}
+		})
+	}
+}

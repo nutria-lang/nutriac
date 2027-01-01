@@ -194,3 +194,52 @@ func TestProgramFailureInspectionCacheRunnerOrder(t *testing.T) {
 		})
 	}
 }
+
+func TestProgramFailureInspectionHostResultDiscard(t *testing.T) {
+	for _, tc := range []struct {
+		name, body string
+		discard    bool
+	}{
+		{"direct", `verify.Read("rev", 1)`, true},
+		{"alias", `let f = verify.Read; f("rev", 1)`, true},
+		{"binding", `let r = verify.Read("rev", 1); r`, true},
+		{"intentional", `let _ = verify.Read("rev", 1)`, false},
+		{"reassigned", `let r = verify.Read("rev", 1); r = 1; r`, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := context.Background()
+			p, err := CompileProgram(ctx, CompileOptions{
+				Source:      "pkg main\nimport host/verify\nfun Main(){ " + tc.body + " }",
+				Entrypoints: []string{"Main"},
+				HostModules: []ProgramHostModule{{Path: "host/verify", Functions: []ProgramHostFunction{{Name: "Read", Params: []string{"String", "Int"}, Result: "String", Effects: []string{"review.read"}}}}},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			f := p.Descriptor().Entrypoints[0].Effects.Failures
+			findFailure(t, f.Fatal, token.EmbeddedDenied)
+			if f.Recoverable.Complete {
+				t.Fatal("adapter codes must remain unknown", f)
+			}
+			for _, reply := range []HostResult{{Value: "ok"}, {Code: "not_found"}} {
+				o := ProgramRunOptions{Entry: "Main", HostGrants: map[string]HostGrant{replayKey: replayAllow}, HostBindings: map[string]HostCallback{replayKey: func(context.Context, []any) HostResult { return reply }}}
+				_, err := p.Run(ctx, o)
+				if tc.discard {
+					var d *token.Diagnostic
+					if !errors.As(err, &d) || d.Code != token.DiscardedResult {
+						t.Fatal(err)
+					}
+					got := findFailure(t, f.Fatal, d.Code)
+					if got.Origin.Line != d.At.Line || got.Origin.Column != d.At.Column || got.Origin.Operation != "result_discard" {
+						t.Fatal(got, d)
+					}
+				} else {
+					if err != nil {
+						t.Fatal(err)
+					}
+					noFailure(t, f.Fatal, token.DiscardedResult)
+				}
+			}
+		})
+	}
+}

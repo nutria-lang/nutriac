@@ -7,3 +7,5 @@ const programEffectExperiment = false
 type programEffectState struct{}
 
 func (*effectAnalysis) recordProgramHostEffects(*effectNode, string) bool { return false }
+
+func (*effectAnalysis) isProgramHostAdapter(string) bool { return false }
