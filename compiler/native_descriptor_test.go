@@ -117,9 +117,9 @@ func TestNativeDescriptorPilot(t *testing.T) {
 	} else if _, d := Document("json.TryQuery"); d == nil {
 		t.Fatal("unavailable JSONPath exposed")
 	}
-	doc, err := Document("Len")
-	if err != nil || doc.Packages[0].Exports[0].Contract != nil {
-		t.Fatal("non-pilot metadata must remain absent")
+	_, c = pilotExport(t, "Len")
+	if len(c.Returns) != 1 || c.Returns[0].Kind != "Int" {
+		t.Fatal(c)
 	}
 }
 

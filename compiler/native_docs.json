@@ -102,6 +102,36 @@
             ],
             "count_diagnostic": "N3025",
             "kind_diagnostic": "N3031"
+          },
+          "contract": {
+            "returns": [
+              {
+                "kind": "Int"
+              }
+            ],
+            "failures": {
+              "recoverable_codes": [],
+              "recoverable_complete": true,
+              "fatal_categories": [
+                "argument",
+                "resource_limit"
+              ],
+              "fatal_codes": [
+                "N3025",
+                "N3031"
+              ]
+            },
+            "capabilities": {
+              "requirements": [],
+              "complete": true
+            },
+            "availability": {
+              "platforms": [
+                "native",
+                "js/wasm",
+                "wasip1/wasm"
+              ]
+            }
           }
         },
         {
@@ -118,6 +148,34 @@
             ],
             "count_diagnostic": null,
             "kind_diagnostic": null
+          },
+          "contract": {
+            "returns": [
+              {
+                "kind": "null"
+              }
+            ],
+            "failures": {
+              "recoverable_codes": [],
+              "recoverable_complete": true,
+              "fatal_categories": [
+                "argument",
+                "resource_limit",
+                "io_error"
+              ],
+              "fatal_codes": []
+            },
+            "capabilities": {
+              "requirements": [],
+              "complete": true
+            },
+            "availability": {
+              "platforms": [
+                "native",
+                "js/wasm",
+                "wasip1/wasm"
+              ]
+            }
           }
         },
         {
@@ -134,6 +192,34 @@
             ],
             "count_diagnostic": null,
             "kind_diagnostic": null
+          },
+          "contract": {
+            "returns": [
+              {
+                "kind": "null"
+              }
+            ],
+            "failures": {
+              "recoverable_codes": [],
+              "recoverable_complete": true,
+              "fatal_categories": [
+                "argument",
+                "resource_limit",
+                "io_error"
+              ],
+              "fatal_codes": []
+            },
+            "capabilities": {
+              "requirements": [],
+              "complete": true
+            },
+            "availability": {
+              "platforms": [
+                "native",
+                "js/wasm",
+                "wasip1/wasm"
+              ]
+            }
           }
         }
       ]
@@ -164,6 +250,34 @@
             ],
             "count_diagnostic": null,
             "kind_diagnostic": null
+          },
+          "contract": {
+            "returns": [
+              {
+                "kind": "unknown",
+                "reason": "dictionary value or supplied fallback"
+              }
+            ],
+            "failures": {
+              "recoverable_codes": [],
+              "recoverable_complete": false,
+              "fatal_categories": [
+                "argument",
+                "resource_limit"
+              ],
+              "fatal_codes": []
+            },
+            "capabilities": {
+              "requirements": [],
+              "complete": true
+            },
+            "availability": {
+              "platforms": [
+                "native",
+                "js/wasm",
+                "wasip1/wasm"
+              ]
+            }
           }
         }
       ]
@@ -189,6 +303,34 @@
             ],
             "count_diagnostic": null,
             "kind_diagnostic": null
+          },
+          "contract": {
+            "returns": [
+              {
+                "kind": "null"
+              }
+            ],
+            "failures": {
+              "recoverable_codes": [],
+              "recoverable_complete": true,
+              "fatal_categories": [
+                "argument",
+                "resource_limit",
+                "mutation_conflict"
+              ],
+              "fatal_codes": []
+            },
+            "capabilities": {
+              "requirements": [],
+              "complete": true
+            },
+            "availability": {
+              "platforms": [
+                "native",
+                "js/wasm",
+                "wasip1/wasm"
+              ]
+            }
           }
         },
         {
@@ -461,6 +603,40 @@
             ],
             "count_diagnostic": null,
             "kind_diagnostic": null
+          },
+          "contract": {
+            "returns": [
+              {
+                "kind": "unknown",
+                "reason": "element of input list",
+                "relationship": {
+                  "kind": "argument_element",
+                  "argument_index": 0
+                }
+              }
+            ],
+            "failures": {
+              "recoverable_codes": [],
+              "recoverable_complete": false,
+              "fatal_categories": [
+                "argument",
+                "resource_limit",
+                "invalid_value",
+                "mutation_conflict"
+              ],
+              "fatal_codes": []
+            },
+            "capabilities": {
+              "requirements": [],
+              "complete": true
+            },
+            "availability": {
+              "platforms": [
+                "native",
+                "js/wasm",
+                "wasip1/wasm"
+              ]
+            }
           }
         },
         {
@@ -479,6 +655,41 @@
             ],
             "count_diagnostic": null,
             "kind_diagnostic": null
+          },
+          "contract": {
+            "returns": [
+              {
+                "kind": "List",
+                "element": {
+                  "kind": "unknown",
+                  "reason": "element of input list",
+                  "relationship": {
+                    "kind": "argument_element",
+                    "argument_index": 0
+                  }
+                }
+              }
+            ],
+            "failures": {
+              "recoverable_codes": [],
+              "recoverable_complete": true,
+              "fatal_categories": [
+                "argument",
+                "resource_limit"
+              ],
+              "fatal_codes": []
+            },
+            "capabilities": {
+              "requirements": [],
+              "complete": true
+            },
+            "availability": {
+              "platforms": [
+                "native",
+                "js/wasm",
+                "wasip1/wasm"
+              ]
+            }
           }
         },
         {
@@ -503,6 +714,42 @@
             ],
             "count_diagnostic": null,
             "kind_diagnostic": null
+          },
+          "contract": {
+            "returns": [
+              {
+                "kind": "List",
+                "element": {
+                  "kind": "unknown",
+                  "reason": "element of input list",
+                  "relationship": {
+                    "kind": "argument_element",
+                    "argument_index": 0
+                  }
+                }
+              }
+            ],
+            "failures": {
+              "recoverable_codes": [],
+              "recoverable_complete": true,
+              "fatal_categories": [
+                "argument",
+                "resource_limit",
+                "invalid_value"
+              ],
+              "fatal_codes": []
+            },
+            "capabilities": {
+              "requirements": [],
+              "complete": true
+            },
+            "availability": {
+              "platforms": [
+                "native",
+                "js/wasm",
+                "wasip1/wasm"
+              ]
+            }
           }
         },
         {
@@ -524,6 +771,42 @@
             ],
             "count_diagnostic": null,
             "kind_diagnostic": null
+          },
+          "contract": {
+            "returns": [
+              {
+                "kind": "List",
+                "element": {
+                  "kind": "unknown",
+                  "reason": "element of input list",
+                  "relationship": {
+                    "kind": "argument_element",
+                    "argument_index": 0
+                  }
+                }
+              }
+            ],
+            "failures": {
+              "recoverable_codes": [],
+              "recoverable_complete": true,
+              "fatal_categories": [
+                "argument",
+                "resource_limit",
+                "callback"
+              ],
+              "fatal_codes": []
+            },
+            "capabilities": {
+              "requirements": [],
+              "complete": false
+            },
+            "availability": {
+              "platforms": [
+                "native",
+                "js/wasm",
+                "wasip1/wasm"
+              ]
+            }
           }
         },
         {
@@ -542,6 +825,44 @@
             ],
             "count_diagnostic": null,
             "kind_diagnostic": null
+          },
+          "contract": {
+            "returns": [
+              {
+                "kind": "Result",
+                "success": {
+                  "kind": "unknown",
+                  "reason": "element of input list",
+                  "relationship": {
+                    "kind": "argument_element",
+                    "argument_index": 0
+                  }
+                }
+              }
+            ],
+            "failures": {
+              "recoverable_codes": [
+                "empty_list"
+              ],
+              "recoverable_complete": true,
+              "fatal_categories": [
+                "argument",
+                "resource_limit",
+                "mutation_conflict"
+              ],
+              "fatal_codes": []
+            },
+            "capabilities": {
+              "requirements": [],
+              "complete": true
+            },
+            "availability": {
+              "platforms": [
+                "native",
+                "js/wasm",
+                "wasip1/wasm"
+              ]
+            }
           }
         }
       ]
@@ -571,6 +892,34 @@
             ],
             "count_diagnostic": null,
             "kind_diagnostic": null
+          },
+          "contract": {
+            "returns": [
+              {
+                "kind": "Bool"
+              }
+            ],
+            "failures": {
+              "recoverable_codes": [],
+              "recoverable_complete": true,
+              "fatal_categories": [
+                "argument",
+                "resource_limit",
+                "mutation_conflict"
+              ],
+              "fatal_codes": []
+            },
+            "capabilities": {
+              "requirements": [],
+              "complete": true
+            },
+            "availability": {
+              "platforms": [
+                "native",
+                "js/wasm",
+                "wasip1/wasm"
+              ]
+            }
           }
         },
         {
@@ -594,6 +943,33 @@
             ],
             "count_diagnostic": null,
             "kind_diagnostic": null
+          },
+          "contract": {
+            "returns": [
+              {
+                "kind": "Bool"
+              }
+            ],
+            "failures": {
+              "recoverable_codes": [],
+              "recoverable_complete": true,
+              "fatal_categories": [
+                "argument",
+                "resource_limit"
+              ],
+              "fatal_codes": []
+            },
+            "capabilities": {
+              "requirements": [],
+              "complete": true
+            },
+            "availability": {
+              "platforms": [
+                "native",
+                "js/wasm",
+                "wasip1/wasm"
+              ]
+            }
           }
         },
         {
@@ -612,6 +988,48 @@
             ],
             "count_diagnostic": null,
             "kind_diagnostic": null
+          },
+          "contract": {
+            "returns": [
+              {
+                "kind": "Set",
+                "element": {
+                  "kind": "union",
+                  "options": [
+                    {
+                      "kind": "String"
+                    },
+                    {
+                      "kind": "Int"
+                    },
+                    {
+                      "kind": "Bool"
+                    }
+                  ]
+                }
+              }
+            ],
+            "failures": {
+              "recoverable_codes": [],
+              "recoverable_complete": true,
+              "fatal_categories": [
+                "argument",
+                "resource_limit",
+                "invalid_value"
+              ],
+              "fatal_codes": []
+            },
+            "capabilities": {
+              "requirements": [],
+              "complete": true
+            },
+            "availability": {
+              "platforms": [
+                "native",
+                "js/wasm",
+                "wasip1/wasm"
+              ]
+            }
           }
         },
         {
@@ -626,6 +1044,47 @@
             ],
             "count_diagnostic": null,
             "kind_diagnostic": null
+          },
+          "contract": {
+            "returns": [
+              {
+                "kind": "Set",
+                "element": {
+                  "kind": "union",
+                  "options": [
+                    {
+                      "kind": "String"
+                    },
+                    {
+                      "kind": "Int"
+                    },
+                    {
+                      "kind": "Bool"
+                    }
+                  ]
+                }
+              }
+            ],
+            "failures": {
+              "recoverable_codes": [],
+              "recoverable_complete": true,
+              "fatal_categories": [
+                "argument",
+                "resource_limit"
+              ],
+              "fatal_codes": []
+            },
+            "capabilities": {
+              "requirements": [],
+              "complete": true
+            },
+            "availability": {
+              "platforms": [
+                "native",
+                "js/wasm",
+                "wasip1/wasm"
+              ]
+            }
           }
         }
       ]
@@ -729,7 +1188,7 @@
         {
           "name": "Failure",
           "declaration": "Failure(code: String, message: String) Result",
-          "summary": "Construct a failed Result with a 1\u201364 character snake_case code.",
+          "summary": "Construct a failed Result with a 1–64 character snake_case code.",
           "arguments": {
             "min_args": 2,
             "max_args": 2,
@@ -1089,6 +1548,41 @@
             ],
             "count_diagnostic": "N5001",
             "kind_diagnostic": "N5001"
+          },
+          "contract": {
+            "returns": [
+              {
+                "kind": "null"
+              }
+            ],
+            "failures": {
+              "recoverable_codes": [],
+              "recoverable_complete": true,
+              "fatal_categories": [
+                "argument",
+                "resource_limit",
+                "assertion",
+                "runtime_availability"
+              ],
+              "fatal_codes": [
+                "N5001"
+              ]
+            },
+            "capabilities": {
+              "requirements": [],
+              "complete": true
+            },
+            "availability": {
+              "platforms": [
+                "native",
+                "js/wasm",
+                "wasip1/wasm"
+              ],
+              "runtime_requirements": {
+                "script": "unavailable",
+                "tests": "test_run"
+              }
+            }
           }
         },
         {
@@ -1107,6 +1601,41 @@
             ],
             "count_diagnostic": "N5001",
             "kind_diagnostic": "N5001"
+          },
+          "contract": {
+            "returns": [
+              {
+                "kind": "null"
+              }
+            ],
+            "failures": {
+              "recoverable_codes": [],
+              "recoverable_complete": true,
+              "fatal_categories": [
+                "argument",
+                "resource_limit",
+                "assertion",
+                "runtime_availability"
+              ],
+              "fatal_codes": [
+                "N5001"
+              ]
+            },
+            "capabilities": {
+              "requirements": [],
+              "complete": true
+            },
+            "availability": {
+              "platforms": [
+                "native",
+                "js/wasm",
+                "wasip1/wasm"
+              ],
+              "runtime_requirements": {
+                "script": "unavailable",
+                "tests": "test_run"
+              }
+            }
           }
         },
         {
@@ -1128,6 +1657,41 @@
             ],
             "count_diagnostic": "N5001",
             "kind_diagnostic": "N5001"
+          },
+          "contract": {
+            "returns": [
+              {
+                "kind": "null"
+              }
+            ],
+            "failures": {
+              "recoverable_codes": [],
+              "recoverable_complete": true,
+              "fatal_categories": [
+                "argument",
+                "resource_limit",
+                "assertion",
+                "runtime_availability"
+              ],
+              "fatal_codes": [
+                "N5001"
+              ]
+            },
+            "capabilities": {
+              "requirements": [],
+              "complete": true
+            },
+            "availability": {
+              "platforms": [
+                "native",
+                "js/wasm",
+                "wasip1/wasm"
+              ],
+              "runtime_requirements": {
+                "script": "unavailable",
+                "tests": "test_run"
+              }
+            }
           }
         }
       ]
@@ -1155,6 +1719,35 @@
             ],
             "count_diagnostic": "N3032",
             "kind_diagnostic": "N3032"
+          },
+          "contract": {
+            "returns": [
+              {
+                "kind": "duration"
+              }
+            ],
+            "failures": {
+              "recoverable_codes": [],
+              "recoverable_complete": true,
+              "fatal_categories": [
+                "argument",
+                "resource_limit"
+              ],
+              "fatal_codes": [
+                "N3032"
+              ]
+            },
+            "capabilities": {
+              "requirements": [],
+              "complete": true
+            },
+            "availability": {
+              "platforms": [
+                "native",
+                "js/wasm",
+                "wasip1/wasm"
+              ]
+            }
           }
         },
         {
@@ -1176,6 +1769,35 @@
             ],
             "count_diagnostic": "N3032",
             "kind_diagnostic": "N3032"
+          },
+          "contract": {
+            "returns": [
+              {
+                "kind": "Int"
+              }
+            ],
+            "failures": {
+              "recoverable_codes": [],
+              "recoverable_complete": true,
+              "fatal_categories": [
+                "argument",
+                "resource_limit"
+              ],
+              "fatal_codes": [
+                "N3032"
+              ]
+            },
+            "capabilities": {
+              "requirements": [],
+              "complete": true
+            },
+            "availability": {
+              "platforms": [
+                "native",
+                "js/wasm",
+                "wasip1/wasm"
+              ]
+            }
           }
         },
         {
@@ -1194,6 +1816,43 @@
             ],
             "count_diagnostic": "N3032",
             "kind_diagnostic": "N3032"
+          },
+          "contract": {
+            "returns": [
+              {
+                "kind": "Tuple",
+                "items": [
+                  {
+                    "kind": "Int"
+                  },
+                  {
+                    "kind": "Int"
+                  }
+                ]
+              }
+            ],
+            "failures": {
+              "recoverable_codes": [],
+              "recoverable_complete": true,
+              "fatal_categories": [
+                "argument",
+                "resource_limit"
+              ],
+              "fatal_codes": [
+                "N3032"
+              ]
+            },
+            "capabilities": {
+              "requirements": [],
+              "complete": true
+            },
+            "availability": {
+              "platforms": [
+                "native",
+                "js/wasm",
+                "wasip1/wasm"
+              ]
+            }
           }
         },
         {
@@ -1212,6 +1871,35 @@
             ],
             "count_diagnostic": "N3032",
             "kind_diagnostic": "N3032"
+          },
+          "contract": {
+            "returns": [
+              {
+                "kind": "String"
+              }
+            ],
+            "failures": {
+              "recoverable_codes": [],
+              "recoverable_complete": true,
+              "fatal_categories": [
+                "argument",
+                "resource_limit"
+              ],
+              "fatal_codes": [
+                "N3032"
+              ]
+            },
+            "capabilities": {
+              "requirements": [],
+              "complete": true
+            },
+            "availability": {
+              "platforms": [
+                "native",
+                "js/wasm",
+                "wasip1/wasm"
+              ]
+            }
           }
         },
         {
@@ -1230,6 +1918,35 @@
             ],
             "count_diagnostic": "N3032",
             "kind_diagnostic": "N3032"
+          },
+          "contract": {
+            "returns": [
+              {
+                "kind": "String"
+              }
+            ],
+            "failures": {
+              "recoverable_codes": [],
+              "recoverable_complete": true,
+              "fatal_categories": [
+                "argument",
+                "resource_limit"
+              ],
+              "fatal_codes": [
+                "N3032"
+              ]
+            },
+            "capabilities": {
+              "requirements": [],
+              "complete": true
+            },
+            "availability": {
+              "platforms": [
+                "native",
+                "js/wasm",
+                "wasip1/wasm"
+              ]
+            }
           }
         },
         {
@@ -1244,6 +1961,51 @@
             ],
             "count_diagnostic": "N3032",
             "kind_diagnostic": null
+          },
+          "contract": {
+            "returns": [
+              {
+                "kind": "datetime.Timestamp"
+              }
+            ],
+            "failures": {
+              "recoverable_codes": [],
+              "recoverable_complete": true,
+              "fatal_categories": [
+                "argument",
+                "resource_limit",
+                "capability_denial",
+                "runtime_availability",
+                "invalid_value"
+              ],
+              "fatal_codes": [
+                "N3032",
+                "N3033"
+              ]
+            },
+            "capabilities": {
+              "requirements": [
+                {
+                  "category": "clock.read",
+                  "resource": "wall_clock",
+                  "conditional": false
+                }
+              ],
+              "complete": true
+            },
+            "availability": {
+              "platforms": [
+                "native",
+                "js/wasm",
+                "wasip1/wasm"
+              ],
+              "runtime_requirements": {
+                "native_cli": "explicit_clock_grant",
+                "embedded": "supplied_clock",
+                "tests": "unavailable",
+                "playground": "unavailable"
+              }
+            }
           }
         },
         {
@@ -1262,12 +2024,65 @@
             ],
             "count_diagnostic": "N3032",
             "kind_diagnostic": "N3032"
+          },
+          "contract": {
+            "returns": [
+              {
+                "kind": "datetime.Timestamp"
+              }
+            ],
+            "failures": {
+              "recoverable_codes": [],
+              "recoverable_complete": true,
+              "fatal_categories": [
+                "argument",
+                "resource_limit",
+                "invalid_input"
+              ],
+              "fatal_codes": [
+                "N3032"
+              ]
+            },
+            "capabilities": {
+              "requirements": [],
+              "complete": true
+            },
+            "availability": {
+              "platforms": [
+                "native",
+                "js/wasm",
+                "wasip1/wasm"
+              ]
+            }
           }
         },
         {
           "name": "Timestamp",
           "declaration": "Timestamp",
-          "summary": "An instant with its offset and optional time zone, for use in contracts."
+          "summary": "An instant with its offset and optional time zone, for use in contracts.",
+          "contract": {
+            "returns": [],
+            "failures": {
+              "recoverable_codes": [],
+              "recoverable_complete": true,
+              "fatal_categories": [],
+              "fatal_codes": []
+            },
+            "capabilities": {
+              "requirements": [],
+              "complete": true
+            },
+            "availability": {
+              "platforms": [
+                "native",
+                "js/wasm",
+                "wasip1/wasm"
+              ]
+            },
+            "type_shape": {
+              "kind": "datetime.Timestamp"
+            }
+          }
         },
         {
           "name": "TryParse",
@@ -1285,6 +2100,47 @@
             ],
             "count_diagnostic": "N3032",
             "kind_diagnostic": "N3032"
+          },
+          "contract": {
+            "returns": [
+              {
+                "kind": "Result",
+                "success": {
+                  "kind": "datetime.Timestamp"
+                }
+              }
+            ],
+            "failures": {
+              "recoverable_codes": [
+                "invalid_timestamp",
+                "timestamp_too_long",
+                "unsupported_precision",
+                "unsupported_annotation",
+                "unsupported_leap_second",
+                "timestamp_out_of_range",
+                "unknown_time_zone",
+                "offset_zone_mismatch"
+              ],
+              "recoverable_complete": true,
+              "fatal_categories": [
+                "argument",
+                "resource_limit"
+              ],
+              "fatal_codes": [
+                "N3032"
+              ]
+            },
+            "capabilities": {
+              "requirements": [],
+              "complete": true
+            },
+            "availability": {
+              "platforms": [
+                "native",
+                "js/wasm",
+                "wasip1/wasm"
+              ]
+            }
           }
         }
       ]
@@ -2319,6 +3175,36 @@
             ],
             "count_diagnostic": "N3016",
             "kind_diagnostic": "N3016"
+          },
+          "contract": {
+            "returns": [
+              {
+                "kind": "compiled glob"
+              }
+            ],
+            "failures": {
+              "recoverable_codes": [],
+              "recoverable_complete": true,
+              "fatal_categories": [
+                "argument",
+                "resource_limit",
+                "invalid_input"
+              ],
+              "fatal_codes": [
+                "N3016"
+              ]
+            },
+            "capabilities": {
+              "requirements": [],
+              "complete": true
+            },
+            "availability": {
+              "platforms": [
+                "native",
+                "js/wasm",
+                "wasip1/wasm"
+              ]
+            }
           }
         },
         {
@@ -2340,6 +3226,35 @@
             ],
             "count_diagnostic": "N3016",
             "kind_diagnostic": "N3016"
+          },
+          "contract": {
+            "returns": [
+              {
+                "kind": "Bool"
+              }
+            ],
+            "failures": {
+              "recoverable_codes": [],
+              "recoverable_complete": true,
+              "fatal_categories": [
+                "argument",
+                "resource_limit"
+              ],
+              "fatal_codes": [
+                "N3016"
+              ]
+            },
+            "capabilities": {
+              "requirements": [],
+              "complete": true
+            },
+            "availability": {
+              "platforms": [
+                "native",
+                "js/wasm",
+                "wasip1/wasm"
+              ]
+            }
           }
         },
         {
@@ -2358,6 +3273,40 @@
             ],
             "count_diagnostic": "N3016",
             "kind_diagnostic": "N3016"
+          },
+          "contract": {
+            "returns": [
+              {
+                "kind": "Result",
+                "success": {
+                  "kind": "compiled glob"
+                }
+              }
+            ],
+            "failures": {
+              "recoverable_codes": [
+                "invalid_pattern"
+              ],
+              "recoverable_complete": true,
+              "fatal_categories": [
+                "argument",
+                "resource_limit"
+              ],
+              "fatal_codes": [
+                "N3016"
+              ]
+            },
+            "capabilities": {
+              "requirements": [],
+              "complete": true
+            },
+            "availability": {
+              "platforms": [
+                "native",
+                "js/wasm",
+                "wasip1/wasm"
+              ]
+            }
           }
         }
       ]
@@ -2432,6 +3381,35 @@
             ],
             "count_diagnostic": "N3014",
             "kind_diagnostic": "N3014"
+          },
+          "contract": {
+            "returns": [
+              {
+                "kind": "Bool"
+              }
+            ],
+            "failures": {
+              "recoverable_codes": [],
+              "recoverable_complete": true,
+              "fatal_categories": [
+                "argument",
+                "resource_limit"
+              ],
+              "fatal_codes": [
+                "N3014"
+              ]
+            },
+            "capabilities": {
+              "requirements": [],
+              "complete": true
+            },
+            "availability": {
+              "platforms": [
+                "native",
+                "js/wasm",
+                "wasip1/wasm"
+              ]
+            }
           }
         },
         {
@@ -2451,6 +3429,36 @@
             ],
             "count_diagnostic": "N3018",
             "kind_diagnostic": "N3018"
+          },
+          "contract": {
+            "returns": [
+              {
+                "kind": "String"
+              }
+            ],
+            "failures": {
+              "recoverable_codes": [],
+              "recoverable_complete": true,
+              "fatal_categories": [
+                "argument",
+                "resource_limit",
+                "invalid_value"
+              ],
+              "fatal_codes": [
+                "N3018"
+              ]
+            },
+            "capabilities": {
+              "requirements": [],
+              "complete": true
+            },
+            "availability": {
+              "platforms": [
+                "native",
+                "js/wasm",
+                "wasip1/wasm"
+              ]
+            }
           }
         },
         {
@@ -2473,6 +3481,35 @@
             ],
             "count_diagnostic": "N3014",
             "kind_diagnostic": "N3014"
+          },
+          "contract": {
+            "returns": [
+              {
+                "kind": "Bool"
+              }
+            ],
+            "failures": {
+              "recoverable_codes": [],
+              "recoverable_complete": true,
+              "fatal_categories": [
+                "argument",
+                "resource_limit"
+              ],
+              "fatal_codes": [
+                "N3014"
+              ]
+            },
+            "capabilities": {
+              "requirements": [],
+              "complete": true
+            },
+            "availability": {
+              "platforms": [
+                "native",
+                "js/wasm",
+                "wasip1/wasm"
+              ]
+            }
           }
         },
         {
@@ -2495,6 +3532,35 @@
             ],
             "count_diagnostic": "N3014",
             "kind_diagnostic": "N3014"
+          },
+          "contract": {
+            "returns": [
+              {
+                "kind": "Bool"
+              }
+            ],
+            "failures": {
+              "recoverable_codes": [],
+              "recoverable_complete": true,
+              "fatal_categories": [
+                "argument",
+                "resource_limit"
+              ],
+              "fatal_codes": [
+                "N3014"
+              ]
+            },
+            "capabilities": {
+              "requirements": [],
+              "complete": true
+            },
+            "availability": {
+              "platforms": [
+                "native",
+                "js/wasm",
+                "wasip1/wasm"
+              ]
+            }
           }
         },
         {
@@ -2517,6 +3583,35 @@
             ],
             "count_diagnostic": "N3014",
             "kind_diagnostic": "N3014"
+          },
+          "contract": {
+            "returns": [
+              {
+                "kind": "Bool"
+              }
+            ],
+            "failures": {
+              "recoverable_codes": [],
+              "recoverable_complete": true,
+              "fatal_categories": [
+                "argument",
+                "resource_limit"
+              ],
+              "fatal_codes": [
+                "N3014"
+              ]
+            },
+            "capabilities": {
+              "requirements": [],
+              "complete": true
+            },
+            "availability": {
+              "platforms": [
+                "native",
+                "js/wasm",
+                "wasip1/wasm"
+              ]
+            }
           }
         },
         {
@@ -2536,6 +3631,35 @@
             ],
             "count_diagnostic": "N3014",
             "kind_diagnostic": "N3014"
+          },
+          "contract": {
+            "returns": [
+              {
+                "kind": "Bool"
+              }
+            ],
+            "failures": {
+              "recoverable_codes": [],
+              "recoverable_complete": true,
+              "fatal_categories": [
+                "argument",
+                "resource_limit"
+              ],
+              "fatal_codes": [
+                "N3014"
+              ]
+            },
+            "capabilities": {
+              "requirements": [],
+              "complete": true
+            },
+            "availability": {
+              "platforms": [
+                "native",
+                "js/wasm",
+                "wasip1/wasm"
+              ]
+            }
           }
         },
         {
@@ -2558,6 +3682,36 @@
             ],
             "count_diagnostic": "N3012",
             "kind_diagnostic": "N3012"
+          },
+          "contract": {
+            "returns": [
+              {
+                "kind": "String"
+              }
+            ],
+            "failures": {
+              "recoverable_codes": [],
+              "recoverable_complete": true,
+              "fatal_categories": [
+                "argument",
+                "resource_limit",
+                "invalid_value"
+              ],
+              "fatal_codes": [
+                "N3012"
+              ]
+            },
+            "capabilities": {
+              "requirements": [],
+              "complete": true
+            },
+            "availability": {
+              "platforms": [
+                "native",
+                "js/wasm",
+                "wasip1/wasm"
+              ]
+            }
           }
         },
         {
@@ -2576,6 +3730,55 @@
             ],
             "count_diagnostic": null,
             "kind_diagnostic": null
+          },
+          "contract": {
+            "returns": [
+              {
+                "kind": "text line stream",
+                "element": {
+                  "kind": "String"
+                }
+              }
+            ],
+            "failures": {
+              "recoverable_codes": [],
+              "recoverable_complete": true,
+              "fatal_categories": [
+                "argument",
+                "resource_limit",
+                "capability_denial",
+                "path_confinement",
+                "invalid_input"
+              ],
+              "fatal_codes": [
+                "N3024",
+                "N3020",
+                "N3023"
+              ]
+            },
+            "capabilities": {
+              "requirements": [
+                {
+                  "category": "fs.read",
+                  "argument_index": 0,
+                  "resource": "relative_file",
+                  "conditional": false
+                }
+              ],
+              "complete": true
+            },
+            "availability": {
+              "platforms": [
+                "native",
+                "js/wasm",
+                "wasip1/wasm"
+              ],
+              "runtime_requirements": {
+                "native_cli": "exact_read_grant",
+                "embedded": "restricted_ReadFS",
+                "playground": "virtual_files_only"
+              }
+            }
           }
         },
         {
@@ -2594,6 +3797,52 @@
             ],
             "count_diagnostic": null,
             "kind_diagnostic": null
+          },
+          "contract": {
+            "returns": [
+              {
+                "kind": "String"
+              }
+            ],
+            "failures": {
+              "recoverable_codes": [],
+              "recoverable_complete": true,
+              "fatal_categories": [
+                "argument",
+                "resource_limit",
+                "capability_denial",
+                "path_confinement",
+                "invalid_input"
+              ],
+              "fatal_codes": [
+                "N3024",
+                "N3020",
+                "N3023"
+              ]
+            },
+            "capabilities": {
+              "requirements": [
+                {
+                  "category": "fs.read",
+                  "argument_index": 0,
+                  "resource": "relative_file",
+                  "conditional": false
+                }
+              ],
+              "complete": true
+            },
+            "availability": {
+              "platforms": [
+                "native",
+                "js/wasm",
+                "wasip1/wasm"
+              ],
+              "runtime_requirements": {
+                "native_cli": "exact_read_grant",
+                "embedded": "restricted_ReadFS",
+                "playground": "virtual_files_only"
+              }
+            }
           }
         },
         {
@@ -2613,6 +3862,33 @@
             ],
             "count_diagnostic": null,
             "kind_diagnostic": null
+          },
+          "contract": {
+            "returns": [
+              {
+                "kind": "String"
+              }
+            ],
+            "failures": {
+              "recoverable_codes": [],
+              "recoverable_complete": true,
+              "fatal_categories": [
+                "argument",
+                "resource_limit"
+              ],
+              "fatal_codes": []
+            },
+            "capabilities": {
+              "requirements": [],
+              "complete": true
+            },
+            "availability": {
+              "platforms": [
+                "native",
+                "js/wasm",
+                "wasip1/wasm"
+              ]
+            }
           }
         },
         {
@@ -2631,6 +3907,36 @@
             ],
             "count_diagnostic": "N3017",
             "kind_diagnostic": "N3017"
+          },
+          "contract": {
+            "returns": [
+              {
+                "kind": "text replacer"
+              }
+            ],
+            "failures": {
+              "recoverable_codes": [],
+              "recoverable_complete": true,
+              "fatal_categories": [
+                "argument",
+                "resource_limit",
+                "invalid_value"
+              ],
+              "fatal_codes": [
+                "N3017"
+              ]
+            },
+            "capabilities": {
+              "requirements": [],
+              "complete": true
+            },
+            "availability": {
+              "platforms": [
+                "native",
+                "js/wasm",
+                "wasip1/wasm"
+              ]
+            }
           }
         },
         {
@@ -2645,6 +3951,51 @@
             ],
             "count_diagnostic": "N3013",
             "kind_diagnostic": null
+          },
+          "contract": {
+            "returns": [
+              {
+                "kind": "String"
+              }
+            ],
+            "failures": {
+              "recoverable_codes": [],
+              "recoverable_complete": true,
+              "fatal_categories": [
+                "argument",
+                "resource_limit",
+                "runtime_availability",
+                "invalid_input"
+              ],
+              "fatal_codes": [
+                "N3013"
+              ]
+            },
+            "capabilities": {
+              "requirements": [
+                {
+                  "category": "stdin.read",
+                  "resource": "stdin",
+                  "conditional": false
+                }
+              ],
+              "complete": true
+            },
+            "availability": {
+              "platforms": [
+                "native",
+                "js/wasm",
+                "wasip1/wasm"
+              ],
+              "runtime_requirements": {
+                "native": "run_with_stdin",
+                "playground": "unavailable",
+                "wasi": "unavailable",
+                "tests": "unavailable",
+                "embedded": "unavailable",
+                "repl": "unavailable"
+              }
+            }
           }
         },
         {
@@ -2667,6 +4018,36 @@
             ],
             "count_diagnostic": "N3007",
             "kind_diagnostic": "N3007"
+          },
+          "contract": {
+            "returns": [
+              {
+                "kind": "String"
+              }
+            ],
+            "failures": {
+              "recoverable_codes": [],
+              "recoverable_complete": true,
+              "fatal_categories": [
+                "argument",
+                "resource_limit",
+                "invalid_value"
+              ],
+              "fatal_codes": [
+                "N3007"
+              ]
+            },
+            "capabilities": {
+              "requirements": [],
+              "complete": true
+            },
+            "availability": {
+              "platforms": [
+                "native",
+                "js/wasm",
+                "wasip1/wasm"
+              ]
+            }
           }
         },
         {
@@ -2688,6 +4069,35 @@
             ],
             "count_diagnostic": "N3017",
             "kind_diagnostic": "N3017"
+          },
+          "contract": {
+            "returns": [
+              {
+                "kind": "String"
+              }
+            ],
+            "failures": {
+              "recoverable_codes": [],
+              "recoverable_complete": true,
+              "fatal_categories": [
+                "argument",
+                "resource_limit"
+              ],
+              "fatal_codes": [
+                "N3017"
+              ]
+            },
+            "capabilities": {
+              "requirements": [],
+              "complete": true
+            },
+            "availability": {
+              "platforms": [
+                "native",
+                "js/wasm",
+                "wasip1/wasm"
+              ]
+            }
           }
         },
         {
@@ -2756,6 +4166,54 @@
             ],
             "count_diagnostic": "N3013",
             "kind_diagnostic": null
+          },
+          "contract": {
+            "returns": [
+              {
+                "kind": "text line stream",
+                "element": {
+                  "kind": "String"
+                }
+              }
+            ],
+            "failures": {
+              "recoverable_codes": [],
+              "recoverable_complete": true,
+              "fatal_categories": [
+                "argument",
+                "resource_limit",
+                "runtime_availability",
+                "invalid_input"
+              ],
+              "fatal_codes": [
+                "N3013"
+              ]
+            },
+            "capabilities": {
+              "requirements": [
+                {
+                  "category": "stdin.read",
+                  "resource": "stdin",
+                  "conditional": false
+                }
+              ],
+              "complete": true
+            },
+            "availability": {
+              "platforms": [
+                "native",
+                "js/wasm",
+                "wasip1/wasm"
+              ],
+              "runtime_requirements": {
+                "native": "run_with_stdin",
+                "playground": "unavailable",
+                "wasi": "unavailable",
+                "tests": "unavailable",
+                "embedded": "unavailable",
+                "repl": "unavailable"
+              }
+            }
           }
         },
         {
@@ -2775,6 +4233,35 @@
             ],
             "count_diagnostic": "N3011",
             "kind_diagnostic": "N3011"
+          },
+          "contract": {
+            "returns": [
+              {
+                "kind": "String"
+              }
+            ],
+            "failures": {
+              "recoverable_codes": [],
+              "recoverable_complete": true,
+              "fatal_categories": [
+                "argument",
+                "resource_limit"
+              ],
+              "fatal_codes": [
+                "N3011"
+              ]
+            },
+            "capabilities": {
+              "requirements": [],
+              "complete": true
+            },
+            "availability": {
+              "platforms": [
+                "native",
+                "js/wasm",
+                "wasip1/wasm"
+              ]
+            }
           }
         },
         {
@@ -2865,6 +4352,60 @@
             ],
             "count_diagnostic": null,
             "kind_diagnostic": null
+          },
+          "contract": {
+            "returns": [
+              {
+                "kind": "text result stream",
+                "element": {
+                  "kind": "Result",
+                  "success": {
+                    "kind": "String"
+                  }
+                }
+              }
+            ],
+            "failures": {
+              "recoverable_codes": [
+                "not_found",
+                "io_error",
+                "invalid_utf8"
+              ],
+              "recoverable_complete": true,
+              "fatal_categories": [
+                "argument",
+                "resource_limit",
+                "capability_denial",
+                "path_confinement"
+              ],
+              "fatal_codes": [
+                "N3024",
+                "N3020"
+              ]
+            },
+            "capabilities": {
+              "requirements": [
+                {
+                  "category": "fs.read",
+                  "argument_index": 0,
+                  "resource": "relative_file",
+                  "conditional": false
+                }
+              ],
+              "complete": true
+            },
+            "availability": {
+              "platforms": [
+                "native",
+                "js/wasm",
+                "wasip1/wasm"
+              ],
+              "runtime_requirements": {
+                "native_cli": "exact_read_grant",
+                "embedded": "restricted_ReadFS",
+                "playground": "virtual_files_only"
+              }
+            }
           }
         },
         {
@@ -2952,6 +4493,40 @@
             ],
             "count_diagnostic": "N3017",
             "kind_diagnostic": "N3017"
+          },
+          "contract": {
+            "returns": [
+              {
+                "kind": "Result",
+                "success": {
+                  "kind": "text replacer"
+                }
+              }
+            ],
+            "failures": {
+              "recoverable_codes": [
+                "invalid_rule"
+              ],
+              "recoverable_complete": true,
+              "fatal_categories": [
+                "argument",
+                "resource_limit"
+              ],
+              "fatal_codes": [
+                "N3017"
+              ]
+            },
+            "capabilities": {
+              "requirements": [],
+              "complete": true
+            },
+            "availability": {
+              "platforms": [
+                "native",
+                "js/wasm",
+                "wasip1/wasm"
+              ]
+            }
           }
         },
         {
@@ -2973,6 +4548,62 @@
             ],
             "count_diagnostic": null,
             "kind_diagnostic": null
+          },
+          "contract": {
+            "returns": [
+              {
+                "kind": "Dict",
+                "element": {
+                  "kind": "Int"
+                }
+              }
+            ],
+            "failures": {
+              "recoverable_codes": [],
+              "recoverable_complete": true,
+              "fatal_categories": [
+                "argument",
+                "resource_limit",
+                "invalid_value",
+                "invalid_input",
+                "capability_denial",
+                "path_confinement",
+                "runtime_availability"
+              ],
+              "fatal_codes": [
+                "N3024",
+                "N3020",
+                "N3023",
+                "N3013"
+              ]
+            },
+            "capabilities": {
+              "requirements": [
+                {
+                  "category": "fs.read",
+                  "argument_index": 0,
+                  "resource": "line_stream_file",
+                  "conditional": true
+                },
+                {
+                  "category": "stdin.read",
+                  "argument_index": 0,
+                  "resource": "line_stream_stdin",
+                  "conditional": true
+                }
+              ],
+              "complete": true
+            },
+            "availability": {
+              "platforms": [
+                "native",
+                "js/wasm",
+                "wasip1/wasm"
+              ],
+              "runtime_requirements": {
+                "stdin": "native_script_only"
+              }
+            }
           }
         },
         {
@@ -2991,6 +4622,36 @@
             ],
             "count_diagnostic": null,
             "kind_diagnostic": null
+          },
+          "contract": {
+            "returns": [
+              {
+                "kind": "List",
+                "element": {
+                  "kind": "String"
+                }
+              }
+            ],
+            "failures": {
+              "recoverable_codes": [],
+              "recoverable_complete": true,
+              "fatal_categories": [
+                "argument",
+                "resource_limit"
+              ],
+              "fatal_codes": []
+            },
+            "capabilities": {
+              "requirements": [],
+              "complete": true
+            },
+            "availability": {
+              "platforms": [
+                "native",
+                "js/wasm",
+                "wasip1/wasm"
+              ]
+            }
           }
         },
         {
@@ -3010,6 +4671,37 @@
             ],
             "count_diagnostic": "N3025",
             "kind_diagnostic": "N3038"
+          },
+          "contract": {
+            "returns": [
+              {
+                "kind": "Int"
+              }
+            ],
+            "failures": {
+              "recoverable_codes": [],
+              "recoverable_complete": true,
+              "fatal_categories": [
+                "argument",
+                "resource_limit",
+                "invalid_value"
+              ],
+              "fatal_codes": [
+                "N3025",
+                "N3038"
+              ]
+            },
+            "capabilities": {
+              "requirements": [],
+              "complete": true
+            },
+            "availability": {
+              "platforms": [
+                "native",
+                "js/wasm",
+                "wasip1/wasm"
+              ]
+            }
           }
         },
         {
@@ -3029,6 +4721,37 @@
             ],
             "count_diagnostic": "N3025",
             "kind_diagnostic": "N3038"
+          },
+          "contract": {
+            "returns": [
+              {
+                "kind": "String"
+              }
+            ],
+            "failures": {
+              "recoverable_codes": [],
+              "recoverable_complete": true,
+              "fatal_categories": [
+                "argument",
+                "resource_limit",
+                "invalid_value"
+              ],
+              "fatal_codes": [
+                "N3025",
+                "N3038"
+              ]
+            },
+            "capabilities": {
+              "requirements": [],
+              "complete": true
+            },
+            "availability": {
+              "platforms": [
+                "native",
+                "js/wasm",
+                "wasip1/wasm"
+              ]
+            }
           }
         },
         {
@@ -3047,6 +4770,41 @@
             ],
             "count_diagnostic": "N3025",
             "kind_diagnostic": "N3038"
+          },
+          "contract": {
+            "returns": [
+              {
+                "kind": "Result",
+                "success": {
+                  "kind": "Int"
+                }
+              }
+            ],
+            "failures": {
+              "recoverable_codes": [
+                "invalid_code_point_count"
+              ],
+              "recoverable_complete": true,
+              "fatal_categories": [
+                "argument",
+                "resource_limit"
+              ],
+              "fatal_codes": [
+                "N3025",
+                "N3038"
+              ]
+            },
+            "capabilities": {
+              "requirements": [],
+              "complete": true
+            },
+            "availability": {
+              "platforms": [
+                "native",
+                "js/wasm",
+                "wasip1/wasm"
+              ]
+            }
           }
         },
         {
@@ -3065,6 +4823,41 @@
             ],
             "count_diagnostic": "N3025",
             "kind_diagnostic": "N3038"
+          },
+          "contract": {
+            "returns": [
+              {
+                "kind": "Result",
+                "success": {
+                  "kind": "String"
+                }
+              }
+            ],
+            "failures": {
+              "recoverable_codes": [
+                "invalid_code_point"
+              ],
+              "recoverable_complete": true,
+              "fatal_categories": [
+                "argument",
+                "resource_limit"
+              ],
+              "fatal_codes": [
+                "N3025",
+                "N3038"
+              ]
+            },
+            "capabilities": {
+              "requirements": [],
+              "complete": true
+            },
+            "availability": {
+              "platforms": [
+                "native",
+                "js/wasm",
+                "wasip1/wasm"
+              ]
+            }
           }
         }
       ]
@@ -3090,6 +4883,44 @@
             ],
             "count_diagnostic": "N3003",
             "kind_diagnostic": "N3003"
+          },
+          "contract": {
+            "returns": [
+              {
+                "kind": "union",
+                "options": [
+                  {
+                    "kind": "Int"
+                  },
+                  {
+                    "kind": "Float"
+                  }
+                ]
+              }
+            ],
+            "failures": {
+              "recoverable_codes": [],
+              "recoverable_complete": true,
+              "fatal_categories": [
+                "argument",
+                "resource_limit",
+                "invalid_value"
+              ],
+              "fatal_codes": [
+                "N3003"
+              ]
+            },
+            "capabilities": {
+              "requirements": [],
+              "complete": true
+            },
+            "availability": {
+              "platforms": [
+                "native",
+                "js/wasm",
+                "wasip1/wasm"
+              ]
+            }
           }
         },
         {
@@ -3109,6 +4940,36 @@
             ],
             "count_diagnostic": "N3003",
             "kind_diagnostic": "N3003"
+          },
+          "contract": {
+            "returns": [
+              {
+                "kind": "Int"
+              }
+            ],
+            "failures": {
+              "recoverable_codes": [],
+              "recoverable_complete": true,
+              "fatal_categories": [
+                "argument",
+                "resource_limit",
+                "invalid_value"
+              ],
+              "fatal_codes": [
+                "N3003"
+              ]
+            },
+            "capabilities": {
+              "requirements": [],
+              "complete": true
+            },
+            "availability": {
+              "platforms": [
+                "native",
+                "js/wasm",
+                "wasip1/wasm"
+              ]
+            }
           }
         },
         {
@@ -3128,6 +4989,36 @@
             ],
             "count_diagnostic": "N3003",
             "kind_diagnostic": "N3003"
+          },
+          "contract": {
+            "returns": [
+              {
+                "kind": "Int"
+              }
+            ],
+            "failures": {
+              "recoverable_codes": [],
+              "recoverable_complete": true,
+              "fatal_categories": [
+                "argument",
+                "resource_limit",
+                "invalid_value"
+              ],
+              "fatal_codes": [
+                "N3003"
+              ]
+            },
+            "capabilities": {
+              "requirements": [],
+              "complete": true
+            },
+            "availability": {
+              "platforms": [
+                "native",
+                "js/wasm",
+                "wasip1/wasm"
+              ]
+            }
           }
         },
         {
@@ -3157,6 +5048,38 @@
             ],
             "count_diagnostic": "N3003",
             "kind_diagnostic": "N3003"
+          },
+          "contract": {
+            "returns": [
+              {
+                "kind": "Int"
+              },
+              {
+                "kind": "Float"
+              }
+            ],
+            "failures": {
+              "recoverable_codes": [],
+              "recoverable_complete": true,
+              "fatal_categories": [
+                "argument",
+                "resource_limit"
+              ],
+              "fatal_codes": [
+                "N3003"
+              ]
+            },
+            "capabilities": {
+              "requirements": [],
+              "complete": true
+            },
+            "availability": {
+              "platforms": [
+                "native",
+                "js/wasm",
+                "wasip1/wasm"
+              ]
+            }
           }
         },
         {
@@ -3235,6 +5158,36 @@
             ],
             "count_diagnostic": "N3003",
             "kind_diagnostic": "N3003"
+          },
+          "contract": {
+            "returns": [
+              {
+                "kind": "Float"
+              }
+            ],
+            "failures": {
+              "recoverable_codes": [],
+              "recoverable_complete": true,
+              "fatal_categories": [
+                "argument",
+                "resource_limit",
+                "invalid_value"
+              ],
+              "fatal_codes": [
+                "N3003"
+              ]
+            },
+            "capabilities": {
+              "requirements": [],
+              "complete": true
+            },
+            "availability": {
+              "platforms": [
+                "native",
+                "js/wasm",
+                "wasip1/wasm"
+              ]
+            }
           }
         },
         {
@@ -3253,6 +5206,36 @@
             ],
             "count_diagnostic": "N3003",
             "kind_diagnostic": "N3003"
+          },
+          "contract": {
+            "returns": [
+              {
+                "kind": "Float"
+              }
+            ],
+            "failures": {
+              "recoverable_codes": [],
+              "recoverable_complete": true,
+              "fatal_categories": [
+                "argument",
+                "resource_limit",
+                "invalid_value"
+              ],
+              "fatal_codes": [
+                "N3003"
+              ]
+            },
+            "capabilities": {
+              "requirements": [],
+              "complete": true
+            },
+            "availability": {
+              "platforms": [
+                "native",
+                "js/wasm",
+                "wasip1/wasm"
+              ]
+            }
           }
         },
         {
@@ -3271,6 +5254,36 @@
             ],
             "count_diagnostic": "N3003",
             "kind_diagnostic": "N3003"
+          },
+          "contract": {
+            "returns": [
+              {
+                "kind": "Int"
+              }
+            ],
+            "failures": {
+              "recoverable_codes": [],
+              "recoverable_complete": true,
+              "fatal_categories": [
+                "argument",
+                "resource_limit",
+                "invalid_value"
+              ],
+              "fatal_codes": [
+                "N3003"
+              ]
+            },
+            "capabilities": {
+              "requirements": [],
+              "complete": true
+            },
+            "availability": {
+              "platforms": [
+                "native",
+                "js/wasm",
+                "wasip1/wasm"
+              ]
+            }
           }
         },
         {
@@ -3290,6 +5303,36 @@
             ],
             "count_diagnostic": "N3003",
             "kind_diagnostic": "N3003"
+          },
+          "contract": {
+            "returns": [
+              {
+                "kind": "Int"
+              }
+            ],
+            "failures": {
+              "recoverable_codes": [],
+              "recoverable_complete": true,
+              "fatal_categories": [
+                "argument",
+                "resource_limit",
+                "invalid_value"
+              ],
+              "fatal_codes": [
+                "N3003"
+              ]
+            },
+            "capabilities": {
+              "requirements": [],
+              "complete": true
+            },
+            "availability": {
+              "platforms": [
+                "native",
+                "js/wasm",
+                "wasip1/wasm"
+              ]
+            }
           }
         },
         {
@@ -3309,6 +5352,48 @@
             ],
             "count_diagnostic": "N3003",
             "kind_diagnostic": "N3003"
+          },
+          "contract": {
+            "returns": [
+              {
+                "kind": "Result",
+                "success": {
+                  "kind": "union",
+                  "options": [
+                    {
+                      "kind": "Int"
+                    },
+                    {
+                      "kind": "Float"
+                    }
+                  ]
+                }
+              }
+            ],
+            "failures": {
+              "recoverable_codes": [
+                "out_of_range"
+              ],
+              "recoverable_complete": true,
+              "fatal_categories": [
+                "argument",
+                "resource_limit"
+              ],
+              "fatal_codes": [
+                "N3003"
+              ]
+            },
+            "capabilities": {
+              "requirements": [],
+              "complete": true
+            },
+            "availability": {
+              "platforms": [
+                "native",
+                "js/wasm",
+                "wasip1/wasm"
+              ]
+            }
           }
         },
         {
@@ -3328,6 +5413,40 @@
             ],
             "count_diagnostic": "N3003",
             "kind_diagnostic": "N3003"
+          },
+          "contract": {
+            "returns": [
+              {
+                "kind": "Result",
+                "success": {
+                  "kind": "Int"
+                }
+              }
+            ],
+            "failures": {
+              "recoverable_codes": [
+                "out_of_range"
+              ],
+              "recoverable_complete": true,
+              "fatal_categories": [
+                "argument",
+                "resource_limit"
+              ],
+              "fatal_codes": [
+                "N3003"
+              ]
+            },
+            "capabilities": {
+              "requirements": [],
+              "complete": true
+            },
+            "availability": {
+              "platforms": [
+                "native",
+                "js/wasm",
+                "wasip1/wasm"
+              ]
+            }
           }
         },
         {
@@ -3347,6 +5466,40 @@
             ],
             "count_diagnostic": "N3003",
             "kind_diagnostic": "N3003"
+          },
+          "contract": {
+            "returns": [
+              {
+                "kind": "Result",
+                "success": {
+                  "kind": "Int"
+                }
+              }
+            ],
+            "failures": {
+              "recoverable_codes": [
+                "out_of_range"
+              ],
+              "recoverable_complete": true,
+              "fatal_categories": [
+                "argument",
+                "resource_limit"
+              ],
+              "fatal_codes": [
+                "N3003"
+              ]
+            },
+            "capabilities": {
+              "requirements": [],
+              "complete": true
+            },
+            "availability": {
+              "platforms": [
+                "native",
+                "js/wasm",
+                "wasip1/wasm"
+              ]
+            }
           }
         },
         {
@@ -3366,6 +5519,40 @@
             ],
             "count_diagnostic": "N3003",
             "kind_diagnostic": "N3003"
+          },
+          "contract": {
+            "returns": [
+              {
+                "kind": "Result",
+                "success": {
+                  "kind": "Int"
+                }
+              }
+            ],
+            "failures": {
+              "recoverable_codes": [
+                "out_of_range"
+              ],
+              "recoverable_complete": true,
+              "fatal_categories": [
+                "argument",
+                "resource_limit"
+              ],
+              "fatal_codes": [
+                "N3003"
+              ]
+            },
+            "capabilities": {
+              "requirements": [],
+              "complete": true
+            },
+            "availability": {
+              "platforms": [
+                "native",
+                "js/wasm",
+                "wasip1/wasm"
+              ]
+            }
           }
         }
       ]
@@ -3390,6 +5577,63 @@
             ],
             "count_diagnostic": null,
             "kind_diagnostic": null
+          },
+          "contract": {
+            "returns": [
+              {
+                "kind": "Result",
+                "success": {
+                  "kind": "json_value"
+                }
+              }
+            ],
+            "failures": {
+              "recoverable_codes": [
+                "invalid_url",
+                "redirect",
+                "http_status",
+                "response_too_large",
+                "timeout",
+                "request_failed",
+                "invalid_json"
+              ],
+              "recoverable_complete": true,
+              "fatal_categories": [
+                "argument",
+                "resource_limit",
+                "capability_denial",
+                "runtime_availability"
+              ],
+              "fatal_codes": [
+                "N3004",
+                "N5002"
+              ]
+            },
+            "capabilities": {
+              "requirements": [
+                {
+                  "category": "net.https",
+                  "argument_index": 0,
+                  "resource": "https_host",
+                  "conditional": true
+                }
+              ],
+              "complete": true
+            },
+            "availability": {
+              "platforms": [
+                "native",
+                "js/wasm",
+                "wasip1/wasm"
+              ],
+              "runtime_requirements": {
+                "native_cli": "https_grant",
+                "embedded": "host_policy",
+                "tests": "declared_fixture",
+                "playground": "no_live_network",
+                "wasi": "no_live_network"
+              }
+            }
           }
         }
       ]
@@ -3410,6 +5654,36 @@
             ],
             "count_diagnostic": null,
             "kind_diagnostic": null
+          },
+          "contract": {
+            "returns": [
+              {
+                "kind": "List",
+                "element": {
+                  "kind": "String"
+                }
+              }
+            ],
+            "failures": {
+              "recoverable_codes": [],
+              "recoverable_complete": true,
+              "fatal_categories": [
+                "argument",
+                "resource_limit"
+              ],
+              "fatal_codes": []
+            },
+            "capabilities": {
+              "requirements": [],
+              "complete": true
+            },
+            "availability": {
+              "platforms": [
+                "native",
+                "js/wasm",
+                "wasip1/wasm"
+              ]
+            }
           }
         },
         {
@@ -3428,6 +5702,36 @@
             ],
             "count_diagnostic": null,
             "kind_diagnostic": null
+          },
+          "contract": {
+            "returns": [
+              {
+                "kind": "never"
+              }
+            ],
+            "failures": {
+              "recoverable_codes": [],
+              "recoverable_complete": true,
+              "fatal_categories": [
+                "argument",
+                "resource_limit",
+                "program_failure"
+              ],
+              "fatal_codes": [
+                "N4001"
+              ]
+            },
+            "capabilities": {
+              "requirements": [],
+              "complete": true
+            },
+            "availability": {
+              "platforms": [
+                "native",
+                "js/wasm",
+                "wasip1/wasm"
+              ]
+            }
           }
         }
       ]
@@ -3452,6 +5756,54 @@
             ],
             "count_diagnostic": "N3015",
             "kind_diagnostic": "N3015"
+          },
+          "contract": {
+            "returns": [
+              {
+                "kind": "Result",
+                "success": {
+                  "kind": "String"
+                }
+              }
+            ],
+            "failures": {
+              "recoverable_codes": [
+                "not_found"
+              ],
+              "recoverable_complete": true,
+              "fatal_categories": [
+                "argument",
+                "resource_limit",
+                "capability_denial",
+                "runtime_availability"
+              ],
+              "fatal_codes": [
+                "N3015"
+              ]
+            },
+            "capabilities": {
+              "requirements": [
+                {
+                  "category": "env.read",
+                  "argument_index": 0,
+                  "resource": "variable_name",
+                  "conditional": false
+                }
+              ],
+              "complete": true
+            },
+            "availability": {
+              "platforms": [
+                "native",
+                "js/wasm",
+                "wasip1/wasm"
+              ],
+              "runtime_requirements": {
+                "native_cli": "exact_env_grant",
+                "embedded": "unavailable",
+                "playground": "unavailable"
+              }
+            }
           }
         }
       ]
@@ -3479,6 +5831,36 @@
             ],
             "count_diagnostic": "N3008",
             "kind_diagnostic": "N3008"
+          },
+          "contract": {
+            "returns": [
+              {
+                "kind": "Int"
+              }
+            ],
+            "failures": {
+              "recoverable_codes": [],
+              "recoverable_complete": true,
+              "fatal_categories": [
+                "argument",
+                "resource_limit",
+                "invalid_value"
+              ],
+              "fatal_codes": [
+                "N3008"
+              ]
+            },
+            "capabilities": {
+              "requirements": [],
+              "complete": true
+            },
+            "availability": {
+              "platforms": [
+                "native",
+                "js/wasm",
+                "wasip1/wasm"
+              ]
+            }
           }
         },
         {
@@ -3497,6 +5879,35 @@
             ],
             "count_diagnostic": "N3008",
             "kind_diagnostic": "N3008"
+          },
+          "contract": {
+            "returns": [
+              {
+                "kind": "random generator"
+              }
+            ],
+            "failures": {
+              "recoverable_codes": [],
+              "recoverable_complete": true,
+              "fatal_categories": [
+                "argument",
+                "resource_limit"
+              ],
+              "fatal_codes": [
+                "N3008"
+              ]
+            },
+            "capabilities": {
+              "requirements": [],
+              "complete": true
+            },
+            "availability": {
+              "platforms": [
+                "native",
+                "js/wasm",
+                "wasip1/wasm"
+              ]
+            }
           }
         },
         {
@@ -3511,6 +5922,48 @@
             ],
             "count_diagnostic": "N3008",
             "kind_diagnostic": null
+          },
+          "contract": {
+            "returns": [
+              {
+                "kind": "Int"
+              }
+            ],
+            "failures": {
+              "recoverable_codes": [],
+              "recoverable_complete": true,
+              "fatal_categories": [
+                "argument",
+                "resource_limit",
+                "runtime_availability",
+                "invalid_input"
+              ],
+              "fatal_codes": [
+                "N3008"
+              ]
+            },
+            "capabilities": {
+              "requirements": [
+                {
+                  "category": "random.read",
+                  "resource": "system_entropy",
+                  "conditional": false
+                }
+              ],
+              "complete": true
+            },
+            "availability": {
+              "platforms": [
+                "native",
+                "js/wasm",
+                "wasip1/wasm"
+              ],
+              "runtime_requirements": {
+                "tests": "unavailable",
+                "embedded": "unavailable",
+                "playground": "unavailable"
+              }
+            }
           }
         }
       ]
@@ -3535,6 +5988,36 @@
             ],
             "count_diagnostic": "N3009",
             "kind_diagnostic": "N3009"
+          },
+          "contract": {
+            "returns": [
+              {
+                "kind": "compiled regex"
+              }
+            ],
+            "failures": {
+              "recoverable_codes": [],
+              "recoverable_complete": true,
+              "fatal_categories": [
+                "argument",
+                "resource_limit",
+                "invalid_input"
+              ],
+              "fatal_codes": [
+                "N3009"
+              ]
+            },
+            "capabilities": {
+              "requirements": [],
+              "complete": true
+            },
+            "availability": {
+              "platforms": [
+                "native",
+                "js/wasm",
+                "wasip1/wasm"
+              ]
+            }
           }
         },
         {
@@ -3556,6 +6039,78 @@
             ],
             "count_diagnostic": "N3009",
             "kind_diagnostic": "N3009"
+          },
+          "contract": {
+            "returns": [
+              {
+                "kind": "Dict",
+                "fields": [
+                  {
+                    "name": "found",
+                    "shape": {
+                      "kind": "Bool"
+                    }
+                  },
+                  {
+                    "name": "text",
+                    "shape": {
+                      "kind": "String"
+                    }
+                  },
+                  {
+                    "name": "groups",
+                    "shape": {
+                      "kind": "List",
+                      "element": {
+                        "kind": "Dict",
+                        "fields": [
+                          {
+                            "name": "name",
+                            "shape": {
+                              "kind": "String"
+                            }
+                          },
+                          {
+                            "name": "matched",
+                            "shape": {
+                              "kind": "Bool"
+                            }
+                          },
+                          {
+                            "name": "text",
+                            "shape": {
+                              "kind": "String"
+                            }
+                          }
+                        ]
+                      }
+                    }
+                  }
+                ]
+              }
+            ],
+            "failures": {
+              "recoverable_codes": [],
+              "recoverable_complete": true,
+              "fatal_categories": [
+                "argument",
+                "resource_limit"
+              ],
+              "fatal_codes": [
+                "N3009"
+              ]
+            },
+            "capabilities": {
+              "requirements": [],
+              "complete": true
+            },
+            "availability": {
+              "platforms": [
+                "native",
+                "js/wasm",
+                "wasip1/wasm"
+              ]
+            }
           }
         },
         {
@@ -3577,6 +6132,35 @@
             ],
             "count_diagnostic": "N3009",
             "kind_diagnostic": "N3009"
+          },
+          "contract": {
+            "returns": [
+              {
+                "kind": "Bool"
+              }
+            ],
+            "failures": {
+              "recoverable_codes": [],
+              "recoverable_complete": true,
+              "fatal_categories": [
+                "argument",
+                "resource_limit"
+              ],
+              "fatal_codes": [
+                "N3009"
+              ]
+            },
+            "capabilities": {
+              "requirements": [],
+              "complete": true
+            },
+            "availability": {
+              "platforms": [
+                "native",
+                "js/wasm",
+                "wasip1/wasm"
+              ]
+            }
           }
         },
         {
@@ -3595,6 +6179,40 @@
             ],
             "count_diagnostic": "N3009",
             "kind_diagnostic": "N3009"
+          },
+          "contract": {
+            "returns": [
+              {
+                "kind": "Result",
+                "success": {
+                  "kind": "compiled regex"
+                }
+              }
+            ],
+            "failures": {
+              "recoverable_codes": [
+                "invalid_pattern"
+              ],
+              "recoverable_complete": true,
+              "fatal_categories": [
+                "argument",
+                "resource_limit"
+              ],
+              "fatal_codes": [
+                "N3009"
+              ]
+            },
+            "capabilities": {
+              "requirements": [],
+              "complete": true
+            },
+            "availability": {
+              "platforms": [
+                "native",
+                "js/wasm",
+                "wasip1/wasm"
+              ]
+            }
           }
         }
       ]
@@ -3619,6 +6237,35 @@
             ],
             "count_diagnostic": "N3003",
             "kind_diagnostic": "N3003"
+          },
+          "contract": {
+            "returns": [
+              {
+                "kind": "String"
+              }
+            ],
+            "failures": {
+              "recoverable_codes": [],
+              "recoverable_complete": true,
+              "fatal_categories": [
+                "argument",
+                "resource_limit"
+              ],
+              "fatal_codes": [
+                "N3003"
+              ]
+            },
+            "capabilities": {
+              "requirements": [],
+              "complete": true
+            },
+            "availability": {
+              "platforms": [
+                "native",
+                "js/wasm",
+                "wasip1/wasm"
+              ]
+            }
           }
         },
         {
@@ -3637,6 +6284,36 @@
             ],
             "count_diagnostic": "N3003",
             "kind_diagnostic": "N3003"
+          },
+          "contract": {
+            "returns": [
+              {
+                "kind": "Float"
+              }
+            ],
+            "failures": {
+              "recoverable_codes": [],
+              "recoverable_complete": true,
+              "fatal_categories": [
+                "argument",
+                "resource_limit",
+                "invalid_input"
+              ],
+              "fatal_codes": [
+                "N3003"
+              ]
+            },
+            "capabilities": {
+              "requirements": [],
+              "complete": true
+            },
+            "availability": {
+              "platforms": [
+                "native",
+                "js/wasm",
+                "wasip1/wasm"
+              ]
+            }
           }
         },
         {
@@ -3655,6 +6332,36 @@
             ],
             "count_diagnostic": "N3003",
             "kind_diagnostic": "N3003"
+          },
+          "contract": {
+            "returns": [
+              {
+                "kind": "Int"
+              }
+            ],
+            "failures": {
+              "recoverable_codes": [],
+              "recoverable_complete": true,
+              "fatal_categories": [
+                "argument",
+                "resource_limit",
+                "invalid_input"
+              ],
+              "fatal_codes": [
+                "N3003"
+              ]
+            },
+            "capabilities": {
+              "requirements": [],
+              "complete": true
+            },
+            "availability": {
+              "platforms": [
+                "native",
+                "js/wasm",
+                "wasip1/wasm"
+              ]
+            }
           }
         },
         {
@@ -3673,6 +6380,41 @@
             ],
             "count_diagnostic": "N3003",
             "kind_diagnostic": "N3003"
+          },
+          "contract": {
+            "returns": [
+              {
+                "kind": "Result",
+                "success": {
+                  "kind": "Float"
+                }
+              }
+            ],
+            "failures": {
+              "recoverable_codes": [
+                "invalid_float",
+                "out_of_range"
+              ],
+              "recoverable_complete": true,
+              "fatal_categories": [
+                "argument",
+                "resource_limit"
+              ],
+              "fatal_codes": [
+                "N3003"
+              ]
+            },
+            "capabilities": {
+              "requirements": [],
+              "complete": true
+            },
+            "availability": {
+              "platforms": [
+                "native",
+                "js/wasm",
+                "wasip1/wasm"
+              ]
+            }
           }
         },
         {
@@ -3691,6 +6433,41 @@
             ],
             "count_diagnostic": "N3003",
             "kind_diagnostic": "N3003"
+          },
+          "contract": {
+            "returns": [
+              {
+                "kind": "Result",
+                "success": {
+                  "kind": "Int"
+                }
+              }
+            ],
+            "failures": {
+              "recoverable_codes": [
+                "invalid_integer",
+                "out_of_range"
+              ],
+              "recoverable_complete": true,
+              "fatal_categories": [
+                "argument",
+                "resource_limit"
+              ],
+              "fatal_codes": [
+                "N3003"
+              ]
+            },
+            "capabilities": {
+              "requirements": [],
+              "complete": true
+            },
+            "availability": {
+              "platforms": [
+                "native",
+                "js/wasm",
+                "wasip1/wasm"
+              ]
+            }
           }
         }
       ]
