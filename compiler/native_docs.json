@@ -2003,7 +2003,11 @@
                 "native_cli": "explicit_clock_grant",
                 "embedded": "supplied_clock",
                 "tests": "unavailable",
-                "playground": "unavailable"
+                "playground": "unavailable",
+                "repl": "unavailable",
+                "wasi": "unavailable",
+                "process_fixture": "unavailable",
+                "sealed_workspace": "unavailable"
               }
             }
           }
@@ -5631,7 +5635,10 @@
                 "embedded": "host_policy",
                 "tests": "declared_fixture",
                 "playground": "no_live_network",
-                "wasi": "no_live_network"
+                "wasi": "no_live_network",
+                "repl": "no_live_network",
+                "process_fixture": "no_live_network",
+                "sealed_workspace": "no_live_network"
               }
             }
           }
@@ -5801,7 +5808,12 @@
               "runtime_requirements": {
                 "native_cli": "exact_env_grant",
                 "embedded": "unavailable",
-                "playground": "unavailable"
+                "playground": "unavailable",
+                "tests": "unavailable",
+                "repl": "unavailable",
+                "wasi": "unavailable",
+                "process_fixture": "unavailable",
+                "sealed_workspace": "unavailable"
               }
             }
           }
@@ -5961,7 +5973,12 @@
               "runtime_requirements": {
                 "tests": "unavailable",
                 "embedded": "unavailable",
-                "playground": "unavailable"
+                "playground": "system_entropy",
+                "native_cli": "system_entropy",
+                "wasi": "system_entropy",
+                "repl": "system_entropy",
+                "process_fixture": "unavailable",
+                "sealed_workspace": "unavailable"
               }
             }
           }

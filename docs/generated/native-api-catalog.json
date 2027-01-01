@@ -1933,7 +1933,11 @@
                 "embedded": "supplied_clock",
                 "native_cli": "explicit_clock_grant",
                 "playground": "unavailable",
-                "tests": "unavailable"
+                "process_fixture": "unavailable",
+                "repl": "unavailable",
+                "sealed_workspace": "unavailable",
+                "tests": "unavailable",
+                "wasi": "unavailable"
               }
             }
           }
@@ -5573,6 +5577,9 @@
                 "embedded": "host_policy",
                 "native_cli": "https_grant",
                 "playground": "no_live_network",
+                "process_fixture": "no_live_network",
+                "repl": "no_live_network",
+                "sealed_workspace": "no_live_network",
                 "tests": "declared_fixture",
                 "wasi": "no_live_network"
               }
@@ -5744,7 +5751,12 @@
               "runtime_requirements": {
                 "embedded": "unavailable",
                 "native_cli": "exact_env_grant",
-                "playground": "unavailable"
+                "playground": "unavailable",
+                "process_fixture": "unavailable",
+                "repl": "unavailable",
+                "sealed_workspace": "unavailable",
+                "tests": "unavailable",
+                "wasi": "unavailable"
               }
             }
           }
@@ -5903,8 +5915,13 @@
               ],
               "runtime_requirements": {
                 "embedded": "unavailable",
-                "playground": "unavailable",
-                "tests": "unavailable"
+                "native_cli": "system_entropy",
+                "playground": "system_entropy",
+                "process_fixture": "unavailable",
+                "repl": "system_entropy",
+                "sealed_workspace": "unavailable",
+                "tests": "unavailable",
+                "wasi": "system_entropy"
               }
             }
           }
