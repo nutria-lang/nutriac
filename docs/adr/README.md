@@ -69,6 +69,7 @@ They are not new language requirements or guarantees of universal speedups.
 | [0057](0057-typed-json-encode.md) | Typed JSON encoding and round-trip validation | Experimental (#119) |
 | [0058](0058-agent-contract-catalog-expansion.md) | Agent-facing native contract catalog expansion | Proposed (#117) |
 | [0059](0059-complete-native-contract-coverage.md) | Complete native contracts across all build profiles | Proposed (#117) |
+| [0060](0060-prepared-program-replay.md) | Process-local deterministic prepared-program replay | Experimental (#122) |
 
 ## How to maintain these records
 

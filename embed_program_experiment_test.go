@@ -77,3 +77,35 @@ fun Step(x: Outer) Outer {return x}`, Entrypoints: []string{"Step"}})
 		t.Fatal("accepted impossible record boundary", err)
 	}
 }
+
+func TestProgramReplayPublicAPI(t *testing.T) {
+	ctx := context.Background()
+	p, err := nutria.Compile(ctx, nutria.CompileOptions{
+		Source: `pkg main
+import host/verify
+fun Check(revision: String) Result { return verify.Read(revision) }
+`, Entrypoints: []string{"Check"}, HostModules: []nutria.ProgramHostModule{{Path: "host/verify",
+			Functions: []nutria.ProgramHostFunction{{Name: "Read", Params: []string{"String"}, Result: "Bool", Effects: []string{"pr.read"}}}}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const key = "host/verify.Read"
+	calls, grants := 0, 0
+	r, err := p.Record(ctx, nutria.RecordOptions{PolicyIdentity: "pr-verifier-v1", RecordableAdapters: []string{key},
+		Run: nutria.ProgramRunOptions{Entry: "Check", Inputs: []any{"revision"},
+			HostBindings: map[string]nutria.HostCallback{key: func(context.Context, []any) nutria.HostResult { calls++; return nutria.HostResult{Value: true} }},
+			HostGrants:   map[string]nutria.HostGrant{key: func(context.Context, []any) bool { grants++; return true }}}})
+	if err != nil || !r.Receipt.Info().Complete || calls != 1 || grants != 1 {
+		t.Fatal(r, err, calls, grants)
+	}
+	got, err := p.Replay(ctx, r.Receipt)
+	if err != nil || got.Result.Value != (nutria.ProgramResultValue{OK: true, Value: true}) || got.Result.Stats != r.Outcome.Result.Stats || calls != 1 || grants != 1 {
+		t.Fatal(got, err, calls, grants)
+	}
+	if _, err = p.Replay(ctx, &nutria.ExecutionReceipt{}); !errors.Is(err, nutria.ErrReplayIncomplete) {
+		t.Fatal(err)
+	}
+	if _, err := r.Receipt.MarshalJSON(); !errors.Is(err, nutria.ErrReplayUnsupported) {
+		t.Fatal(err)
+	}
+}

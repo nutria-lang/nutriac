@@ -2,6 +2,7 @@
 
 For implementation decisions, alternatives and measured tradeoffs, see the
 [implementation decision records](../adr/README.md).
+For the opt-in [prepared-program replay experiment](prepared-program-replay.md), see matched Run/Record/Replay measurements and exact release-binary comparisons.
 
 ## Previously measured workloads
 

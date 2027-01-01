@@ -12,7 +12,7 @@ import (
 
 const programEffectExperiment = true
 
-// At most 8 modules × 16 functions × 8 declared effects. Use per-node
+// At most 8 modules × 16 functions × (8 declared effects + one origin key). Use per-node
 // bounded bitsets, not an unbounded string union for every call edge.
 type programEffectState struct {
 	labels       []string
@@ -24,6 +24,7 @@ func newProgramEffectState(schema []ProgramHostModule) programEffectState {
 	set := map[string]bool{}
 	for _, mod := range schema {
 		for _, fn := range mod.Functions {
+			set["\x00"+mod.Path+"."+fn.Name] = true
 			for _, fx := range fn.Effects {
 				set[fx] = true
 			}
@@ -38,7 +39,8 @@ func newProgramEffectState(schema []ProgramHostModule) programEffectState {
 	for _, mod := range schema {
 		for _, fn := range mod.Functions {
 			key := mod.Path + "." + fn.Name
-			indices := make([]int, len(fn.Effects))
+			indices := make([]int, len(fn.Effects)+1)
+			indices[len(fn.Effects)], _ = slices.BinarySearch(labels, "\x00"+key)
 			for i, fx := range fn.Effects {
 				indices[i], _ = slices.BinarySearch(labels, fx)
 			}
@@ -123,6 +125,9 @@ func (a *effectAnalysis) propagateProgramEffects() {
 func (a *effectAnalysis) programSummary(n *effectNode) EffectSummary {
 	s := n.summary("")
 	for i, label := range a.labels {
+		if label[0] == 0 {
+			continue
+		} // Internal adapter identity, never a public effect.
 		if bits := a.bits[n]; len(bits) > 0 && bits[i/64]&(1<<uint(i%64)) != 0 {
 			s.Effects = append(s.Effects, label)
 			if label != "mutation.local" {
@@ -138,7 +143,12 @@ func (a *effectAnalysis) programSummary(n *effectNode) EffectSummary {
 // The normal analyzer scans helpers, methods, closures and calls, then
 // propagates effects transitively. An unclassified dynamic edge stays unknown;
 // declaring a host function effect does not authorize its invocation.
-func analyzeProgramEffects(checker *machine, pkg *module, entries map[string]*function, schema []ProgramHostModule, allowed []string) (map[string]EffectSummary, error) {
+type programReplayEffects struct {
+	native   effectSet
+	adapters []string
+}
+
+func analyzeProgramEffects(checker *machine, pkg *module, entries map[string]*function, schema []ProgramHostModule, allowed []string, origins map[string]programReplayEffects) (map[string]EffectSummary, error) {
 	a := effectAnalysis{m: checker, named: make(map[*function]*effectNode), closures: make(map[*ast.Expr]*effectNode), programEffectState: newProgramEffectState(schema)}
 	for _, f := range pkg.funcs {
 		a.addNamed(f)
@@ -168,7 +178,9 @@ func analyzeProgramEffects(checker *machine, pkg *module, entries map[string]*fu
 			known[fx.name] = true
 		}
 		for _, fx := range a.labels {
-			known[fx] = true
+			if fx[0] != 0 {
+				known[fx] = true
+			}
 		}
 		for _, fx := range allowed {
 			if !known[fx] || allow[fx] {
@@ -184,7 +196,15 @@ func analyzeProgramEffects(checker *machine, pkg *module, entries map[string]*fu
 	sort.Strings(names)
 	result := make(map[string]EffectSummary, len(entries))
 	for _, name := range names {
-		s := a.programSummary(a.named[entries[name]])
+		n := a.named[entries[name]]
+		origin := programReplayEffects{native: n.effects}
+		for i, label := range a.labels {
+			if label[0] == 0 && len(a.bits[n]) > 0 && a.bits[n][i/64]&(1<<uint(i%64)) != 0 {
+				origin.adapters = append(origin.adapters, label[1:])
+			}
+		}
+		origins[name] = origin
+		s := a.programSummary(n)
 		if allowed != nil {
 			if s.Unknown {
 				return nil, embeddedConfigError(fmt.Sprintf("entry %s has unknown effects", name))
