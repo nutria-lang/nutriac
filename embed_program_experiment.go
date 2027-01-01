@@ -43,3 +43,19 @@ const (
 func Compile(ctx context.Context, opts CompileOptions) (*Program, error) {
 	return compiler.CompileProgram(ctx, opts)
 }
+
+// Replay is experimental and only exists in a prepared-program build.
+type RecordOptions = compiler.RecordOptions
+type ReplayCaptureLimits = compiler.ReplayCaptureLimits
+type ReplayCaptureStats = compiler.ReplayCaptureStats
+type ReplayReceiptInfo = compiler.ReplayReceiptInfo
+type ReplayOutcome = compiler.ReplayOutcome
+type ProgramRecording = compiler.ProgramRecording
+type ExecutionReceipt = compiler.ExecutionReceipt
+
+var (
+	ErrReplayMismatch     = compiler.ErrReplayMismatch
+	ErrReplayIncomplete   = compiler.ErrReplayIncomplete
+	ErrReplayCaptureLimit = compiler.ErrReplayCaptureLimit
+	ErrReplayUnsupported  = compiler.ErrReplayUnsupported
+)

@@ -93,6 +93,7 @@ type Program struct {
 	recordTypes    map[string]*recordType
 	enumTypes      map[string]*enumType
 	descriptor     ProgramDescriptor
+	replayEffects  map[string]programReplayEffects
 }
 
 type programHostSlot struct {
@@ -177,7 +178,8 @@ func CompileProgram(ctx context.Context, opts CompileOptions) (_ *Program, err e
 	if err = ctx.Err(); err != nil {
 		return nil, err
 	}
-	effects, err := analyzeProgramEffects(&checker, checkedPkg, checkedEntries, schema, allowed)
+	origins := make(map[string]programReplayEffects, len(checkedEntries))
+	effects, err := analyzeProgramEffects(&checker, checkedPkg, checkedEntries, schema, allowed, origins)
 	if len(state.diagnostics) > 0 {
 		return nil, finishCheckResult(&checker, state).Diagnostics[0]
 	}
@@ -197,7 +199,7 @@ func CompileProgram(ctx context.Context, opts CompileOptions) (_ *Program, err e
 		return nil, err
 	}
 	p := &Program{entries: entries, closures: m.closures, knownCalls: m.knownCalls, recordLiterals: m.recordLiterals,
-		enumValues: m.enumValues, hasEnums: m.hasEnums, schema: schema, slots: slots,
+		enumValues: m.enumValues, hasEnums: m.hasEnums, schema: schema, slots: slots, replayEffects: origins,
 		recordTypes: make(map[string]*recordType), enumTypes: make(map[string]*enumType)}
 	for _, kind := range pkg.records {
 		p.recordTypes[kind.updateLabel()] = kind
@@ -391,6 +393,9 @@ func programSlotNative(path, name string) builtin {
 	return func(m *machine, at token.Pos, values []any) any {
 		if m.embedded != nil && m.embedded.host != nil {
 			if pkg := m.embedded.host.modules[path]; pkg != nil {
+				if adapter := pkg.native[name]; adapter != nil {
+					return adapter(m, at, values)
+				} // Replay-only dispatch.
 				if fn := pkg.hostCalls[name]; fn != nil && fn.grant != nil && fn.call != nil {
 					return fn.invoke(m, at, values)
 				}
@@ -462,7 +467,11 @@ func programValidateBindingKeys[T any](values map[string]T, slots map[string]pro
 // All failure paths return their actual consumed stats, never a reused frame.
 // Already performed host effects or writes are not rolled back by a later
 // failure (including output conversion). Run never implicitly retries.
-func (p *Program) Run(ctx context.Context, opts ProgramRunOptions) (result ProgramResult, err error) {
+func (p *Program) Run(ctx context.Context, opts ProgramRunOptions) (ProgramResult, error) {
+	return p.run(ctx, opts, nil)
+}
+
+func (p *Program) run(ctx context.Context, opts ProgramRunOptions, replay *programReplaySession) (result ProgramResult, err error) {
 	if ctx == nil {
 		return result, embeddedConfigError("a context is required")
 	}
@@ -507,6 +516,9 @@ func (p *Program) Run(ctx context.Context, opts ProgramRunOptions) (result Progr
 	host, err := p.bindHost(opts)
 	if err != nil {
 		return result, embeddedConfigError(err.Error())
+	}
+	if replay != nil {
+		host = replay.bind(p, host, opts.HostCallLimit)
 	}
 	m := machine{out: opts.Stdout, scriptArgs: append([]string(nil), opts.Args...), network: policy, clock: opts.Clock,
 		embedded: &embeddedRun{ctx: ctx, done: ctx.Done(), read: opts.ReadFS, create: opts.CreateFS, host: host},
