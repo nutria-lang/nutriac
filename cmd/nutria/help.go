@@ -102,7 +102,7 @@ Usage:
 Options:
   --format=FMT             Output: text (default), json
   --entry-only             Report the entry and its transitive effects only
-  -h, --help               Show this help
+` + resourceInspectHelp + `  -h, --help               Show this help
 `
 
 const docHelp = `Look up standard packages and functions

@@ -161,3 +161,10 @@ file paths or environment variable names. Effect contracts and automatic paralle
 [explicit parallel collection APIs](experimental-parallel.md) use
 this analysis to verify callback eligibility even when execution falls
 back to the guarded sequential path.
+
+### Experimental resource discovery
+
+Source builds with the independent resource-inspection flag can opt into
+[static logical collection-growth and external-call bounds](experimental-resource-inspection.md).
+The additional analysis is separate from effects, capabilities, failure
+discovery and runtime enforcement. Ordinary inspection remains unchanged.

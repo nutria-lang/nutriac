@@ -23,6 +23,7 @@ type EffectReport struct {
 }
 
 type EffectSummary struct {
+	resourceSummaryField
 	Package  string          `json:"package"`
 	Name     string          `json:"name"`
 	File     string          `json:"file"`
@@ -84,6 +85,10 @@ func InspectEntryEffects(filename string) (EffectReport, CheckResult) {
 }
 
 func inspectEffects(filename string, entryOnly bool) (EffectReport, CheckResult) {
+	return inspectEffectsWithResources(filename, entryOnly, false)
+}
+
+func inspectEffectsWithResources(filename string, entryOnly, resources bool) (EffectReport, CheckResult) {
 	state := newCheckState(nil)
 	m := machine{check: state}
 	var entry *function
@@ -93,6 +98,7 @@ func inspectEffects(filename string, entryOnly bool) (EffectReport, CheckResult)
 		return EffectReport{}, checked
 	}
 	a := effectAnalysis{m: &m, named: make(map[*function]*effectNode), closures: make(map[*ast.Expr]*effectNode), failures: newFailureDiscovery(m.root, false)}
+	a.enableResources(resources)
 	for _, pkg := range m.loaded {
 		for _, f := range pkg.funcs {
 			a.addNamed(f)
@@ -120,6 +126,7 @@ func inspectEffects(filename string, entryOnly bool) (EffectReport, CheckResult)
 	}
 	a.propagate()
 	a.failures.propagate(a.nodes)
+	a.finishResources(entryOnly, entry)
 	capacity := namedCount
 	if entryOnly {
 		capacity = 0
@@ -131,6 +138,7 @@ func inspectEffects(filename string, entryOnly bool) (EffectReport, CheckResult)
 		}
 		summary := n.summary(m.root)
 		summary.Failures = a.failures.summary(n)
+		a.resourceSummary(n, &summary)
 		if !entryOnly {
 			report.Functions = append(report.Functions, summary)
 		}
@@ -197,6 +205,7 @@ func (effects effectSet) labels() []string {
 }
 
 type effectAnalysis struct {
+	resourceEffectState
 	programEffectState // empty in ordinary builds; declaration-bound host effects under opt-in.
 	m                  *machine
 	named              map[*function]*effectNode
@@ -524,6 +533,13 @@ func (s *effectScanner) expr(root *ast.Expr, borrowed bool) {
 		case "call":
 			s.n.effects |= effectFailure
 			c := s.value(e.Args[0], 0)
+			if ExperimentalResourcesAvailable && s.a.resourceCaptureEnabled() {
+				var callback effectValue
+				if len(e.Args) == 3 && (c.native == "list.Sorted" || (parallelExperimentEnabled && isParallelTransform(c.native))) {
+					callback = s.value(e.Args[2], 0)
+				}
+				s.a.recordResourceCall(e, c, callback)
+			}
 			var boundary failureCallBoundary
 			if d := s.a.failures; d != nil {
 				boundary = s.callBoundary(c, e)

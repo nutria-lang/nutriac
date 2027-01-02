@@ -12,12 +12,15 @@ import (
 
 // parseReport handles the options shared by commands that print one report.
 // It returns done if there is nothing left to run.
-func parseReport(name, operand, help string, minArgs int, args []string, stdout, stderr io.Writer, entryOnly *bool) (arg, format string, code int, done bool) {
+func parseReport(name, operand, help string, minArgs int, args []string, stdout, stderr io.Writer, entryOnly, resources *bool) (arg, format string, code int, done bool) {
 	p := flag.NewFlagSet(name, flag.ContinueOnError)
 	p.SetOutput(io.Discard) // Help text is maintained in help.go.
 	p.StringVar(&format, "format", "text", "")
 	if entryOnly != nil {
 		p.BoolVar(entryOnly, "entry-only", false, "")
+	}
+	if resources != nil && compiler.ExperimentalResourcesAvailable {
+		p.BoolVar(resources, "resources", false, "")
 	}
 	err := p.Parse(args)
 	if err == flag.ErrHelp {
@@ -33,8 +36,8 @@ func parseReport(name, operand, help string, minArgs int, args []string, stdout,
 }
 
 func runInspect(args []string, stdout, stderr io.Writer) int {
-	var entryOnly bool
-	path, format, code, done := parseReport("inspect", "<file.nutria>", inspectHelp, 1, args, stdout, stderr, &entryOnly)
+	var entryOnly, resources bool
+	path, format, code, done := parseReport("inspect", "<file.nutria>", inspectHelp, 1, args, stdout, stderr, &entryOnly, &resources)
 	if done {
 		return code
 	}
@@ -42,7 +45,7 @@ func runInspect(args []string, stdout, stderr io.Writer) int {
 	if entryOnly {
 		inspect = compiler.InspectEntryEffects
 	}
-	report, checked := inspect(path)
+	report, checked := runResourceInspect(path, entryOnly, resources, inspect)
 	if len(checked.Diagnostics) > 0 {
 		for _, d := range checked.Diagnostics {
 			writeDiagnostic(stderr, d, format, false)
@@ -69,6 +72,7 @@ func runInspect(args []string, stdout, stderr io.Writer) int {
 			labels = append(labels, "may_fail")
 		}
 		fmt.Fprintf(stdout, "%s.%s (%s:%d)  %s\n", s.Package, s.Name, safeText(s.File, 240), s.Line, strings.Join(labels, ", "))
+		printResourceSummary(stdout, s)
 		if s.Failures != nil {
 			printFailures := func(label string, channel compiler.FailureChannel) {
 				var values []string
