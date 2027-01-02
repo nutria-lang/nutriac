@@ -60,6 +60,12 @@ func runInspect(args []string, stdout, stderr io.Writer) int {
 		}
 		return 0
 	}
+	// Track text-output errors for the opt-in resource report without
+	// changing ordinary inspect behavior or its release footprint.
+	var resourceWriteFailed *bool
+	if compiler.ExperimentalResourcesAvailable && resources {
+		stdout, resourceWriteFailed = trackResourceTextOutput(stdout)
+	}
 	printSummary := func(s compiler.EffectSummary) {
 		labels := append([]string{}, s.Effects...)
 		if s.Unknown {
@@ -111,6 +117,10 @@ func runInspect(args []string, stdout, stderr io.Writer) int {
 		for _, s := range report.Functions {
 			printSummary(s)
 		}
+	}
+	if compiler.ExperimentalResourcesAvailable && resourceWriteFailed != nil && *resourceWriteFailed {
+		fmt.Fprintln(stderr, "unable to write effect report")
+		return 1
 	}
 	return 0
 }

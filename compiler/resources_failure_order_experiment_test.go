@@ -96,9 +96,16 @@ func TestResourceInspectionLegacyFailureOrder(t *testing.T) {
 					}
 				}
 				if !reflect.DeepEqual(got, want) {
-					t.Fatalf("prior report changed (entry-only=%t), recoverable counts %d/%d", entryOnly, len(got.Entry.Failures.Recoverable.Findings), len(want.Entry.Failures.Recoverable.Findings))
+					t.Fatalf("prior report changed (entry-only=%t), recoverable counts %d/%d", entryOnly, resourceRecoverableCount(got.Entry.Failures), resourceRecoverableCount(want.Entry.Failures))
 				}
 			}
 		})
 	}
+}
+
+func resourceRecoverableCount(s *FailureSummary) int {
+	if s == nil {
+		return -1
+	} // missing summary, distinct from zero findings
+	return len(s.Recoverable.Findings)
 }
