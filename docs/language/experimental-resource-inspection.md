@@ -16,7 +16,9 @@ Both forms validate the entire source graph without running it. Entry-only
 projects the Main transitive summary; ordinary `inspect` is unchanged.
 Selected roots and resolved callees receive resource-analysis capacity first;
 recursive zero proofs visit their reachable calls only. The ordinary checker
-still validates unrelated declarations. Regular Go builds preserve the
+still validates unrelated declarations. Existing failure identities,
+witnesses and truncation are preserved, including in prepared descriptors.
+Regular Go builds preserve the
 existing nine-field EffectSummary layout; only the resource-tagged build
 adds the experimental field.
 With the independent prepared-program flag enabled as well, Go callers can

@@ -3,6 +3,7 @@
 package compiler
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -38,6 +39,8 @@ type resourceEffectState struct {
 	resourceScanned                map[*effectNode]bool
 	resourcePending                []*effectNode
 	resourcePriority, resourceRest bool
+	resourceScanGroups             map[*effectNode]int
+	resourceScanGroup              int
 }
 
 func (a *effectAnalysis) enableResources(enabled bool) {
@@ -68,6 +71,13 @@ func (a *effectAnalysis) scanResourceRoots(namedCount int, entryOnly bool, entri
 	if a.resourceCalls == nil {
 		return false
 	}
+	// Every ordinary named scan (including recursively discovered closures)
+	// forms a contiguous group of discovery events. Remember its position
+	// in the original declaration order, independently of resource admission.
+	a.resourceScanGroups = make(map[*effectNode]int, namedCount)
+	for i, n := range a.nodes[:namedCount] {
+		a.resourceScanGroups[n] = i
+	}
 	a.resourcePriority = true
 	roots := make(map[*function]bool, len(entries))
 	for _, f := range entries {
@@ -93,11 +103,20 @@ func (a *effectAnalysis) scanResourceRoots(namedCount int, entryOnly bool, entri
 		}
 	}
 	a.resourceRest = false
+	a.restoreResourceDiscoveryOrder(namedCount)
 	return true
 }
 func (a *effectAnalysis) resourceScanStart(n *effectNode) {
 	if a.resourceCalls == nil {
 		return
+	}
+	if a.resourceScanGroups != nil {
+		if group, exists := a.resourceScanGroups[n]; exists {
+			a.resourceScanGroup = group
+		} else {
+			// Closure scanning is synchronous within its named owner.
+			a.resourceScanGroups[n] = a.resourceScanGroup
+		}
 	}
 	if a.resourcePriority || a.resourceRest {
 		a.admitResourceNode(n)
@@ -107,6 +126,32 @@ func (a *effectAnalysis) resourceScanStart(n *effectNode) {
 	if a.resourceAdmitted[n] {
 		a.resourceScanned[n] = true
 	}
+}
+
+// Restore the exact legacy named/closure discovery and reverse-edge order
+// before any effect or failure fixed point runs. Stable grouping preserves
+// intra-declaration order, including calls interleaved with nested closures;
+// sorting by the closure's own location or by call site alone would not.
+// No failure identity is dropped or rediscovered.
+func (a *effectAnalysis) restoreResourceDiscoveryOrder(namedCount int) {
+	groups := a.resourceScanGroups
+	cmpNode := func(x, y *effectNode) int { return groups[x] - groups[y] }
+	cmpFailure := func(x, y failureCall) int { return cmpNode(x.caller, y.caller) }
+	closures := a.nodes[namedCount:]
+	if !slices.IsSortedFunc(closures, cmpNode) {
+		slices.SortStableFunc(closures, cmpNode)
+	}
+	for _, n := range a.nodes {
+		if !slices.IsSortedFunc(n.callers, cmpNode) {
+			slices.SortStableFunc(n.callers, cmpNode)
+		}
+		if a.failures != nil {
+			if f := a.failures.nodes[n]; f != nil && !slices.IsSortedFunc(f.callers, cmpFailure) {
+				slices.SortStableFunc(f.callers, cmpFailure)
+			}
+		}
+	}
+	a.resourceScanGroups = nil
 }
 func (a *effectAnalysis) resourceCaptureEnabled(n *effectNode) bool {
 	return a.resourceAdmitted[n] && len(a.resourceCalls) < resourceCallLimit

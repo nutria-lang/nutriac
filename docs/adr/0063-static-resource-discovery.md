@@ -67,7 +67,10 @@ for the schema and examples.
   budget; no claim of exact wall time or physical allocation behavior.
 - Cap analysis at 4,096 function/closure nodes, 65,536 captured call
   sites, admitting selected roots and resolved callees first; unrelated
-  declarations cannot consume entry-only allowances. Count the assignment
+  declarations cannot consume entry-only allowances. Before propagation,
+  restore original declaration/closure order and reverse caller edge order
+  by stable named-scan group, preserving existing failure witnesses and
+  truncated code retention exactly. Count the assignment
   prepass and expression traversal in the 100,000 source-visit primary
   allowance, stopping before unaffordable argument suffixes, plus a separate
   100,000-visit allowance shared by on-demand reachable-only zero proofs, depth 64 for
