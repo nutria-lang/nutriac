@@ -131,11 +131,13 @@ func (m *machine) resolveEnumVariant(fn *function, e *ast.Expr, visible map[stri
 		if query != nil {
 			query.link(e.At, e.Text, value.name.At, nil)
 		}
-		if m.check == nil {
+		if m.check == nil || recordInvariantsEnabled {
 			if m.enumValues == nil {
 				m.enumValues = make(map[*ast.Expr]*enumValue)
 			}
 			m.enumValues[e] = value
+		}
+		if m.check == nil {
 			e.Kind = "enumVariant" // lower resolved constants without taxing ordinary member access
 		}
 	}

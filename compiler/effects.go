@@ -571,7 +571,7 @@ func (s *effectScanner) expr(root *ast.Expr, borrowed bool) {
 				kind := s.value(e, 0).record
 				classified := false
 				if kind != nil {
-					if recordInvariantsEnabled && kind.invariantFailurePossible(s.n.fn, e) {
+					if recordInvariantsEnabled && kind.invariantFailurePossible(s.n.fn, e, s.a.m.enumValues) {
 						d.record(s.n, failureFatal, "contract", token.RecordInvariantViolation, e.At, "record_invariant")
 						classified = true
 					}

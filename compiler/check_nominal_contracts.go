@@ -131,6 +131,12 @@ func (m *machine) checkNominalExpr(root *ast.Expr, nodes []nominalNode, fn *func
 					}
 				}
 			}
+			if recordInvariantsEnabled && p.record != nil {
+				// The binding walk has now resolved all enum literals at
+				// their lexical use sites. Consume those identities rather
+				// than reconstructing scope from syntax.
+				m.checkRecordInvariants(fn, e, p.record)
+			}
 		case "membership", "range", "halfOpenRange":
 			p.other = m.checkMembership(e, proof)
 		case "unary", "binary", "index":

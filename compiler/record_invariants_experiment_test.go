@@ -308,3 +308,53 @@ func TestRecordInvariantFiniteDomainCount(t *testing.T) {
 		}
 	}
 }
+
+func TestRecordInvariantReviewOrderingAndNumericWork(t *testing.T) {
+	// A known false second clause must not preempt an unknown earlier rule.
+	src := "pkg main\nrecord R { a: Int, b: Int, invariant first: a > 0, invariant second: b > 0 }\nfun Make(n: Int) Int { let _ = R { a: n, b: 0 }; return 1 }\nfun Main(){ Println(Make(0)) }\n"
+	p := source(t, t.TempDir(), "main.nutria", src)
+	if ds := Check(p, nil).Diagnostics; len(ds) != 0 {
+		t.Errorf("unknown first clause should defer proof: %v", ds)
+	}
+	invariantDiagnostic(t, Run(p, io.Discard), token.RecordInvariantViolation, "R.first")
+	// The same 16KiB numeric literal is referenced repeatedly. A proof can
+	// no longer reach the false tail within the bounded work allowance.
+	makeSrc := func(number string) string {
+		return "pkg main\nrecord R { x: Float, invariant ok: " + strings.Repeat("x == 1.0 && ", 5) + "x < 1.0 }\nfun Main(){ let _ = R { x: " + number + " } }\n"
+	}
+	p = source(t, t.TempDir(), "main.nutria", makeSrc("1.0"+strings.Repeat("0", 16000)))
+	if ds := Check(p, nil).Diagnostics; len(ds) != 0 {
+		t.Errorf("numeric proof budget should defer: %v", ds)
+	}
+	invariantDiagnostic(t, Run(p, io.Discard), token.RecordInvariantViolation, "R.ok")
+	p = source(t, t.TempDir(), "main.nutria", makeSrc("1.0"))
+	ds := Check(p, nil).Diagnostics
+	if len(ds) != 1 {
+		t.Fatal(ds)
+	}
+	invariantDiagnostic(t, ds[0], token.RecordInvariantViolation, "R.ok")
+}
+
+const invariantEnumWitnessSource = "pkg main\nenum Phase { Ready, Done }\nrecord Job { phase: Phase, invariant ready: phase == Phase.Ready }\nfun Make(phase: Phase) Int {\n let _ = Job { phase: Phase.Ready }\n let _ = Job { phase: phase }\n return 1\n}\nfun Main(){ Println(Make(Phase.Done)) }\n"
+
+func TestRecordInvariantReviewEnumWitness(t *testing.T) {
+	p := source(t, t.TempDir(), "main.nutria", invariantEnumWitnessSource)
+	r, c := InspectEffects(p)
+	if len(c.Diagnostics) != 0 {
+		t.Fatal(c.Diagnostics)
+	}
+	f := findFailure(t, r.Entry.Failures.Fatal, token.RecordInvariantViolation)
+	d := invariantDiagnostic(t, Run(p, io.Discard), token.RecordInvariantViolation, "Job.ready")
+	if int(f.Origin.Line) != d.At.Line || f.Origin.Line != 6 {
+		t.Fatalf("wrong origin %+v, runtime %+v", f, d)
+	}
+	// A local variable named like the enum can be an ordinary record field;
+	// do not mistake that access for a resolved enum variant.
+	p = source(t, t.TempDir(), "main.nutria", "pkg main\nenum Phase { Ready, Done }\nrecord Job { phase: Phase, invariant ready: phase == Phase.Ready }\nrecord Box { Ready: Phase }\nfun Make(Phase: Box) Int { let _ = Job { phase: Phase.Ready }; return 1 }\nfun Main(){ Println(Make(Box{Ready: Phase.Done})) }\n")
+	r, c = InspectEffects(p)
+	if len(c.Diagnostics) != 0 {
+		t.Fatal(c.Diagnostics)
+	}
+	findFailure(t, r.Entry.Failures.Fatal, token.RecordInvariantViolation)
+	invariantDiagnostic(t, Run(p, io.Discard), token.RecordInvariantViolation, "Job.ready")
+}

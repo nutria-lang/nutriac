@@ -246,9 +246,6 @@ func typedJSONFieldShape(r *recordType, i int) *typedJSONShape {
 	return &typedJSONShape{kind: name}
 }
 func validateTypedJSONShape(root *typedJSONShape, closed bool) error {
-	return validateTypedJSONShapeMode(root, closed, closed && recordInvariantsEnabled)
-}
-func validateTypedJSONShapeMode(root *typedJSONShape, closed, rejectInvariants bool) error {
 	active := map[*recordType]bool{}
 	// Bound the expanded schema, not just the distinct declarations: a DAG
 	// with shared descendants must not cause unbounded expansion.
@@ -267,7 +264,7 @@ func validateTypedJSONShapeMode(root *typedJSONShape, closed, rejectInvariants b
 		}
 		if s.record != nil {
 			r := s.record
-			if rejectInvariants && recordInvariantsEnabled && r.hasInvariants() {
+			if closed && recordInvariantsEnabled && r.hasInvariants() {
 				return fmt.Errorf("typed JSON boundary does not yet support invariants on %s", r.updateLabel())
 			}
 			if active[r] {
@@ -445,17 +442,53 @@ func (m *machine) checkTypedJSONRecordFieldLiteral(r *recordType, slot int, valu
 	m.checkTypedJSONLiteral(value, s, proof, token.ContractMismatch, r.name.Text+"."+r.fields[slot].Name.Text)
 }
 
-// Prepared boundary checks do not require closed JSON fields, but must
-// reject a statically known invariant-bearing record even below a rich edge.
-func (c typedJSONContractState) invariantBoundaryCheck() error {
-	if c.shape == nil {
-		return nil
-	}
-	return validateTypedJSONShapeMode(c.shape, false, true)
+// Prepared boundaries need a reachability check over the distinct linked
+// declarations, not JSON schema expansion. A shared DAG can describe an
+// ordinary, previously valid Go boundary even when its expanded JSON schema
+// would exceed the schema node limit. Memoize across all named entries.
+type invariantBoundaryGraph struct {
+	records map[*recordType]bool
+	shapes  map[*typedJSONShape]bool
 }
-func (r *recordType) invariantRichBoundaryCheck() error {
-	if !typedJSONRichRecord(r) {
+
+func (g *invariantBoundaryGraph) check(c typedJSONContractState, bare *recordType) error {
+	var pending []*typedJSONShape
+	if bare != nil && !g.records[bare] {
+		pending = append(pending, &typedJSONShape{record: bare})
+	}
+	if c.shape != nil && !g.shapes[c.shape] {
+		pending = append(pending, c.shape)
+	}
+	if len(pending) == 0 {
 		return nil
 	}
-	return validateTypedJSONShapeMode(&typedJSONShape{record: r}, false, true)
+	if g.records == nil {
+		g.records = make(map[*recordType]bool)
+		g.shapes = make(map[*typedJSONShape]bool)
+	}
+	for len(pending) != 0 {
+		i := len(pending) - 1
+		s := pending[i]
+		pending = pending[:i]
+		if s == nil || g.shapes[s] {
+			continue
+		}
+		g.shapes[s] = true
+		if r := s.record; r != nil {
+			if g.records[r] {
+				continue
+			}
+			g.records[r] = true
+			if r.hasInvariants() {
+				return fmt.Errorf("named entry boundary does not yet support invariants on %s", r.updateLabel())
+			}
+			// Reverse push preserves declaration order for the witness.
+			for slot := len(r.fields) - 1; slot >= 0; slot-- {
+				pending = append(pending, typedJSONFieldShape(r, slot))
+			}
+		} else if s.elem != nil {
+			pending = append(pending, s.elem)
+		}
+	}
+	return nil
 }

@@ -245,6 +245,7 @@ func programEntryNames(names []string) ([]string, error) {
 func resolveProgramEntries(m *machine, pkg *module, names []string, at token.Pos) (map[string]*function, error) {
 	entries := make(map[string]*function, len(names))
 	depths := make(map[*recordType]int)
+	var invariantGraph invariantBoundaryGraph
 	for _, name := range names {
 		if name == "Main" {
 			entries[name] = m.mainEntry(pkg, at)
@@ -259,7 +260,7 @@ func resolveProgramEntries(m *machine, pkg *module, names []string, at token.Pos
 		}
 		for _, c := range fn.contracts {
 			if recordInvariantsEnabled && typedJSONEnabled {
-				if err := c.typedJSONContractState.invariantBoundaryCheck(); err != nil {
+				if err := invariantGraph.check(c.typedJSONContractState, c.record); err != nil {
 					return nil, embeddedConfigError(err.Error())
 				}
 			}
@@ -274,7 +275,7 @@ func resolveProgramEntries(m *machine, pkg *module, names []string, at token.Pos
 			return nil, embeddedConfigError("unsupported named entry return kind " + fn.decl.Return.Type.Text)
 		}
 		if recordInvariantsEnabled && typedJSONEnabled {
-			if err := fn.typedReturn.invariantBoundaryCheck(); err != nil {
+			if err := invariantGraph.check(fn.typedReturn, fn.returnRecord); err != nil {
 				return nil, embeddedConfigError(err.Error())
 			}
 		}
@@ -296,11 +297,6 @@ func programCheckRecordBoundary(kind *recordType, depths map[*recordType]int, le
 	}
 	if recordInvariantsEnabled && kind.hasInvariants() {
 		return 0, embeddedConfigError("named entry boundary does not yet support invariants on " + kind.updateLabel())
-	}
-	if recordInvariantsEnabled && typedJSONEnabled {
-		if err := kind.invariantRichBoundaryCheck(); err != nil {
-			return 0, embeddedConfigError(err.Error())
-		}
 	}
 	tooDeep := func() error {
 		return embeddedConfigError("named entry record " + kind.updateLabel() + " exceeds value nesting depth limit")

@@ -45,7 +45,7 @@ through a mutable collection alias, and plans are read-only during concurrent ru
 
 Validate declarations even when unused. Static checks reject proven false clauses on literal
 scalar/enum fields, nested literals and literal spread bases. Other values are unknown, not
-implicitly true or false. Use a bounded 4,096-unit local proof budget; stop on unknown or exhaustion.
+implicitly true or false. Use a bounded 4,096-unit local proof budget; precharge numeric token bytes before each literal parse, and stop at the first unknown clause or exhaustion. Reuse lexically resolved enum identities in the checker and inspector so earlier proven-valid enum constructions do not mask the first possible violation.
 No speculative calls or symbolic constraint solving. Runtime enforcement is mandatory even when
 a literal is statically proven valid. Declaration errors use N2013; a false predicate uses
 N3045 with the construction span, qualified declaration/clause name and clause declaration location.
@@ -64,7 +64,7 @@ budget or unmetered validation.
 The core is deliberately separate from the typed JSON and prepared boundary integration. In
 slice 1, a typed JSON target graph containing an invariant-bearing record is rejected (N3044),
 including schema generation and typed encoding. Prepared-program named input/output contracts
-containing such records are rejected, including rich typed collection edges; generic values
+containing such records are rejected, including rich typed collection edges. Detect those records by a memoized traversal of distinct linked declarations and shapes across entrypoints, independently of JSON Schema expansion limits; invariant-free sharing graphs retain prior acceptance. Generic values
 cannot smuggle an invariant-bearing record through a detached input or output. Internal
 construction and scalar results are supported. Host-defined record conversion rejects
 invariant-bearing targets defensively. Build identity lists the tag. Ordinary runtime,

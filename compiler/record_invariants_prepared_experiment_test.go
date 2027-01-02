@@ -54,3 +54,16 @@ func TestRecordInvariantPreparedBoundary(t *testing.T) {
 		t.Fatal("missing feature identity")
 	}
 }
+
+func TestRecordInvariantReviewPreparedEnumWitness(t *testing.T) {
+	p, err := CompileProgram(context.Background(), CompileOptions{Source: invariantEnumWitnessSource, Entrypoints: []string{"Make"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := findFailure(t, p.Descriptor().Entrypoints[0].Effects.Failures.Fatal, token.RecordInvariantViolation)
+	_, err = p.Run(context.Background(), ProgramRunOptions{Entry: "Make", Inputs: []any{ProgramEnum{Type: "main.Phase", Variant: "Done"}}})
+	diag := invariantDiagnostic(t, err, token.RecordInvariantViolation, "Job.ready")
+	if int(f.Origin.Line) != diag.At.Line || f.Origin.Line != 6 {
+		t.Fatalf("wrong origin %+v, runtime %+v", f, diag)
+	}
+}

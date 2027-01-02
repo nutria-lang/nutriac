@@ -298,13 +298,13 @@ func (t invariantType) accepts(value any) bool {
 // Runtime uses the private completed record. Static discovery uses only
 // bounded, syntactically constant values (unknown is never a false proof).
 type invariantEvaluation struct {
-	machine   *machine
-	at        token.Pos
-	record    *recordValue
-	fn        *function
-	syntax    *ast.Expr
-	remaining int
-	visible   map[string]token.Pos
+	machine    *machine
+	at         token.Pos
+	record     *recordValue
+	fn         *function
+	syntax     *ast.Expr
+	remaining  int
+	enumValues map[*ast.Expr]*enumValue
 }
 
 func (c *invariantEvaluation) charge(n int) bool {
@@ -341,33 +341,27 @@ func (c *invariantEvaluation) read(path []invariantField) (any, bool) {
 			return nil, false
 		}
 	}
+	// Numeric conversion scans the token and signed conversion may copy it.
+	// Reserve proportional proof work before every parse, including signed
+	// literals. Long tokens cannot be rescanned for a constant cost.
+	numeric := e
+	sign := 0
+	if e.Kind == "unary" && (e.Text == "-" || e.Text == "+") && len(e.Args) == 1 {
+		numeric = e.Args[0]
+		sign = 1
+	}
+	if numeric.Kind == "integer" || numeric.Kind == "float" {
+		if !c.charge((len(numeric.Text) + sign + 15) / 16) {
+			return nil, false
+		}
+	}
 	if v, _, ok := invariantScalarLiteral(e); ok {
 		return v, true
 	}
-	if c.visible == nil && e.Kind != "enumVariant" {
-		return nil, false
-	}
-	if (e.Kind != "member" && e.Kind != "enumVariant") || len(e.Args) != 1 {
-		return nil, false
-	}
-	base := e.Args[0]
-	var kind *enumType
-	if base.Kind == "identifier" {
-		if _, shadow := c.visible[base.Text]; !shadow && c.fn.imports[base.Text] == nil {
-			kind = c.fn.pkg.enums[base.Text]
-		}
-	} else if base.Kind == "member" && len(base.Args) == 1 && base.Args[0].Kind == "identifier" {
-		alias := base.Args[0].Text
-		if _, shadow := c.visible[alias]; !shadow && !c.fn.ambiguousImports[alias] && exported(base.Text) {
-			if p := c.fn.imports[alias]; p != nil && !p.partial {
-				kind = p.enums[base.Text]
-			}
-		}
-	}
-	if kind != nil && !kind.pkg.partial && !kind.pkg.ambiguous[kind.name.Text] {
-		if v := kind.variants[e.Text]; v != nil {
-			return v, true
-		}
+	// This table is populated only by successful lexical binding. A
+	// runtime member access (including a shadowed enum name) is unknown.
+	if v := c.enumValues[e]; v != nil {
+		return v, true
 	}
 	return nil, false
 }
@@ -527,27 +521,34 @@ func (m *machine) enforceRecordInvariants(out *recordValue, e *ast.Expr) {
 	}
 }
 
-func (m *machine) checkRecordInvariants(fn *function, e *ast.Expr, kind *recordType, visible map[string]token.Pos) {
+func (m *machine) checkRecordInvariants(fn *function, e *ast.Expr, kind *recordType) {
 	if len(kind.invariants) == 0 {
 		return
 	}
-	ctx := invariantEvaluation{fn: fn, syntax: e, remaining: maxInvariantStaticWork, visible: visible}
+	ctx := invariantEvaluation{fn: fn, syntax: e, remaining: maxInvariantStaticWork, enumValues: m.enumValues}
 	for _, clause := range kind.invariants {
-		if v, known := ctx.eval(clause.predicate); known && v == false {
+		v, known := ctx.eval(clause.predicate)
+		if !known {
+			// Runtime stops at the first violation. A later known-false
+			// clause cannot determine that witness if an earlier clause
+			// is unknown (including static budget exhaustion).
+			return
+		}
+		if v == false {
 			m.report(invariantViolation(kind, clause, e))
 			return
 		}
 	}
 }
 
-func (kind *recordType) invariantFailurePossible(fn *function, e *ast.Expr) bool {
+func (kind *recordType) invariantFailurePossible(fn *function, e *ast.Expr, enums map[*ast.Expr]*enumValue) bool {
 	if !kind.hasInvariants() {
 		return false
 	}
 	if len(kind.invariants) != len(kind.invariantDecls) {
 		return true
 	}
-	ctx := invariantEvaluation{fn: fn, syntax: e, remaining: maxInvariantStaticWork}
+	ctx := invariantEvaluation{fn: fn, syntax: e, remaining: maxInvariantStaticWork, enumValues: enums}
 	for _, clause := range kind.invariants {
 		if v, known := ctx.eval(clause.predicate); !known || v != true {
 			return true
