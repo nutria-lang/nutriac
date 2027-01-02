@@ -7,8 +7,10 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/nutria-lang/nutriac/token"
 )
@@ -432,5 +434,33 @@ func TestRecordInvariantContractDoesNotBillDeclaration(t *testing.T) {
 	j := f.info(b, at, false)
 	if *i != *j || a.steps != b.steps || i.declaration != "" {
 		t.Fatalf("unused metadata differs: %+v %+v steps %d %d", i, j, a.steps, b.steps)
+	}
+}
+
+func TestRecordInvariantTruncatedExpressionFaithfulPrefix(t *testing.T) {
+	for _, literal := range []string{strings.Repeat("😀", 1024), strings.Repeat("😀", 1025), "a" + strings.Repeat("😀", 1025)} {
+		t.Run(fmt.Sprint(len(literal)), func(t *testing.T) {
+			expr := strconv.Quote(literal) + " == text"
+			src := "pkg main\nrecord R { text: String, invariant matches: " + expr + " }\nfun Main(){}\n"
+			entry := source(t, t.TempDir(), "main.nutria", src)
+			m := &machine{}
+			pkg, at := m.preparePackage(entry, &bytes.Buffer{}, false)
+			target, _ := shapeFromText(pkg, nil, "R")
+			c := schemaDocumentCall(m, at, []any{target}).(*ordered)
+			meta := c.items["invariants"].(*list).item(0).(*ordered)
+			want := expr[:maxInvariantExpressionBytes]
+			for !utf8.ValidString(want) {
+				want = want[:len(want)-1]
+			}
+			if actual := meta.items["expression"].(string); actual != want || meta.items["expressionTruncated"] != true {
+				t.Errorf("Contract: length %d, trailing %q, want length %d and faithful prefix", len(actual), actual[len(actual)-min(12, len(actual)):], len(want))
+			}
+			r := decodeDocumentCall(true)(m, at, []any{parseDocument(m, at, `{"text":""}`), target}).(inputResult)
+			details := resultModule().native["Details"](m, at, []any{r}).(*ordered)
+			invariant := details.items["errors"].(*list).item(0).(*ordered).items["invariant"].(*ordered)
+			if actual := invariant.items["expression"].(string); actual != want || invariant.items["expression_truncated"] != true {
+				t.Errorf("Details: length %d, trailing %q, want length %d and faithful prefix", len(actual), actual[len(actual)-min(12, len(actual)):], len(want))
+			}
+		})
 	}
 }

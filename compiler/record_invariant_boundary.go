@@ -47,6 +47,9 @@ func (f recordInvariantFailure) info(m *machine, at token.Pos, includeDeclaratio
 	var b strings.Builder
 	truncated := false
 	write := func(s string) {
+		if truncated {
+			return
+		}
 		n := min(len(s), maxInvariantExpressionBytes-b.Len())
 		if n < len(s) {
 			truncated = true
@@ -94,7 +97,10 @@ func (f recordInvariantFailure) info(m *machine, at token.Pos, includeDeclaratio
 				// The bounded prefix is only repair context, not a
 				// complete expression when the literal was truncated.
 				m.charge(at, 1+(len(v)+15)/16)
-				write(strconv.Quote(v))
+				quoted := strconv.Quote(v)
+				// The closing quote belongs to the full literal, not
+				// the clipped prefix. Do not invent it.
+				write(quoted[:len(quoted)-1])
 				truncated = true
 				return
 			}
