@@ -48,11 +48,11 @@ func evalResourceOracle(e *ResourceExpression, lengths []uint64) (uint64, bool) 
 	}
 	switch e.Op {
 	case "constant":
-		if e.Value != nil {
+		if e.Value != nil && *e.Value <= 1<<53-1 {
 			return *e.Value, true
 		}
 	case "entry_length":
-		if e.Parameter != nil && *e.Parameter >= 0 && *e.Parameter < len(lengths) {
+		if e.Parameter != nil && *e.Parameter >= 0 && *e.Parameter < len(lengths) && lengths[*e.Parameter] <= 1<<53-1 {
 			return lengths[*e.Parameter], true
 		}
 	case "add", "multiply", "max":
@@ -153,8 +153,12 @@ fun Main(){
 		wantResource(t, r.Entry.Resources.DictEntries, 4)
 		wantResource(t, r.Entry.Resources.SetMembers, 4)
 		wantResource(t, r.Entry.Resources.ExternalCalls, 3)
-		if len(strings.Fields(out.String())) > 3 {
-			t.Fatal(out.String())
+		want := "4\n4\n"
+		if cond == "false" {
+			want = "4\n4\n4\n"
+		}
+		if out.String() != want {
+			t.Fatalf("condition %s: got %q, want %q", cond, out.String(), want)
 		}
 	}
 }
@@ -693,5 +697,53 @@ func BenchmarkResourceInspectionWideLiteral(b *testing.B) {
 				}
 			}
 		})
+	}
+}
+
+func TestResourceInspectionOracleLeafBounds(t *testing.T) {
+	limit := uint64(1<<53 - 1)
+	over := limit + 1
+	slot := 0
+	for _, tc := range []struct {
+		expr    *ResourceExpression
+		lengths []uint64
+		valid   bool
+	}{
+		{&ResourceExpression{Op: "constant", Value: &limit}, nil, true},
+		{&ResourceExpression{Op: "constant", Value: &over}, nil, false},
+		{&ResourceExpression{Op: "entry_length", Parameter: &slot}, []uint64{limit}, true},
+		{&ResourceExpression{Op: "entry_length", Parameter: &slot}, []uint64{over}, false},
+		{&ResourceExpression{Op: "entry_length", Parameter: &slot}, nil, false},
+	} {
+		n, ok := evalResourceOracle(tc.expr, tc.lengths)
+		if ok != tc.valid || ok && n != limit {
+			t.Fatalf("%+v: got %d, %t", tc, n, ok)
+		}
+	}
+}
+
+// Receiver slots are part of the declaration parameter vector. Verify
+// unequal argument sizes against execution, rather than assuming the
+// separately bound self local is absent from the declared parameter slots.
+func TestResourceInspectionMethodArgumentSizes(t *testing.T) {
+	file, r := resourceFixture(t, `pkg main
+record Box { value: Int }
+fun Box::Use(self, first: List, second: List) Int {
+    let n = 0
+    for x := second {let _ = [x]; n = n + 1}
+    return n
+}
+fun Main(){let b = Box{value: 1}; Println(b.Use([], [5,6]))}
+`)
+	var out bytes.Buffer
+	if err := Run(file, &out); err != nil || out.String() != "2\n" {
+		t.Fatal(err, out.String())
+	}
+	wantResource(t, r.Entry.Resources.ListElements, 4) // argument literal (2), method growth (2)
+	wantResource(t, r.Entry.Resources.ExternalCalls, 1)
+	bound := findEffect(t, r, "Box::Use").Resources.ListElements
+	n, ok := evalResourceOracle(bound.Expression, []uint64{0, 0, 2})
+	if !ok || n != 2 {
+		t.Fatal(bound, n, ok)
 	}
 }

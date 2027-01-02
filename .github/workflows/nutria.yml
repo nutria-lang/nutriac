@@ -52,6 +52,7 @@ jobs:
           CGO_ENABLED=0 go test -tags nutria_experimental_resources ./compiler ./cmd/nutria -run '^TestResourceInspection' -count=1
           CGO_ENABLED=0 go test -tags 'nutria_experimental_resources nutria_experimental_prepared_program nutria_experimental_typed_json nutria_experimental_record_invariants nutria_experimental_jsonpath nutria_experimental_vm nutria_experimental_parallel nutria_experimental_typed_loop nutria_experimental_numeric_storage nutria_experimental_tail' ./compiler ./cmd/nutria -run '^TestResourceInspection' -count=1
           CGO_ENABLED=0 go test -tags nutria_experimental_prepared_program ./compiler -run '^TestResourceInspectionPreparedDisabled$' -count=1
+          CGO_ENABLED=0 go test -vet=off -tags 'nutria_experimental_prepared_program nutria_test_compileoptions_compat' ./compiler -run '^TestResourceInspectionPreparedCompatibility$' -count=1
           go test -race -tags 'nutria_experimental_resources nutria_experimental_prepared_program' ./compiler ./cmd/nutria -run '^TestResourceInspection' -count=1
       - name: Verify experimental named record invariants and boundary guards
         run: |

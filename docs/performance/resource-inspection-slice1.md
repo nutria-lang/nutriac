@@ -13,7 +13,7 @@ not invoke host operations or time execution.
 
 ```sh
 go test -tags 'nutria_experimental_resources nutria_experimental_prepared_program' \
-  ./compiler -run '^$' -bench '^BenchmarkResourceInspection' \
+  ./compiler -run '^$' -bench '^BenchmarkResourceInspection(Prepared)?$' \
   -benchtime=300ms -count=3
 ```
 
