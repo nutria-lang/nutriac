@@ -96,6 +96,8 @@ const (
 	JSONDocumentLimit         = "N3042"
 	InvalidJSONShape          = "N3043"
 	InvalidJSONTarget         = "N3044"
+	InvalidRecordInvariant    = "N2013"
+	RecordInvariantViolation  = "N3045"
 )
 
 type Diagnostic struct {

@@ -258,6 +258,11 @@ func resolveProgramEntries(m *machine, pkg *module, names []string, at token.Pos
 			return nil, embeddedConfigError("named entrypoint " + name + " requires explicit parameter and return contracts")
 		}
 		for _, c := range fn.contracts {
+			if recordInvariantsEnabled && typedJSONEnabled {
+				if err := c.typedJSONContractState.invariantBoundaryCheck(); err != nil {
+					return nil, embeddedConfigError(err.Error())
+				}
+			}
 			if c.kind == "Set" || c.timestamp {
 				return nil, embeddedConfigError("unsupported named entry parameter kind " + c.kind)
 			}
@@ -267,6 +272,11 @@ func resolveProgramEntries(m *machine, pkg *module, names []string, at token.Pos
 		}
 		if fn.decl.Return.Type.Text == "Set" || fn.returnTimestamp {
 			return nil, embeddedConfigError("unsupported named entry return kind " + fn.decl.Return.Type.Text)
+		}
+		if recordInvariantsEnabled && typedJSONEnabled {
+			if err := fn.typedReturn.invariantBoundaryCheck(); err != nil {
+				return nil, embeddedConfigError(err.Error())
+			}
 		}
 		if _, err := programCheckRecordBoundary(fn.returnRecord, depths, 1); err != nil {
 			return nil, err
@@ -283,6 +293,14 @@ func resolveProgramEntries(m *machine, pkg *module, names []string, at token.Pos
 func programCheckRecordBoundary(kind *recordType, depths map[*recordType]int, level int) (int, error) {
 	if kind == nil {
 		return 0, nil
+	}
+	if recordInvariantsEnabled && kind.hasInvariants() {
+		return 0, embeddedConfigError("named entry boundary does not yet support invariants on " + kind.updateLabel())
+	}
+	if recordInvariantsEnabled && typedJSONEnabled {
+		if err := kind.invariantRichBoundaryCheck(); err != nil {
+			return 0, embeddedConfigError(err.Error())
+		}
 	}
 	tooDeep := func() error {
 		return embeddedConfigError("named entry record " + kind.updateLabel() + " exceeds value nesting depth limit")

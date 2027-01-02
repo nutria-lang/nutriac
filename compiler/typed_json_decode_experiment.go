@@ -274,6 +274,9 @@ func (d *typedJSONDecoder) decode(i int, s *typedJSONShape, depth int) any {
 			return d.wrong(t, s)
 		}
 		r := s.record
+		if recordInvariantsEnabled && r.hasInvariants() {
+			panic(&token.Diagnostic{At: d.at, Code: token.InvalidJSONTarget, Message: "typed JSON boundary does not yet support invariants on " + r.updateLabel()})
+		}
 		d.m.charge(d.at, len(r.fields))
 		out := newRecordValue(r, len(r.fields))
 		present := make([]bool, len(r.fields))

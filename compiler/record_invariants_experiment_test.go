@@ -1,0 +1,310 @@
+//go:build nutria_experimental_record_invariants
+
+package compiler
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/nutria-lang/nutriac/token"
+)
+
+const invariantFinding = "record Finding {\n firstLine: Int\n lastLine: Int\n invariant positive: firstLine > 0\n invariant ordered: lastLine >= firstLine\n}\n"
+
+func invariantDiagnostic(t *testing.T, err error, code, text string) *token.Diagnostic {
+	t.Helper()
+	var d *token.Diagnostic
+	if !errors.As(err, &d) || d.Code != code || !strings.Contains(d.Message, text) {
+		t.Fatalf("want %s %q, got %v", code, text, err)
+	}
+	return d
+}
+
+func TestRecordInvariantStaticAndRuntime(t *testing.T) {
+	for _, tc := range []struct{ expr, name string }{
+		{"Finding { firstLine: 1, lastLine: 1 }", ""},
+		{"Finding { lastLine: 9, firstLine: 1 }", ""},
+		{"Finding { firstLine: 0, lastLine: -1 }", "positive"},
+		{"Finding { firstLine: 9, lastLine: 3 }", "ordered"},
+		{"Finding { ...Finding { firstLine: 1, lastLine: 3 }, firstLine: 6, lastLine: 9 }", ""},
+		{"Finding { ...Finding { firstLine: 1, lastLine: 3 }, firstLine: 6 }", "ordered"},
+	} {
+		t.Run(tc.expr, func(t *testing.T) {
+			entry := source(t, t.TempDir(), "main.nutria", "pkg main\n"+invariantFinding+"fun Main() { Println("+tc.expr+") }\n")
+			ds := Check(entry, nil).Diagnostics
+			var out bytes.Buffer
+			err := Run(entry, &out)
+			if tc.name == "" {
+				if len(ds) != 0 || err != nil || !strings.Contains(out.String(), "Finding") {
+					t.Fatalf("check %v, out %q, run %v", ds, out.String(), err)
+				}
+				return
+			}
+			if len(ds) != 1 {
+				t.Fatalf("check: %v", ds)
+			}
+			check := invariantDiagnostic(t, ds[0], token.RecordInvariantViolation, "main.Finding."+tc.name)
+			run := invariantDiagnostic(t, err, token.RecordInvariantViolation, "main.Finding."+tc.name)
+			if check.At != run.At || check.Range != run.Range || !run.Range.Valid() || len(run.Details) != 1 || !strings.Contains(run.Details[0], "declared at") || out.Len() != 0 {
+				t.Fatalf("check %+v run %+v output %q", check, run, &out)
+			}
+		})
+	}
+}
+
+func TestRecordInvariantExhaustiveDynamic(t *testing.T) {
+	// Independent Go oracle: runtime parameters cannot be statically folded.
+	src := "pkg main\n" + invariantFinding + "record Proposal {\n finding: Finding\n waived: Bool\n invariant eligible: waived || finding.lastLine > finding.firstLine\n}\nfun Build(a: Int, b: Int, waived: Bool) {\n let f = Finding { firstLine: a, lastLine: b }\n return Proposal { finding: f, waived: waived }\n}\nfun Main(){}\n"
+	entry := source(t, t.TempDir(), "main.nutria", src)
+	if ds := Check(entry, nil).Diagnostics; len(ds) != 0 {
+		t.Fatal(ds)
+	}
+	m := machine{}
+	pkg, _ := m.preparePackage(entry, io.Discard, false)
+	fn := pkg.funcs["Build"]
+	at := token.Pos{File: entry, Line: 1, Column: 1}
+	for a := int64(-1); a <= 2; a++ {
+		for b := int64(-1); b <= 2; b++ {
+			for _, w := range []bool{false, true} {
+				want := ""
+				if a <= 0 {
+					want = "Finding.positive"
+				} else if b < a {
+					want = "Finding.ordered"
+				} else if !w && b == a {
+					want = "Proposal.eligible"
+				}
+				func() {
+					defer func() {
+						v := recover()
+						if want == "" {
+							if v != nil {
+								t.Fatalf("%d %d %t: %v", a, b, w, v)
+							}
+							return
+						}
+						d, ok := v.(*token.Diagnostic)
+						if !ok || d.Code != token.RecordInvariantViolation || !strings.Contains(d.Message, want) {
+							t.Fatalf("%d %d %t: want %s, got %v", a, b, w, want, v)
+						}
+					}()
+					m.steps = 0
+					got := m.call(fn, at, []any{a, b, w})
+					if want == "" {
+						r := got.(*recordValue)
+						if r.values[0].(*recordValue).values[0] != a || r.values[1] != w {
+							t.Fatal(got)
+						}
+					}
+				}()
+			}
+		}
+	}
+}
+
+func TestRecordInvariantRejectUnsupportedDeclarations(t *testing.T) {
+	for _, tc := range []struct{ name, fields, clauses string }{
+		{"duplicate", "x: Int", "invariant good: x > 0\n invariant good: x < 9"},
+		{"untyped", "x", "invariant good: x > 0"},
+		{"mutable", "xs: List", "invariant good: xs == xs"},
+		{"method", "x: Int", "invariant good: Len(x) > 0"},
+		{"arithmetic", "x: Int", "invariant good: x + 1 > 0"},
+		{"global", "x: Int", "invariant good: other > 0"},
+		{"mixed", "x: Int", "invariant good: x > 0.0"},
+		{"nonboolean", "x: Int", "invariant good: x"},
+		{"boolordered", "x: Bool", "invariant good: x > false"},
+		{"differentenum", "a: A, b: B", "invariant good: a == b"},
+		{"badmember", "x: Int", "invariant good: x.value == 0"},
+		{"badvariant", "a: A", "invariant good: a == A.Missing"},
+		{"overflowliteral", "x: Int", "invariant good: x > 9223372036854775808"},
+		{"bounded", "x: Int", "invariant good: " + strings.Repeat("true && ", 520) + "true"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			entry := source(t, t.TempDir(), "main.nutria", "pkg main\nenum A { Yes }\nenum B { Yes }\nrecord R {\n"+tc.fields+"\n"+tc.clauses+"\n}\nfun Main(){}\n")
+			ds := Check(entry, nil).Diagnostics
+			if len(ds) == 0 {
+				t.Fatal("accepted invalid invariant")
+			}
+			invariantDiagnostic(t, ds[0], token.InvalidRecordInvariant, "")
+			invariantDiagnostic(t, Run(entry, io.Discard), token.InvalidRecordInvariant, "")
+		})
+	}
+}
+
+func TestRecordInvariantNestedImportedAndAlias(t *testing.T) {
+	entry := recordProject(t, map[string]string{
+		"types/phase.nutria": "pkg types\nenum Phase { Pending, Failed }\nrecord State { phase: Phase, count: Int }\n",
+		"main.nutria":        "pkg main\nimport types as t\nimport collections/list\nrecord Job {\n state: t.State\n tags: List\n invariant eligible: state.phase != t.Phase.Failed || state.count > 0\n}\nfun Main(){\n let tags = [1]\n let j = Job { state: t.State { phase: t.Phase.Failed, count: 1 }, tags: tags }\n list.Append(tags, 2)\n Println(j.state.count, Len(j.tags))\n}\n",
+	})
+	if ds := Check(entry, nil).Diagnostics; len(ds) != 0 {
+		t.Fatal(ds)
+	}
+	var out bytes.Buffer
+	if err := Run(entry, &out); err != nil || out.String() != "1 2\n" {
+		t.Fatalf("%q %v", &out, err)
+	}
+	entry = recordProject(t, map[string]string{
+		"main.nutria": "pkg main\nrecord R { child: Child, invariant ok: child.grand.count >= 0 }\nfun Main(){ Println(R { child: Child { grand: Grand { count: 2 } } }.child.grand.count) }\n",
+		"z.nutria":    "pkg main\nrecord Child { grand: Grand }\nrecord Grand { count: Int }\n",
+	})
+	if ds := Check(entry, nil).Diagnostics; len(ds) != 0 {
+		t.Fatal(ds)
+	}
+	out.Reset()
+	if err := Run(entry, &out); err != nil || out.String() != "2\n" {
+		t.Fatalf("%q %v", &out, err)
+	}
+}
+
+func TestRecordInvariantEnumAndContextualName(t *testing.T) {
+	entry := source(t, t.TempDir(), "main.nutria", "pkg main\nenum Phase { Start, Stop }\nrecord Job { phase: Phase, invariant ready: phase == Phase.Start }\nrecord Other { invariant: Int }\nfun invariant(x) { return x }\nfun Main() {\n Println(Other { invariant: invariant(7) }.invariant)\n Println(Job { phase: Phase.Stop })\n}\n")
+	ds := Check(entry, nil).Diagnostics
+	if len(ds) != 1 {
+		t.Fatal(ds)
+	}
+	invariantDiagnostic(t, ds[0], token.RecordInvariantViolation, "Job.ready")
+	var out bytes.Buffer
+	invariantDiagnostic(t, Run(entry, &out), token.RecordInvariantViolation, "Job.ready")
+	if out.String() != "7\n" {
+		t.Fatal(out.String())
+	}
+}
+
+func TestRecordInvariantEvaluationOrderAndBudget(t *testing.T) {
+	entry := source(t, t.TempDir(), "main.nutria", "pkg main\n"+invariantFinding+"fun Value(x: Int) Int { Println(x); return x }\nfun Main() { let f = Finding { firstLine: Value(0), lastLine: Value(9) }; Println(f) }\n")
+	var out bytes.Buffer
+	invariantDiagnostic(t, Run(entry, &out), token.RecordInvariantViolation, "positive")
+	if out.String() != "0\n9\n" {
+		t.Fatal(out.String())
+	}
+	src := "pkg main\nrecord Checked { s: String, t: String, waived: Bool, invariant equal: waived || s == t }\nfun Work(s: String, waived: Bool) { let _ = Checked { s: s, t: s, waived: waived } }\nfun Main(){}\n"
+	entry = source(t, t.TempDir(), "main.nutria", src)
+	m := machine{}
+	pkg, _ := m.preparePackage(entry, io.Discard, false)
+	fn := pkg.funcs["Work"]
+	at := token.Pos{File: entry, Line: 1, Column: 1}
+	steps := func(s string, w bool) int { m.steps = 0; m.call(fn, at, []any{s, w}); return m.steps }
+	short, long := steps("a", false), steps(strings.Repeat("a", 4096), false)
+	if long-short != 255 {
+		t.Fatalf("short %d long %d", short, long)
+	}
+	if steps("a", true) != steps(strings.Repeat("a", 4096), true) {
+		t.Fatal("short circuit performed string comparison")
+	}
+	m.steps = 0
+	m.stepBudgetDelta = long - 1 - DefaultRunSteps
+	func() {
+		defer func() {
+			d, ok := recover().(*token.Diagnostic)
+			if !ok || d.Code != token.StepLimit {
+				t.Fatalf("expected budget failure, got %v", d)
+			}
+		}()
+		m.call(fn, at, []any{strings.Repeat("a", 4096), false})
+	}()
+}
+
+func TestRecordInvariantInspection(t *testing.T) {
+	entry := source(t, t.TempDir(), "main.nutria", "pkg main\n"+invariantFinding+"fun Make(n: Int) Finding { return Finding { firstLine: n, lastLine: 9 } }\nfun Safe() Finding { return Finding { firstLine: 1, lastLine: 9 } }\nfun Main() { Println(Make(2)) }\n")
+	r, c := InspectEffects(entry)
+	if len(c.Diagnostics) != 0 {
+		t.Fatal(c.Diagnostics)
+	}
+	f := findFailure(t, r.Entry.Failures.Fatal, token.RecordInvariantViolation)
+	if f.Category != "contract" || f.Origin.Operation != "record_invariant" || f.Origin.Line != 8 {
+		t.Fatalf("%+v", f)
+	}
+	for _, f := range findEffect(t, r, "Safe").Failures.Fatal.Findings {
+		if f.Code == token.RecordInvariantViolation {
+			t.Fatalf("proven-safe literal advertised violation: %+v", f)
+		}
+	}
+}
+
+func TestRecordInvariantREPL(t *testing.T) {
+	var out bytes.Buffer
+	r, err := NewREPL(t.TempDir(), &out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	submit := func(src string) error {
+		t.Helper()
+		more, err := r.SubmitInteractive(src, "", nil)
+		if more {
+			t.Fatalf("incomplete %q", src)
+		}
+		return err
+	}
+	if err := submit(invariantFinding); err != nil {
+		t.Fatal(err)
+	}
+	if err := submit("let f = Finding { firstLine: 1, lastLine: 3 }"); err != nil {
+		t.Fatal(err)
+	}
+	invariantDiagnostic(t, submit("let f2 = Finding { ...f, firstLine: 9 }"), token.RecordInvariantViolation, "ordered")
+	if err := submit("f.lastLine"); err != nil || !strings.HasSuffix(out.String(), "3\n") {
+		t.Fatalf("%q %v", &out, err)
+	}
+}
+
+func BenchmarkRecordInvariantValidation(b *testing.B) {
+	for _, mode := range []string{"Manual", "Invariant", "NoValidation"} {
+		b.Run(mode, func(b *testing.B) {
+			decl := "record Finding { firstLine: Int, lastLine: Int }\n"
+			if mode == "Invariant" {
+				decl = invariantFinding
+			}
+			check, imports := "", ""
+			if mode == "Manual" {
+				imports = "import os/cli\n"
+				check = "if start <= 0 { cli.Fail(\"Finding.positive\") }\nif end < start { cli.Fail(\"Finding.ordered\") }\n"
+			}
+			src := "pkg main\n" + imports + decl + "fun Work(){\n let total = 0\n for i := 1..1000 {\n let start = i\n let end = i + 1\n" + check + "let f = Finding { firstLine: start, lastLine: end }\n total += f.lastLine\n }\n return total\n}\n"
+			path := filepath.Join(b.TempDir(), "main.nutria")
+			if err := os.WriteFile(path, []byte(src), 0600); err != nil {
+				b.Fatal(err)
+			}
+			m := machine{}
+			pkg, _ := m.preparePackage(path, io.Discard, false)
+			fn := pkg.funcs["Work"]
+			at := token.Pos{File: path, Line: 1, Column: 1}
+			if got := m.call(fn, at, nil); got != int64(501500) {
+				b.Fatalf("got %v", got)
+			}
+			steps := m.steps
+			b.ReportAllocs()
+			b.ResetTimer()
+			for i := 0; i < b.N; i++ {
+				m.steps = 0
+				m.call(fn, at, nil)
+			}
+			b.StopTimer()
+			b.ReportMetric(float64(steps), "steps/op")
+		})
+	}
+}
+
+func TestRecordInvariantFiniteDomainCount(t *testing.T) {
+	for _, w := range []bool{false, true} {
+		for a := int64(-2); a <= 2; a++ {
+			for b := int64(-2); b <= 2; b++ {
+				expr := fmt.Sprintf("R { a: %d, b: %d, w: %t }", a, b, w)
+				src := "pkg main\nrecord R { a: Int, b: Int, w: Bool, invariant ok: w || b >= a }\nfun Main() { let _ = " + expr + " }\n"
+				path := source(t, t.TempDir(), "main.nutria", src)
+				want := w || b >= a
+				if ds := Check(path, nil).Diagnostics; (len(ds) == 0) != want {
+					t.Fatalf("%s: %v", expr, ds)
+				}
+				if err := Run(path, io.Discard); (err == nil) != want {
+					t.Fatalf("%s: %v", expr, err)
+				}
+			}
+		}
+	}
+}

@@ -76,6 +76,9 @@ func (r *REPL) declare(m *machine, submission parser.REPLSubmission, file, src s
 		m.linkRecordContracts(pkg, records, session.imports, nil)
 		files := []*ast.Program{{Records: records}}
 		m.rejectRequiredRecordCycles(pkg, files)
+		if recordInvariantsEnabled {
+			m.finalizeRecordInvariants(pkg, files)
+		}
 		if typedJSONEnabled {
 			m.finalizeTypedJSONRecords(pkg, files)
 		}

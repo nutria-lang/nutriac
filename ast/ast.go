@@ -35,6 +35,7 @@ type Enum struct {
 	Variants []token.Token
 }
 type Record struct {
+	RecordInvariantState
 	Name   token.Token
 	Fields []Field
 }

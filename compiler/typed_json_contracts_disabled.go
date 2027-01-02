@@ -46,3 +46,6 @@ func (*recordType) typedFieldProofMismatch(int, nominalProof) (bool, bool)  { re
 
 func (*machine) checkTypedJSONRecordFieldLiteral(*recordType, int, *ast.Expr, func(*ast.Expr) nominalProof) {
 }
+
+func (typedJSONContractState) invariantBoundaryCheck() error { return nil }
+func (*recordType) invariantRichBoundaryCheck() error        { return nil }

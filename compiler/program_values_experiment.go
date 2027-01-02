@@ -273,6 +273,9 @@ func (b *programBoundary) into(v any, h *hostType, depth int) any {
 		if kind == nil || len(x.Fields) != len(kind.fields) {
 			b.invalid("unknown record or incorrect field count")
 		}
+		if recordInvariantsEnabled && kind.hasInvariants() {
+			b.invalid("prepared-program input boundary does not yet support invariants on " + kind.updateLabel())
+		}
 		defer b.restoreReservation(b.reserve(len(kind.fields)))
 		defer b.enterGo(3, uintptr(reflect.ValueOf(x.Fields).UnsafePointer()), len(x.Fields))()
 		r := newRecordValue(kind, len(kind.fields))
@@ -381,6 +384,9 @@ func (b *programBoundary) out(v any, h *hostType, depth int) any {
 	case *recordValue:
 		if x == nil || x.kind == nil {
 			b.invalid("invalid record")
+		}
+		if recordInvariantsEnabled && x.kind.hasInvariants() {
+			b.invalid("prepared-program output boundary does not yet support invariants on " + x.kind.updateLabel())
 		}
 		name := b.text(x.kind.updateLabel())
 		if b.p.recordTypes[name] != x.kind || len(x.values) != len(x.kind.fields) {

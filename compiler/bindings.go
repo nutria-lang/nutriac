@@ -185,6 +185,9 @@ func (m *machine) validateBindingsIn(fn *function, visible map[string]token.Pos)
 					rootRecord = kind
 				}
 				if checkValueFacts {
+					if recordInvariantsEnabled && kind != nil {
+						m.checkRecordInvariants(contractFn, e, kind, visible)
+					}
 					nominalNodes = append(nominalNodes, nominalNode{expr: e, proof: nominalProof{record: kind}})
 					if proof, ok := literalBases[e]; ok {
 						checkBaseKind(proof, kind)

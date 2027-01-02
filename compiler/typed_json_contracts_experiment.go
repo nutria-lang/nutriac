@@ -246,6 +246,9 @@ func typedJSONFieldShape(r *recordType, i int) *typedJSONShape {
 	return &typedJSONShape{kind: name}
 }
 func validateTypedJSONShape(root *typedJSONShape, closed bool) error {
+	return validateTypedJSONShapeMode(root, closed, closed && recordInvariantsEnabled)
+}
+func validateTypedJSONShapeMode(root *typedJSONShape, closed, rejectInvariants bool) error {
 	active := map[*recordType]bool{}
 	// Bound the expanded schema, not just the distinct declarations: a DAG
 	// with shared descendants must not cause unbounded expansion.
@@ -264,6 +267,9 @@ func validateTypedJSONShape(root *typedJSONShape, closed bool) error {
 		}
 		if s.record != nil {
 			r := s.record
+			if rejectInvariants && recordInvariantsEnabled && r.hasInvariants() {
+				return fmt.Errorf("typed JSON boundary does not yet support invariants on %s", r.updateLabel())
+			}
 			if active[r] {
 				return fmt.Errorf("recursive typed contract through %s is not supported", r.name.Text)
 			}
@@ -437,4 +443,19 @@ func (m *machine) checkTypedJSONRecordFieldLiteral(r *recordType, slot int, valu
 		return
 	}
 	m.checkTypedJSONLiteral(value, s, proof, token.ContractMismatch, r.name.Text+"."+r.fields[slot].Name.Text)
+}
+
+// Prepared boundary checks do not require closed JSON fields, but must
+// reject a statically known invariant-bearing record even below a rich edge.
+func (c typedJSONContractState) invariantBoundaryCheck() error {
+	if c.shape == nil {
+		return nil
+	}
+	return validateTypedJSONShapeMode(c.shape, false, true)
+}
+func (r *recordType) invariantRichBoundaryCheck() error {
+	if !typedJSONRichRecord(r) {
+		return nil
+	}
+	return validateTypedJSONShapeMode(&typedJSONShape{record: r}, false, true)
 }

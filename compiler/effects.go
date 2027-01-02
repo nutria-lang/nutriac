@@ -571,6 +571,10 @@ func (s *effectScanner) expr(root *ast.Expr, borrowed bool) {
 				kind := s.value(e, 0).record
 				classified := false
 				if kind != nil {
+					if recordInvariantsEnabled && kind.invariantFailurePossible(s.n.fn, e) {
+						d.record(s.n, failureFatal, "contract", token.RecordInvariantViolation, e.At, "record_invariant")
+						classified = true
+					}
 					for _, field := range kind.fields {
 						if field.Contract.Text != "" {
 							d.intrinsic(s.n, "record_contract", "", e.At)
