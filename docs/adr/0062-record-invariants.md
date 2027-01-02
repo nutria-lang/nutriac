@@ -51,7 +51,11 @@ a literal is statically proven valid. Declaration errors use N2013; a false pred
 N3045 with the construction span, qualified declaration/clause name and clause declaration location.
 Evaluate clauses in source order, stop at first fatal violation. Reuse contract failure category,
 with the construction site as a bounded witness; omit a possible N3045 only if all clauses at
-that site are proven true. No new effects or grants.
+that site are proven true. For discovery only, a successful same-nominal spread base already
+satisfies each clause whose immutable root field dependencies are untouched by the overrides.
+Check this within the same static work budget, independently of possible base and field failures;
+changed dependencies still require a proof or remain possible failures. This does not skip any
+runtime invariant check or narrow the existing static checker semantics. No new effects or grants.
 
 Meter each evaluated plan node against the usual run step budget, field path work, and precharge
 one step per 16 potentially compared string bytes (rounded up) before comparing. Boolean

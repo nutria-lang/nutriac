@@ -576,6 +576,23 @@ func (m *machine) checkRecordInvariants(fn *function, e *ast.Expr, kind *recordT
 	}
 }
 
+// A completed same-kind base has already satisfied every invariant. Each
+// predicate reads only immutable paths, so an override of an unrelated root
+// field cannot invalidate that predicate. Inspect this bounded predicate tree
+// without trying to infer the dynamic base's actual values.
+func (c *invariantEvaluation) unchanged(e *invariantExpr, overrides map[int]bool) bool {
+	if !c.charge(1) {
+		return false
+	}
+	switch e.op {
+	case "literal":
+		return true
+	case "field":
+		return !overrides[e.path[0].slot]
+	}
+	return c.unchanged(e.left, overrides) && (e.right == nil || c.unchanged(e.right, overrides))
+}
+
 func (kind *recordType) invariantFailurePossible(fn *function, e *ast.Expr, enums map[*ast.Expr]*enumValue) bool {
 	if !kind.hasInvariants() {
 		return false
@@ -584,7 +601,28 @@ func (kind *recordType) invariantFailurePossible(fn *function, e *ast.Expr, enum
 		return true
 	}
 	ctx := invariantEvaluation{fn: fn, syntax: e, remaining: maxInvariantStaticWork, enumValues: enums}
+	base, fields := recordLiteralParts(e)
+	var overrides map[int]bool
+	if base != nil {
+		// Even a dynamically typed base must pass the exact nominal check
+		// before the invariant can be encountered. Its possible spread
+		// failure is still reported independently by the inspector.
+		if !ctx.charge(len(fields)) {
+			return true
+		}
+		overrides = make(map[int]bool, len(fields))
+		for _, field := range fields {
+			slot, ok := kind.slots[field.Text]
+			if !ok || overrides[slot] {
+				return true
+			}
+			overrides[slot] = true
+		}
+	}
 	for _, clause := range kind.invariants {
+		if base != nil && ctx.unchanged(clause.predicate, overrides) {
+			continue
+		}
 		if v, known := ctx.eval(clause.predicate); !known || v != true {
 			return true
 		}
