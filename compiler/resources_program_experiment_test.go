@@ -273,3 +273,31 @@ func TestResourceInspectionPreparedRootAdmission(t *testing.T) {
 	wantResource(t, r.ListElements, 2)
 	wantResource(t, r.ExternalCalls, 0)
 }
+
+func TestResourceInspectionPreparedLegacyFailureOrder(t *testing.T) {
+	for _, tc := range resourceFailureOrderFixtures() {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := context.Background()
+			base := CompileOptions{Source: tc.source}
+			plain, err := CompileProgram(ctx, base)
+			if err != nil {
+				t.Fatal(err)
+			}
+			base.InspectResources = true
+			with, err := CompileProgram(ctx, base)
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := plain.Descriptor().Entrypoints[0].Effects
+			got := with.Descriptor().Entrypoints[0].Effects
+			resourceFailureCheck(t, tc, want.Failures)
+			if got.Resources == nil {
+				t.Fatal("missing resource metadata")
+			}
+			got.Resources = nil
+			if !reflect.DeepEqual(got, want) {
+				t.Fatalf("prior descriptor changed, recoverable counts %d/%d", len(got.Failures.Recoverable.Findings), len(want.Failures.Recoverable.Findings))
+			}
+		})
+	}
+}
