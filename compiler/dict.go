@@ -17,6 +17,11 @@ func (m *machine) assignIndex(at token.Pos, container, rawKey, value any) {
 		m.fail(at, "cannot insert a new dictionary key during iteration")
 	}
 	m.requireStorable(at, value)
+	if ExperimentalResourceRuntimeAvailable && m.resourceActive() {
+		if _, exists := d.items[key]; !exists {
+			m.resourceGrowth(at, runtimeResourceDict, 1)
+		}
+	}
 	d.put(key, value)
 }
 

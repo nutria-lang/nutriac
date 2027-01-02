@@ -71,6 +71,8 @@ remaining ones. Do not parse message wording to classify an error. The JSON omit
 | N3043 | Experimental typed JSON data does not match its target contract |
 | N3044 | Unsupported or unresolved experimental typed JSON contract/profile |
 | N3045 | Failed named experimental record invariant at construction (including a provably invalid literal) |
+| N3046 | Experimental prepared-program logical resource limit would be exceeded |
+| N3047 | A reached operation is not audited for experimental runtime resource accounting |
 | N4001 | Program reported failure with `cli.Fail` |
 | N5002 | An HTTP call has no fixture for that exact URL in the current test |
 | N5003 | Required property input did not reach a test assertion |

@@ -98,6 +98,8 @@ const (
 	InvalidJSONTarget         = "N3044"
 	InvalidRecordInvariant    = "N2013"
 	RecordInvariantViolation  = "N3045"
+	ResourceLimit             = "N3046"
+	ResourceUnsupported       = "N3047"
 )
 
 type Diagnostic struct {

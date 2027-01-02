@@ -371,6 +371,14 @@ var fatalFailureGroups = [...]failureCategoryGroup{
 }
 
 func fatalFailureCategory(code string) string {
+	if ExperimentalResourceRuntimeAvailable {
+		switch code {
+		case token.ResourceLimit:
+			return "resource_limit"
+		case token.ResourceUnsupported:
+			return "runtime_availability"
+		}
+	}
 	if recordInvariantsEnabled && code == token.RecordInvariantViolation {
 		return "contract"
 	}

@@ -90,6 +90,7 @@ const (
 )
 
 type machine struct {
+	resourceRuntimeState
 	workspaceExperimentState
 	typedLoopState
 	parallelState
@@ -835,7 +836,12 @@ func (m *machine) call(fn *function, at token.Pos, args []any, argExprs ...*ast.
 	// its arguments slice. Values themselves are still shallowly shared.
 	f := frame{fn: fn}
 	f.bindArgs(args)
-	value, outcome, ranVM := m.tryBytecode(fn, args)
+	var value any
+	var outcome flow
+	var ranVM bool
+	if !ExperimentalResourceRuntimeAvailable || !m.resourceActive() {
+		value, outcome, ranVM = m.tryBytecode(fn, args)
+	}
 	if !ranVM {
 		for {
 			if fn.compactLocals {
@@ -1103,7 +1109,7 @@ func (m *machine) loop(f *frame, s ast.Stmt) (result any, returned bool) {
 		return nil, false
 	}
 	iterable := m.eval(f, s.Value)
-	if typedLoopExperimentEnabled && m.tryTypedLoop(f, s, iterable) {
+	if typedLoopExperimentEnabled && (!ExperimentalResourceRuntimeAvailable || !m.resourceActive()) && m.tryTypedLoop(f, s, iterable) {
 		return nil, false
 	}
 	// Each invocation owns its storage. After block pops the scope, clear
@@ -1296,6 +1302,9 @@ func (m *machine) evalArg(f *frame, e *ast.Expr, borrowLine bool) any {
 	switch e.Kind {
 	case "identifier":
 		if v, ok := f.find(e.Text, borrowLine); ok {
+			if ExperimentalResourceRuntimeAvailable && m.resourceActive() {
+				return m.resourceCoreValue(e.Text, v)
+			}
 			return v
 		}
 		m.fail(e.At, "undefined name %s", e.Text)
@@ -1352,10 +1361,17 @@ func (m *machine) evalExpr(f *frame, e *ast.Expr, borrowLine bool) any {
 	case "tuple":
 		return m.constructTuple(f, e)
 	case "list":
-		out := make([]any, 0, len(e.Args))
+		capacity := len(e.Args)
+		if ExperimentalResourceRuntimeAvailable && m.resourceActive() {
+			capacity = 0
+		}
+		out := make([]any, 0, capacity)
 		for _, item := range e.Args {
 			value := m.eval(f, item)
 			m.requireStorable(item.At, value)
+			if ExperimentalResourceRuntimeAvailable && m.resourceActive() {
+				m.resourceGrowth(item.At, runtimeResourceList, 1)
+			}
 			out = append(out, value)
 		}
 		return &list{boxed: out}
@@ -1366,7 +1382,7 @@ func (m *machine) evalExpr(f *frame, e *ast.Expr, borrowLine bool) any {
 		// Dictionary literals know their final cardinality if they succeed.
 		// Cap eager allocation, since a large literal can fail or stop on a
 		// small execution budget before reaching most of its entries.
-		if !isSet && size >= 2 && size <= 64 {
+		if !isSet && size >= 2 && size <= 64 && (!ExperimentalResourceRuntimeAvailable || !m.resourceActive()) {
 			v = newOrderedSized(false, size)
 		} else {
 			v = newOrdered(isSet)
@@ -1374,6 +1390,11 @@ func (m *machine) evalExpr(f *frame, e *ast.Expr, borrowLine bool) any {
 		for i := 0; i < len(e.Args); i++ {
 			key := m.key(e.Args[i].At, m.eval(f, e.Args[i]))
 			if v.set {
+				if ExperimentalResourceRuntimeAvailable && m.resourceActive() {
+					if _, exists := v.items[key]; !exists {
+						m.resourceGrowth(e.Args[i].At, runtimeResourceSet, 1)
+					}
+				}
 				v.put(key, nil)
 				continue
 			}
@@ -1383,6 +1404,9 @@ func (m *machine) evalExpr(f *frame, e *ast.Expr, borrowLine bool) any {
 			i++
 			value := m.eval(f, e.Args[i])
 			m.requireStorable(e.Args[i].At, value)
+			if ExperimentalResourceRuntimeAvailable && m.resourceActive() {
+				m.resourceGrowth(e.Args[i].At, runtimeResourceDict, 1)
+			}
 			v.put(key, value)
 		}
 		return v
@@ -1431,6 +1455,9 @@ func (m *machine) evalCall(f *frame, e *ast.Expr) any {
 	var receiver *recordValue
 	if m.knownCalls != nil {
 		target = m.knownCalls[e]
+		if ExperimentalResourceRuntimeAvailable && m.resourceActive() && target != nil {
+			target = m.resourceKnownCall(f, callee, target)
+		}
 	}
 	tail := false
 	if target == nil {

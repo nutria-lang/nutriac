@@ -241,7 +241,7 @@ func transformList(filter, parallel bool) builtin {
 		m.charge(at, xs.length())
 		xs.mapping++
 		defer func() { xs.mapping-- }()
-		if typedCandidate {
+		if typedCandidate && (!ExperimentalResourceRuntimeAvailable || !m.resourceActive()) {
 			if result, ok := m.tryTypedTransform(at, xs, fn, filter, parallel); ok {
 				return result
 			}
@@ -324,12 +324,23 @@ func (m *machine) seqTransform(at token.Pos, xs *list, fn *function, filter, str
 				count++
 			}
 		}
+		if ExperimentalResourceRuntimeAvailable && m.resourceActive() {
+			m.resourceGrowth(at, runtimeResourceList, count)
+		}
 		return filterResult(xs, selected, count)
 	}
-	out := make([]any, 0, xs.length())
+	capacity := xs.length()
+	if ExperimentalResourceRuntimeAvailable && m.resourceActive() {
+		capacity = 0
+	}
+	out := make([]any, 0, capacity)
 	for i := 0; i < xs.length(); i++ {
 		item := xs.item(i)
-		out = append(out, m.transformItem(at, fn, item, false, strict))
+		value := m.transformItem(at, fn, item, false, strict)
+		if ExperimentalResourceRuntimeAvailable && m.resourceActive() {
+			m.resourceGrowth(at, runtimeResourceList, 1)
+		}
+		out = append(out, value)
 	}
 	return &list{boxed: out}
 }

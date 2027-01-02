@@ -387,11 +387,17 @@ func (fn *hostFunction) invoke(m *machine, at token.Pos, values []any) any {
 		return inputResult{failure: &inputFailure{code: result.Code, message: "host operation failed"}}
 	}
 	before := run.output
+	precharged := false
+	if ExperimentalResourceRuntimeAvailable && m.resourceActive() {
+		precharged = m.resourceHostResponse(fn.result, result.Value, before, at, fn.key)
+	}
 	v, ok := fn.result.convert(result.Value, true, &run.output, 0)
 	if !ok {
 		m.fail(at, "%s: incompatible or oversized host result (expected %s)", fn.key, fn.result.name)
 	}
-	m.charge(at, before.nodes-run.output.nodes+(before.bytes-run.output.bytes)/16)
+	if !precharged {
+		m.charge(at, before.nodes-run.output.nodes+(before.bytes-run.output.bytes)/16)
+	}
 	return inputResult{value: v}
 }
 

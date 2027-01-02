@@ -28,6 +28,9 @@ func setModule() *module {
 				if line.boxed == nil {
 					line.boxed = value
 				}
+				if ExperimentalResourceRuntimeAvailable {
+					m.resourceGrowth(at, runtimeResourceSet, 1)
+				}
 				s.insertSetMember(line.boxed)
 				return true
 			}
@@ -35,6 +38,9 @@ func setModule() *module {
 			m.step(at)
 			if _, exists := s.items[key]; exists {
 				return false
+			}
+			if ExperimentalResourceRuntimeAvailable && m.resourceActive() {
+				m.resourceGrowth(at, runtimeResourceSet, 1)
 			}
 			s.insertSetMember(key)
 			return true
@@ -87,6 +93,9 @@ func setFromList(m *machine, at token.Pos, args []any) any {
 			m.fail(at, "set.FromList item at index %d must be a string, integer, or boolean; got %s", i, typeName(member))
 		}
 		if _, exists := out.items[member]; !exists {
+			if ExperimentalResourceRuntimeAvailable && m.resourceActive() {
+				m.resourceGrowth(at, runtimeResourceSet, 1)
+			}
 			out.insertSetMember(member)
 		}
 	}

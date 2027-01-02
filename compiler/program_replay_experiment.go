@@ -325,7 +325,7 @@ func (p *Program) Replay(ctx context.Context, receipt *ExecutionReceipt) (Replay
 }
 
 func (s *programReplaySession) execute(p *Program, o ProgramRunOptions) (ReplayOutcome, error) {
-	result, err := p.run(s.ctx, o, s)
+	result, err := p.run(s.ctx, o, s, nil)
 	if current := s.ctx.Err(); current != nil {
 		return ReplayOutcome{}, current
 	}

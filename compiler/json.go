@@ -41,7 +41,7 @@ func (m *machine) decodeJSON(at token.Pos, data []byte) any {
 	if len(data) > sourceLimit {
 		m.fail(at, "JSON input exceeds size limit")
 	}
-	if len(data) >= 64 {
+	if len(data) >= 64 && (!ExperimentalResourceRuntimeAvailable || !m.resourceActive()) {
 		if out := m.decodeFlatJSONNumbers(at, data); out != nil {
 			return out
 		}
@@ -83,7 +83,11 @@ func (m *machine) jsonRead(at token.Pos, dec *json.Decoder, depth int) any {
 		case '[':
 			var out []any
 			for dec.More() {
-				out = append(out, m.jsonRead(at, dec, depth+1))
+				item := m.jsonRead(at, dec, depth+1)
+				if ExperimentalResourceRuntimeAvailable {
+					m.resourceGrowth(at, runtimeResourceList, 1)
+				}
+				out = append(out, item)
 			}
 			end, err := dec.Token()
 			if err != nil || end != json.Delim(']') {
@@ -104,6 +108,9 @@ func (m *machine) jsonRead(at token.Pos, dec *json.Decoder, depth int) any {
 				child := m.jsonRead(at, dec, depth+1)
 				// The key was already checked for absence. Reuse its existing
 				// boxed string and reserve small key storage only when needed.
+				if ExperimentalResourceRuntimeAvailable {
+					m.resourceGrowth(at, runtimeResourceDict, 1)
+				}
 				if len(out.keys) == 0 {
 					out.keys = make([]any, 0, 2)
 				}

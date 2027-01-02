@@ -71,6 +71,7 @@ func programBuildIdentity() ProgramBuildIdentity {
 		{"nutria_experimental_typed_json", typedJSONEnabled},
 		{"nutria_experimental_record_invariants", recordInvariantsEnabled},
 		{"nutria_experimental_resources", ExperimentalResourcesAvailable},
+		{"nutria_experimental_resource_runtime", ExperimentalResourceRuntimeAvailable},
 	} {
 		if f.enabled {
 			b.Features = append(b.Features, f.tag)

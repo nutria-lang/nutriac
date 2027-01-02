@@ -45,6 +45,9 @@ func (m *machine) textWordCounts(at token.Pos, args []any) any {
 				m.fail(at, "text.WordCounts exceeds %d distinct words", textWordKeyLimit)
 			}
 			// Don't let a small key retain an entire line's backing string.
+			if ExperimentalResourceRuntimeAvailable && m.resourceActive() {
+				m.resourceGrowth(at, runtimeResourceDict, 1)
+			}
 			counts.put(strings.Clone(word), int64(1))
 		})
 		return false
