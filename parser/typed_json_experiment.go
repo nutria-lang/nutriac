@@ -70,12 +70,12 @@ func (p *parser) typedJSONCallArgs(callee *ast.Expr) ([]*ast.Expr, bool) {
 		return nil, false
 	}
 	name := callee.Text
-	if name != "Decode" && name != "TryDecode" && name != "Encode" && name != "TryEncode" && name != "Schema" {
+	if name != "Decode" && name != "TryDecode" && name != "Encode" && name != "TryEncode" && name != "Contract" {
 		return nil, false
 	}
 	p.nl()
 	var args []*ast.Expr
-	if name != "Schema" {
+	if name != "Contract" {
 		args = append(args, p.delimitedExpr())
 		p.nl()
 		p.need(",")
@@ -86,8 +86,8 @@ func (p *parser) typedJSONCallArgs(callee *ast.Expr) ([]*ast.Expr, bool) {
 	p.nl()
 	if p.eat(",") {
 		p.nl()
-		// Schema's optional profile is ordinary data, not a type operand.
-		if name == "Schema" && !p.at(")") {
+		// Contract's optional profile is ordinary data, not a type operand.
+		if name == "Contract" && !p.at(")") {
 			args = append(args, p.delimitedExpr())
 			p.nl()
 			if p.eat(",") {

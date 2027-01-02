@@ -132,7 +132,7 @@ fun Main() {
     Println(result.Code(bad))
     let d = result.Details(bad)
     Println(d["errors"][0]["path"], d["truncated"])
-    Println(json.Schema(List[Int])["type"])
+    Println(json.Contract(List[Int])["schema"]["type"])
 }`
 	var out bytes.Buffer
 	if err := RunEmbedded(context.Background(), EmbeddedOptions{Source: src, Stdout: &out}); err != nil ||

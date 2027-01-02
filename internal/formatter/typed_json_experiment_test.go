@@ -8,7 +8,7 @@ func TestFormatTypedJSONContracts(t *testing.T) {
 	src := `pkg main
 import enc/json
 record R { tags : List [ String ? ], vals : Dict [ String , Int ] }
-fun Main(){let _ = json.Schema( R )}
+fun Main(){let _ = json.Contract( R )}
 `
 	got, err := Format("main.nutria", src)
 	if err != nil {
@@ -17,7 +17,7 @@ fun Main(){let _ = json.Schema( R )}
 	want := `pkg main
 import enc/json
 record R { tags: List[String?], vals: Dict[String, Int] }
-fun Main() { let _ = json.Schema(R) }
+fun Main() { let _ = json.Contract(R) }
 `
 	if got != want {
 		t.Fatalf("got %q want %q", got, want)

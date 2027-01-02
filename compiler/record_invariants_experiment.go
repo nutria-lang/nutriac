@@ -556,6 +556,25 @@ func (m *machine) enforceRecordInvariants(out *recordValue, e *ast.Expr) {
 	}
 }
 
+// Boundary values have completed all ordinary shape checks. The same
+// metered immutable predicates govern strict and recoverable validation.
+func (m *machine) visitInvariantFailures(out *recordValue, at token.Pos, visit func(recordInvariantFailure) bool) {
+	if !out.kind.hasInvariants() {
+		return
+	}
+	if len(out.kind.invariants) != len(out.kind.invariantDecls) {
+		panic(&token.Diagnostic{At: at, Code: token.InvalidRecordInvariant, Message: "record invariants were not fully linked"})
+	}
+	ctx := invariantEvaluation{machine: m, at: at, record: out}
+	for i, clause := range out.kind.invariants {
+		if v, ok := ctx.eval(clause.predicate); !ok || v != true {
+			if !visit(recordInvariantFailure{record: out.kind.updateLabel(), name: clause.name, predicate: out.kind.invariantDecls[i].Predicate}) {
+				return
+			}
+		}
+	}
+}
+
 func (m *machine) checkRecordInvariants(fn *function, e *ast.Expr, kind *recordType) {
 	if len(kind.invariants) == 0 {
 		return

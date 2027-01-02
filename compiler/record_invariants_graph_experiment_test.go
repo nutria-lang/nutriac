@@ -35,8 +35,8 @@ func TestRecordInvariantReviewPreparedGraphCompatibility(t *testing.T) {
 			t.Errorf("%s: invariant-free DAG regression: %v", entry, err)
 		}
 		_, err = CompileProgram(ctx, CompileOptions{Source: makeSource(true), Entrypoints: []string{entry}})
-		if err == nil || !strings.Contains(err.Error(), "does not yet support invariants on main.Leaf") {
-			t.Errorf("%s: buried invariant not identified: %v", entry, err)
+		if err != nil {
+			t.Errorf("%s: invariant-bearing DAG should now be admitted: %v", entry, err)
 		}
 	}
 }

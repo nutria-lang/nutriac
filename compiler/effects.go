@@ -493,7 +493,11 @@ func (s *effectScanner) expr(root *ast.Expr, borrowed bool) {
 		s.escape(root)
 	}
 	pending := []*ast.Expr{root}
-	var deferredInvariants []*ast.Expr
+	type deferredInvariant struct {
+		expr *ast.Expr
+		op   string
+	}
+	var deferredInvariants []deferredInvariant
 	for len(pending) > 0 {
 		i := len(pending) - 1
 		e := pending[i]
@@ -501,12 +505,13 @@ func (s *effectScanner) expr(root *ast.Expr, borrowed bool) {
 		if e == nil {
 			continue
 		}
-		if recordInvariantsEnabled && len(deferredInvariants) > 0 && deferredInvariants[len(deferredInvariants)-1] == e {
+		if recordInvariantsEnabled && len(deferredInvariants) > 0 && deferredInvariants[len(deferredInvariants)-1].expr == e {
 			// Construction checks invariants only after the base and fields
 			// have been evaluated. Retain the first possible witness in
 			// that order, without recursive traversal or duplicate effects.
+			op := deferredInvariants[len(deferredInvariants)-1].op
 			deferredInvariants = deferredInvariants[:len(deferredInvariants)-1]
-			s.a.failures.record(s.n, failureFatal, "contract", token.RecordInvariantViolation, e.At, "record_invariant")
+			s.a.failures.record(s.n, failureFatal, "contract", token.RecordInvariantViolation, e.At, op)
 			continue
 		}
 		var borrowFirst bool
@@ -546,6 +551,10 @@ func (s *effectScanner) expr(root *ast.Expr, borrowed bool) {
 						}
 					} else {
 						d.native(s.n, c.native, e, host, boundary.arityKnown)
+						if recordInvariantsEnabled && typedJSONEnabled && typedJSONInvariantDecode(s.n.fn, e, c.native) {
+							deferredInvariants = append(deferredInvariants, deferredInvariant{e, c.native})
+							pending = append(pending, e)
+						}
 						if !known {
 							d.unknown(s.n, failureBoth, e.At, c.native)
 						}
@@ -581,7 +590,7 @@ func (s *effectScanner) expr(root *ast.Expr, borrowed bool) {
 				classified := false
 				if kind != nil {
 					if recordInvariantsEnabled && kind.invariantFailurePossible(s.n.fn, e, s.a.m.enumValues) {
-						deferredInvariants = append(deferredInvariants, e)
+						deferredInvariants = append(deferredInvariants, deferredInvariant{e, "record_invariant"})
 						pending = append(pending, e)
 						classified = true
 					}

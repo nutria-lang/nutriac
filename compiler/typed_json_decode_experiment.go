@@ -17,7 +17,7 @@ const maxTypedJSONErrors = 16
 
 func typedJSONSpecialName(s string) bool {
 	switch s {
-	case "Decode", "TryDecode", "Encode", "TryEncode", "Schema":
+	case "Decode", "TryDecode", "Encode", "TryEncode", "Contract":
 		return true
 	}
 	return false
@@ -46,11 +46,11 @@ func (m *machine) bindTypedJSONCall(fn *function, e *ast.Expr, visible map[strin
 	}
 	name := e.Args[0].Text
 	index := 2
-	if name == "Schema" {
+	if name == "Contract" {
 		index = 1
 	}
 	arity := len(e.Args) - 1
-	if name == "Schema" && (arity < 1 || arity > 2) || name != "Schema" && arity != 2 {
+	if name == "Contract" && (arity < 1 || arity > 2) || name != "Contract" && arity != 2 {
 		m.report(wrongArgumentCount(e.At, "json."+name, index, arity))
 		return nominalProof{}, true
 	}
@@ -83,7 +83,7 @@ func (m *machine) bindTypedJSONCall(fn *function, e *ast.Expr, visible map[strin
 		return nominalProof{other: "Result"}, true
 	case "Encode":
 		return nominalProof{other: "String"}, true
-	case "Schema":
+	case "Contract":
 		return nominalProof{other: "Dict"}, true
 	}
 	if s.nullable {
@@ -117,10 +117,10 @@ func typedJSONShapeLabel(s *typedJSONShape) string {
 func registerTypedJSONDecode(mod *module) {
 	mod.native["Decode"] = decodeDocumentCall(false)
 	mod.native["TryDecode"] = decodeDocumentCall(true)
-	mod.native["Schema"] = schemaDocumentCall
+	mod.native["Contract"] = schemaDocumentCall
 	mod.native["Encode"] = encodeTypedJSONCall(false)
 	mod.native["TryEncode"] = encodeTypedJSONCall(true)
-	for _, name := range []string{"Decode", "TryDecode", "Schema", "Encode", "TryEncode"} {
+	for _, name := range []string{"Decode", "TryDecode", "Contract", "Encode", "TryEncode"} {
 		mod.callModes[name] = nativeSpan
 	}
 }
@@ -142,7 +142,7 @@ func decodeDocumentCall(try bool) builtin {
 		if !ok || target == nil {
 			panic(&token.Diagnostic{At: at, Code: token.InvalidJSONTarget, Message: "typed JSON target must be a statically resolved contract"})
 		}
-		d := typedJSONDecoder{m: m, at: at, doc: doc}
+		d := typedJSONDecoder{m: m, at: at, doc: doc, strict: !try}
 		v := d.decode(0, target, 0)
 		if len(d.errors) != 0 {
 			f := &inputFailure{code: "invalid_shape", message: fmt.Sprintf("JSON does not match %s: %d validation error(s)", typedJSONShapeLabel(target), len(d.errors)), details: &d.errors[0], moreDetails: d.errors[1:], detailsTruncated: d.truncated}
@@ -176,6 +176,7 @@ type typedJSONDecoder struct {
 	path      []documentPathPart
 	errors    []documentDiagnostic
 	truncated bool
+	strict    bool
 }
 
 func boundedJSONPointer(parts []documentPathPart) (string, bool) {
@@ -213,6 +214,23 @@ func (d *typedJSONDecoder) invalid(code, expected, actual, message string, start
 	path, truncated := boundedJSONPointer(d.path)
 	d.m.charge(d.at, 1+(len(path)+15)/16)
 	d.errors = append(d.errors, documentDiagnostic{code: code, path: path, pathTruncated: truncated, expected: expected, actual: actual, message: message, start: start, end: end})
+}
+func strictInvariantBoundaryDiagnostic(m *machine, at token.Pos, info *recordInvariantInfo, parts []documentPathPart, start, end int) *token.Diagnostic {
+	path, truncated := boundedJSONPointer(parts)
+	m.charge(at, 1+(len(path)+info.bytes()+15)/16)
+	detail := fmt.Sprintf("at JSON Pointer %q", path)
+	if truncated {
+		detail += " (path truncated)"
+	}
+	if start >= 0 {
+		detail += fmt.Sprintf(", bytes [%d,%d)", start, end)
+	}
+	expression := info.expression
+	if info.truncated {
+		expression += " (expression truncated)"
+	}
+	return &token.Diagnostic{At: at, Code: token.RecordInvariantViolation, Message: info.message(),
+		Details: []string{detail, "expression: " + expression, "declared at " + info.declaration}}
 }
 func documentKindLabel(k documentKind) string {
 	switch k {
@@ -274,9 +292,7 @@ func (d *typedJSONDecoder) decode(i int, s *typedJSONShape, depth int) any {
 			return d.wrong(t, s)
 		}
 		r := s.record
-		if recordInvariantsEnabled && r.hasInvariants() {
-			panic(&token.Diagnostic{At: d.at, Code: token.InvalidJSONTarget, Message: "typed JSON boundary does not yet support invariants on " + r.updateLabel()})
-		}
+		before := len(d.errors)
 		d.m.charge(d.at, len(r.fields))
 		out := newRecordValue(r, len(r.fields))
 		present := make([]bool, len(r.fields))
@@ -304,6 +320,22 @@ func (d *typedJSONDecoder) decode(i int, s *typedJSONShape, depth int) any {
 				d.invalid("missing_field", typedJSONShapeLabel(typedJSONFieldShape(r, j)), "missing", "required field is missing", int(t.end)-1, int(t.end)-1)
 				d.path = d.path[:len(d.path)-1]
 			}
+		}
+		if recordInvariantsEnabled && r.hasInvariants() && !d.truncated && len(d.errors) == before {
+			d.m.visitInvariantFailures(out, d.at, func(f recordInvariantFailure) bool {
+				// Don't render an extra error once the shared bound is full.
+				if len(d.errors) >= maxTypedJSONErrors {
+					d.truncated = true
+					return false
+				}
+				info := f.info(d.m, d.at)
+				if d.strict && len(d.errors) == 0 {
+					panic(strictInvariantBoundaryDiagnostic(d.m, d.at, info, d.path, int(t.start), int(t.end)))
+				}
+				d.invalid("invariant_violation", "true", "false", info.message(), int(t.start), int(t.end))
+				d.errors[len(d.errors)-1].invariant = info
+				return true
+			})
 		}
 		return out
 	}

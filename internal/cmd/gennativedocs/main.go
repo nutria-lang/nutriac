@@ -128,7 +128,7 @@ func typeOperandIndex(key, condition string) int {
 		switch key {
 		case "enc/json.Decode", "enc/json.TryDecode", "enc/json.Encode", "enc/json.TryEncode":
 			return 1
-		case "enc/json.Schema":
+		case "enc/json.Contract":
 			return 0
 		}
 	}
@@ -313,7 +313,7 @@ var requiredNativeExports = []string{
 	"enc/json.Parse",
 	"enc/json.Query",
 	"enc/json.QueryPaths",
-	"enc/json.Schema",
+	"enc/json.Contract",
 	"enc/json.TryCompilePath",
 	"enc/json.TryDecode",
 	"enc/json.TryEncode",

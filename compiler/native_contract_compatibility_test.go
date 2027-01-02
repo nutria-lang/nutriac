@@ -74,12 +74,23 @@ func checkNativeDescriptorV059Compatibility(t *testing.T, raw []byte) error {
 			}
 		}
 	}
+	// Approved removal of the experimental Schema shape only. The
+	// replacement Contract must exist; stable fingerprints are unchanged.
+	if !seen["enc/json.Contract"] || seen["enc/json.Schema"] {
+		return fmt.Errorf("experimental Schema must be replaced by Contract")
+	}
 	for key := range old.Contracts {
+		if key == "enc/json.Schema" {
+			continue
+		}
 		if !seen[key] {
 			return fmt.Errorf("missing v0.59 contract: %s", key)
 		}
 	}
 	for key := range old.Legacy {
+		if key == "enc/json.Schema" {
+			continue
+		}
 		if !seen[key] {
 			return fmt.Errorf("missing v0.59 export: %s", key)
 		}
