@@ -73,7 +73,7 @@ func (b *programBoundary) checkInvariantBoundary(r *recordValue) {
 	before := b.m.steps
 	defer func() { b.stats.BoundarySteps += b.m.steps - before }()
 	b.m.visitInvariantFailures(r, b.at, func(f recordInvariantFailure) bool {
-		info := f.info(b.m, b.at)
+		info := f.info(b.m, b.at, false)
 		b.invalid(info.message() + ": " + info.expression)
 		return false
 	})

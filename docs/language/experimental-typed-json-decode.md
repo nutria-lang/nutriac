@@ -100,8 +100,7 @@ cancelling exponent); they remain subject to input and step limits.
 
 TryDecode returns `invalid_shape` for invalid data, never a partial
 record. Wrong argument kinds/counts, invalid static targets, limits and
-cancellation remain fatal. Strict Decode reports N3043; unsupported
-target/profile configuration reports N3044.
+cancellation remain fatal. Strict Decode reports N3043 for structural shape errors, or N3045 for an invariant failure encountered before any shape error; unsupported target/profile configuration reports N3044.
 
 `result.Details` returns detached diagnostic data with a deterministic
 list of up to 16 errors and a truncation flag. Validation traverses
@@ -133,8 +132,7 @@ decimal round-trip check. With the additional experimental build tag
 `nutria_experimental_record_invariants`, declared invariant predicates
 also apply at JSON boundaries. Supported field-versus-literal scalar
 comparisons and fully representable Boolean combinations project into
-the schema as whole clauses. Unsupported cross-field comparisons (and
-any Boolean clause containing one) are omitted, not partially projected.
+the schema as whole clauses. Unsupported cross-field comparisons (and any Boolean clause containing one) are omitted, not partially projected. Consecutive AND/OR operators are flattened; over-deep fragments are omitted whole, and the exact_invariants profile rejects them.
 
 Each metadata entry includes the record and clause name, canonical
 expression, expressionTruncated, jsonSchemaRepresentable and the
@@ -157,8 +155,8 @@ Strict Decode/Encode stop with N3045 at the first invariant failure
 when no earlier shape error has occurred; TryDecode/TryEncode retain
 the invalid_shape Result code. Their bounded result.Details errors carry
 invariant_violation, the record object's JSON Pointer, record byte span
-for decoding, and nested invariant information (name, record, expression,
-expression_truncated, declared_at). Validate a record's predicates only
+for decoding, and optional nested invariant information (name, record, expression,
+expression_truncated, declared_at using source-root-relative declaration paths). Validate a record's predicates only
 after its fields have passed shape and nested invariant checks. Resource
 exhaustion and cancellation are always fatal. No partially validated
 value escapes. Contract export limits projection work to 8,192 units,

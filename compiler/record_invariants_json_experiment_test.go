@@ -293,3 +293,144 @@ func TestRecordInvariantTryDecodeBudget(t *testing.T) {
 		invariantDiagnostic(t, fail.(error), token.StepLimit, "step limit")
 	}
 }
+
+func TestRecordInvariantRelocatableRepair(t *testing.T) {
+	const src = "pkg main\n" + invariantFinding + "fun Main(){}\n"
+	var details, schema string
+	var repairSteps, schemaSteps int
+	for i, dir := range []string{"a", "much-longer-project-location-with-different-path-length"} {
+		root := filepath.Join(t.TempDir(), dir)
+		entry := source(t, root, "main.nutria", src)
+		pkg, at := (&machine{}).preparePackage(entry, &bytes.Buffer{}, false)
+		target, _ := shapeFromText(pkg, nil, "Finding")
+		doc := parseDocument(&machine{}, at, `{"firstLine":0,"lastLine":-1}`)
+		m := &machine{}
+		r := decodeDocumentCall(true)(m, at, []any{doc, target}).(inputResult)
+		info := r.failure.details.invariant
+		if info.declaration != "main.nutria:4:12" && !strings.HasPrefix(info.declaration, "main.nutria:") {
+			t.Errorf("host path disclosed: %q", info.declaration)
+		}
+		out := resultModule().native["Details"](m, at, []any{r})
+		rendered := m.encodeJSON(at, out)
+		n := m.steps
+		m = &machine{}
+		c := schemaDocumentCall(m, at, []any{target})
+		contract := m.encodeJSON(at, c)
+		if i == 0 {
+			details = rendered
+			repairSteps = n
+			schema = contract
+			schemaSteps = m.steps
+		} else if details != rendered || repairSteps != n || schema != contract || schemaSteps != m.steps {
+			t.Errorf("relocation differs: repair %d/%d schema %d/%d", repairSteps, n, schemaSteps, m.steps)
+		}
+	}
+}
+
+func TestRecordInvariantFlatSchemaChains(t *testing.T) {
+	for _, op := range []string{" && ", " || "} {
+		t.Run(op, func(t *testing.T) {
+			src := "pkg main\nrecord R { x: Bool, invariant chain: " + strings.Repeat("x"+op, 63) + "x }\nfun Main(){}\n"
+			entry := source(t, t.TempDir(), "main.nutria", src)
+			m := &machine{}
+			pkg, at := m.preparePackage(entry, &bytes.Buffer{}, false)
+			target, _ := shapeFromText(pkg, nil, "R")
+			c := schemaDocumentCall(m, at, []any{target, "exact_invariants"}).(*ordered)
+			_, failure := captureJSON91(func() any { return m.encodeJSON(at, c) })
+			if failure != nil {
+				t.Fatalf("exact contract cannot be serialized: %v", failure)
+			}
+			fragment := c.items["schema"].(*ordered).items["allOf"].(*list).item(0).(*ordered)
+			key := "allOf"
+			if op == " || " {
+				key = "anyOf"
+			}
+			if n := fragment.items[key].(*list).length(); n != 64 {
+				t.Fatalf("expected flattened 64 operands, got %d", n)
+			}
+		})
+	}
+}
+
+func TestRecordInvariantOverdeepClauseOmitted(t *testing.T) {
+	predicate := "x"
+	for i := 0; i < 63; i++ {
+		op := " && "
+		if i%2 == 0 {
+			op = " || "
+		}
+		predicate = "(" + predicate + ")" + op + "x"
+	}
+	src := "pkg main\nrecord R { x: Bool, invariant alternating: " + predicate + " }\nfun Main(){}\n"
+	entry := source(t, t.TempDir(), "main.nutria", src)
+	m := &machine{}
+	pkg, at := m.preparePackage(entry, &bytes.Buffer{}, false)
+	target, _ := shapeFromText(pkg, nil, "R")
+	c := schemaDocumentCall(m, at, []any{target}).(*ordered)
+	meta := c.items["invariants"].(*list).item(0).(*ordered)
+	if meta.items["jsonSchemaRepresentable"] != false || c.items["schema"].(*ordered).items["allOf"] != nil {
+		t.Fatal("overdeep clause partially exported")
+	}
+	if _, failure := captureJSON91(func() any { return m.encodeJSON(at, c) }); failure != nil {
+		t.Fatal(failure)
+	}
+	_, failure := captureJSON91(func() any { return schemaDocumentCall(m, at, []any{target, "exact_invariants"}) })
+	invariantDiagnostic(t, failure.(error), token.InvalidJSONTarget, "R.alternating")
+}
+
+func TestRecordInvariantStrictEarlierShapeError(t *testing.T) {
+	const src = "pkg main\n" + invariantFinding + "record Plain { firstLine: Int, lastLine: Int }\nfun Main(){}\n"
+	entry := source(t, t.TempDir(), "main.nutria", src)
+	pkg, at := (&machine{}).preparePackage(entry, &bytes.Buffer{}, false)
+	plain, _ := shapeFromText(pkg, nil, "List[Plain]")
+	checked, _ := shapeFromText(pkg, nil, "List[Finding]")
+	doc := parseDocument(&machine{}, at, `[{"firstLine":"bad","lastLine":1},{"firstLine":0,"lastLine":-1}]`)
+	strict := decodeDocumentCall(false)
+	baseline := &machine{}
+	_, fail := captureJSON91(func() any { return strict(baseline, at, []any{doc, plain}) })
+	invariantDiagnostic(t, fail.(error), token.InvalidJSONShape, "JSON does not match")
+	bounded := &machine{stepBudgetDelta: baseline.steps - DefaultRunSteps}
+	_, fail = captureJSON91(func() any { return strict(bounded, at, []any{doc, checked}) })
+	invariantDiagnostic(t, fail.(error), token.InvalidJSONShape, "JSON does not match")
+	if bounded.steps != baseline.steps {
+		t.Fatalf("strict work %d vs %d", bounded.steps, baseline.steps)
+	}
+	r := decodeDocumentCall(true)(&machine{}, at, []any{doc, checked}).(inputResult)
+	if len(r.failure.moreDetails) != 2 || r.failure.moreDetails[0].invariant.name != "positive" {
+		t.Fatalf("TryDecode lost independent repair details: %+v", r.failure)
+	}
+	// The encoding boundary has the same precedence and no extra work.
+	forged := func(shape *typedJSONShape) *list {
+		a, b := newRecordValue(shape.elem.record, 2), newRecordValue(shape.elem.record, 2)
+		a.values[0] = "bad"
+		a.values[1] = int64(1)
+		b.values[0] = int64(0)
+		b.values[1] = int64(-1)
+		return &list{boxed: []any{a, b}}
+	}
+	enc := encodeTypedJSONCall(false)
+	baseline = &machine{}
+	_, fail = captureJSON91(func() any { return enc(baseline, at, []any{forged(plain), plain}) })
+	invariantDiagnostic(t, fail.(error), token.InvalidJSONShape, "value does not match")
+	bounded = &machine{stepBudgetDelta: baseline.steps - DefaultRunSteps}
+	_, fail = captureJSON91(func() any { return enc(bounded, at, []any{forged(checked), checked}) })
+	invariantDiagnostic(t, fail.(error), token.InvalidJSONShape, "value does not match")
+	if bounded.steps != baseline.steps {
+		t.Fatalf("strict Encode work %d vs %d", bounded.steps, baseline.steps)
+	}
+}
+
+func TestRecordInvariantContractDoesNotBillDeclaration(t *testing.T) {
+	p := source(t, t.TempDir(), "main.nutria", "pkg main\n"+invariantFinding+"fun Main(){}\n")
+	pkg, at := (&machine{}).preparePackage(p, &bytes.Buffer{}, false)
+	r := pkg.records["Finding"]
+	f := recordInvariantFailure{record: r.updateLabel(), name: r.invariants[0].name, predicate: r.invariantDecls[0].Predicate, declared: token.Pos{File: "a.nutria", Line: 5, Column: 12}}
+	a := &machine{}
+	i := f.info(a, at, false)
+	f.declared.File = "an-entirely-different-long-logical-source-filename.nutria"
+	b := &machine{}
+	j := f.info(b, at, false)
+	if *i != *j || a.steps != b.steps || i.declaration != "" {
+		t.Fatalf("unused metadata differs: %+v %+v steps %d %d", i, j, a.steps, b.steps)
+	}
+}

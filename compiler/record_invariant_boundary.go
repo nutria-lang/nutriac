@@ -1,6 +1,7 @@
 package compiler
 
 import (
+	"path/filepath"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -15,6 +16,7 @@ type recordInvariantFailure struct {
 	record    string
 	name      token.Token
 	predicate *ast.Expr
+	declared  token.Pos
 }
 
 type recordInvariantInfo struct {
@@ -24,7 +26,24 @@ type recordInvariantInfo struct {
 
 const maxInvariantExpressionBytes = 4096
 
-func (f recordInvariantFailure) info(m *machine, at token.Pos) *recordInvariantInfo {
+// Normalize at link time, when the source root is known. Embedded source
+// names are already logical; an unexpected external path never leaks an
+// absolute host path or parent traversal into guest repair data.
+func invariantDeclarationPosition(root string, at token.Pos) token.Pos {
+	file := filepath.Clean(at.File)
+	if root != "" {
+		if rel, err := filepath.Rel(root, file); err == nil {
+			file = rel
+		}
+	}
+	if filepath.IsAbs(file) || file == ".." || strings.HasPrefix(file, ".."+string(filepath.Separator)) {
+		file = filepath.Base(file)
+	}
+	at.File = filepath.ToSlash(file)
+	return at
+}
+
+func (f recordInvariantFailure) info(m *machine, at token.Pos, includeDeclaration bool) *recordInvariantInfo {
 	var b strings.Builder
 	truncated := false
 	write := func(s string) {
@@ -86,9 +105,13 @@ func (f recordInvariantFailure) info(m *machine, at token.Pos) *recordInvariantI
 		}
 	}
 	render(f.predicate, false)
-	m.charge(at, 1+(len(f.record)+len(f.name.Text)+len(f.name.At.File)+b.Len()+15)/16)
+	var declaration string
+	if includeDeclaration {
+		declaration = f.declared.String()
+	}
+	m.charge(at, 1+(len(f.record)+len(f.name.Text)+len(declaration)+b.Len()+15)/16)
 	return &recordInvariantInfo{record: f.record, name: strings.Clone(f.name.Text), expression: strings.Clone(b.String()),
-		declaration: f.name.At.String(), truncated: truncated}
+		declaration: declaration, truncated: truncated}
 }
 
 func (i *recordInvariantInfo) message() string {

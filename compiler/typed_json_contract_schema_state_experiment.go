@@ -51,3 +51,32 @@ func (c *contractSchemaState) addInvariant(m *machine, at token.Pos, info *recor
 	item.put("schemaPath", path)
 	c.invariants = append(c.invariants, item)
 }
+
+// Check actual emitted value depth, including array and property wrappers.
+// Projection visits use the existing bounded projection meter; the final
+// envelope check uses ordinary step accounting.
+func (c *contractSchemaState) fitsJSONDepth(m *machine, at token.Pos, v any, depth int, projection bool) bool {
+	if depth > jsonOutputMaxDepth {
+		return false
+	}
+	if projection {
+		c.projectCharge(m, at, 1)
+	} else {
+		m.step(at)
+	}
+	switch x := v.(type) {
+	case *ordered:
+		for _, k := range x.keys {
+			if !c.fitsJSONDepth(m, at, x.items[k], depth+1, projection) {
+				return false
+			}
+		}
+	case *list:
+		for i := 0; i < x.length(); i++ {
+			if !c.fitsJSONDepth(m, at, x.item(i), depth+1, projection) {
+				return false
+			}
+		}
+	}
+	return true
+}

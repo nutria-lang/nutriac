@@ -270,13 +270,13 @@ func (e *typedJSONEncoder) value(v any, s *typedJSONShape, depth int) {
 			e.path = e.path[:len(e.path)-1]
 		}
 		e.byte('}')
-		if recordInvariantsEnabled && x.kind.hasInvariants() && !e.truncated && len(e.errors) == before {
+		if recordInvariantsEnabled && x.kind.hasInvariants() && !e.truncated && len(e.errors) == before && (!e.strict || before == 0) {
 			e.m.visitInvariantFailures(x, e.at, func(f recordInvariantFailure) bool {
 				if len(e.errors) >= maxTypedJSONErrors {
 					e.truncated = true
 					return false
 				}
-				info := f.info(e.m, e.at)
+				info := f.info(e.m, e.at, true)
 				if e.strict && len(e.errors) == 0 {
 					panic(strictInvariantBoundaryDiagnostic(e.m, e.at, info, e.path, -1, -1))
 				}

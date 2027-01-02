@@ -22,9 +22,15 @@ func (c *contractSchemaState) projectRecord(m *machine, at token.Pos, r *recordT
 		}
 		fragment := c.invariantSchema(m, at, clause.predicate)
 		if fragment != nil && !c.mergeInvariantProperty(m, at, schema, fragment) {
-			all = append(all, fragment)
+			// The envelope contributes one level and the outer allOf
+			// contributes a dictionary key and array index.
+			if c.fitsJSONDepth(m, at, fragment, len(c.path)+3, true) {
+				all = append(all, fragment)
+			} else {
+				fragment = nil // export no portion of an over-deep clause
+			}
 		}
-		info := (recordInvariantFailure{record: r.updateLabel(), name: clause.name, predicate: r.invariantDecls[i].Predicate}).info(m, at)
+		info := (recordInvariantFailure{record: r.updateLabel(), name: clause.name, predicate: r.invariantDecls[i].Predicate}).info(m, at, false)
 		c.addInvariant(m, at, info, fragment != nil)
 	}
 	if len(all) > 0 {
@@ -69,19 +75,15 @@ func (c *contractSchemaState) invariantSchema(m *machine, at token.Pos, e *invar
 		}
 		return nil
 	case "&&", "||":
-		left := c.invariantSchema(m, at, e.left)
-		if left == nil {
-			return nil
-		}
-		right := c.invariantSchema(m, at, e.right)
-		if right == nil {
+		var operands []any
+		if !c.collectInvariantOperands(m, at, e.left, e.op, &operands) || !c.collectInvariantOperands(m, at, e.right, e.op, &operands) {
 			return nil
 		}
 		key := "allOf"
 		if e.op == "||" {
 			key = "anyOf"
 		}
-		return invariantSchemaObject(key, &list{boxed: []any{left, right}})
+		return invariantSchemaObject(key, &list{boxed: operands})
 	default:
 		field, literal, op := e.left, e.right, e.op
 		if field.op == "literal" && literal.op == "field" {
@@ -147,6 +149,22 @@ func (c *contractSchemaState) invariantSchema(m *machine, at token.Pos, e *invar
 		}
 		return nil
 	}
+}
+
+// Homogeneous Boolean chains are associative over total immutable
+// predicates. Flatten without reordering operands, charging every visited
+// operator even when an unsupported child causes the whole clause to be omitted.
+func (c *contractSchemaState) collectInvariantOperands(m *machine, at token.Pos, e *invariantExpr, op string, operands *[]any) bool {
+	if e.op == op {
+		c.projectCharge(m, at, 2)
+		return c.collectInvariantOperands(m, at, e.left, op, operands) && c.collectInvariantOperands(m, at, e.right, op, operands)
+	}
+	fragment := c.invariantSchema(m, at, e)
+	if fragment == nil {
+		return false
+	}
+	*operands = append(*operands, fragment)
+	return true
 }
 
 // Keep obvious scalar restrictions in their property schema (including the

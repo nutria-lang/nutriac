@@ -321,14 +321,14 @@ func (d *typedJSONDecoder) decode(i int, s *typedJSONShape, depth int) any {
 				d.path = d.path[:len(d.path)-1]
 			}
 		}
-		if recordInvariantsEnabled && r.hasInvariants() && !d.truncated && len(d.errors) == before {
+		if recordInvariantsEnabled && r.hasInvariants() && !d.truncated && len(d.errors) == before && (!d.strict || before == 0) {
 			d.m.visitInvariantFailures(out, d.at, func(f recordInvariantFailure) bool {
 				// Don't render an extra error once the shared bound is full.
 				if len(d.errors) >= maxTypedJSONErrors {
 					d.truncated = true
 					return false
 				}
-				info := f.info(d.m, d.at)
+				info := f.info(d.m, d.at, true)
 				if d.strict && len(d.errors) == 0 {
 					panic(strictInvariantBoundaryDiagnostic(d.m, d.at, info, d.path, int(t.start), int(t.end)))
 				}

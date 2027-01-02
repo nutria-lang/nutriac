@@ -36,6 +36,9 @@ func schemaDocumentCall(m *machine, at token.Pos, args []any) any {
 	out := newOrderedSized(false, 2)
 	out.put("schema", s)
 	out.put("invariants", &list{boxed: state.invariants})
+	if !state.fitsJSONDepth(m, at, out, 0, false) {
+		panic(&token.Diagnostic{At: at, Code: token.JSONDocumentLimit, Message: "JSON contract exceeds serializer nesting limit"})
+	}
 	return out
 }
 

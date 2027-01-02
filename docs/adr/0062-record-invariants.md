@@ -78,11 +78,10 @@ do not acquire guest invariant declarations through their host signatures.
 Strict JSON decode/encode uses N3045 for the first encountered invariant
 when no earlier shape errors exist. Try variants retain invalid_shape with
 up to 16 deterministic structured errors; an invariant error names the
-clause, expression, declaration and record JSON Pointer. Shape failure in
+clause, expression, source-root-relative declaration and record JSON Pointer. Shape failure in
 a record suppresses evaluation of that record's predicates, not independent
 valid siblings. No cancellation or limit failure becomes a recoverable
-shape error. Strict decode reports N3045 in failure discovery when its
-resolved target graph contains invariants.
+shape error. Strict mode does not evaluate or render independent later invariant failures after an earlier shape error. Strict decode reports N3045 in failure discovery when its resolved target graph contains invariants; the installed native descriptor includes the conditional outcome only when invariants are linked.
 
 `json.Contract(T, profile)` replaces the experimental `json.Schema`; it
 returns a clean standard JSON Schema paired with record-level invariant
@@ -92,8 +91,7 @@ record, name, expression, truncation status, schemaPath and
 jsonSchemaRepresentable. The exact_invariants profile refuses unsupported
 clauses; schema projection is conditional on ordinary structural validity
 and cannot promise the additional Float decimal round-trip constraint.
-Local validation always applies. No schema is authority. Projection
-and metadata have independent bounded work, occurrence and byte ceilings.
+Local validation always applies. No schema is authority. Projection and metadata have independent bounded work, occurrence and byte ceilings. Flatten homogeneous Boolean chains, and omit entire clauses whose schema fragments exceed the serializer depth ceiling (the exact profile rejects them). The final envelope is checked against the same depth limit. No declaration location is rendered or billed for metadata consumers that do not return it.
 Build identity lists the two experimental features; regular runtime
 and release profiles do not enable them.
 

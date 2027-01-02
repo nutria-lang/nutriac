@@ -62,7 +62,27 @@ func checkNativeDescriptorV059Compatibility(t *testing.T, raw []byte) error {
 			}
 			seen[key] = true
 			if expected, ok := old.Contracts[key]; ok {
-				if got := contractDigest(t, e["contract"]); got != expected {
+				// Only the explicitly introduced conditional outcome and
+				// optional repair field may extend these experimental v1
+				// descriptors. Keep every preexisting fingerprint intact.
+				contract := e["contract"].(map[string]any)
+				switch key {
+				case "enc/json.Decode", "enc/json.Encode":
+					delete(contract["failures"].(map[string]any), "conditional_fatal_codes")
+				case "core/result.Details":
+					options := contract["returns"].([]any)[0].(map[string]any)["options"].([]any)
+					fields := options[1].(map[string]any)["fields"].([]any)
+					elem := fields[0].(map[string]any)["shape"].(map[string]any)["element"].(map[string]any)
+					oldFields := elem["fields"].([]any)
+					keep := make([]any, 0, len(oldFields))
+					for _, field := range oldFields {
+						if field.(map[string]any)["name"] != "invariant" {
+							keep = append(keep, field)
+						}
+					}
+					elem["fields"] = keep
+				}
+				if got := contractDigest(t, contract); got != expected {
 					return fmt.Errorf("%s changed v0.59 contract: %s", key, got)
 				}
 			}

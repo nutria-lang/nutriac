@@ -1474,6 +1474,46 @@
                                 "shape": {
                                   "kind": "String"
                                 }
+                              },
+                              {
+                                "name": "invariant",
+                                "shape": {
+                                  "kind": "Dict",
+                                  "fields": [
+                                    {
+                                      "name": "record",
+                                      "shape": {
+                                        "kind": "String"
+                                      }
+                                    },
+                                    {
+                                      "name": "name",
+                                      "shape": {
+                                        "kind": "String"
+                                      }
+                                    },
+                                    {
+                                      "name": "expression",
+                                      "shape": {
+                                        "kind": "String"
+                                      }
+                                    },
+                                    {
+                                      "name": "expression_truncated",
+                                      "shape": {
+                                        "kind": "Bool"
+                                      }
+                                    },
+                                    {
+                                      "name": "declared_at",
+                                      "shape": {
+                                        "kind": "String"
+                                      }
+                                    }
+                                  ]
+                                },
+                                "optional": true,
+                                "build_condition": "nutria_experimental_record_invariants"
                               }
                             ]
                           }
@@ -2924,6 +2964,13 @@
                 "N3031",
                 "N3043",
                 "N3044"
+              ],
+              "conditional_fatal_codes": [
+                {
+                  "code": "N3045",
+                  "category": "contract",
+                  "build_condition": "nutria_experimental_record_invariants"
+                }
               ]
             },
             "capabilities": {
@@ -3034,6 +3081,13 @@
                 "N3043",
                 "N3044",
                 "N3042"
+              ],
+              "conditional_fatal_codes": [
+                {
+                  "code": "N3045",
+                  "category": "contract",
+                  "build_condition": "nutria_experimental_record_invariants"
+                }
               ]
             },
             "capabilities": {
