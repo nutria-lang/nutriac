@@ -216,6 +216,9 @@ func documentPackage(path string, mod *module, member string, single bool) (*Pac
 		}
 		if contract != "" {
 			export.Contract = json.RawMessage(contract)
+			if recordInvariantsEnabled && typedJSONEnabled {
+				export.Contract = installedInvariantDocContract(path, name, export.Contract)
+			}
 		}
 		export.Grant = docGrant(effects)
 		pkg.Exports = append(pkg.Exports, export)

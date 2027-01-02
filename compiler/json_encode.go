@@ -10,6 +10,8 @@ import (
 	"github.com/nutria-lang/nutriac/token"
 )
 
+const jsonOutputMaxDepth = 128
+
 func (m *machine) encodeJSON(at token.Pos, v any) string {
 	budget := sourceLimit
 	// Validate in original iteration order before sorting any dictionary
@@ -32,7 +34,7 @@ func (m *machine) encodeJSON(at token.Pos, v any) string {
 
 func (m *machine) validateJSONOutput(at token.Pos, v any, depth int, budget *int, active map[any]bool) {
 	m.step(at)
-	if depth > 128 {
+	if depth > jsonOutputMaxDepth {
 		m.fail(at, "JSON nesting limit exceeded")
 	}
 	*budget -= 8
@@ -58,7 +60,7 @@ func (m *machine) validateJSONOutput(at token.Pos, v any, depth int, budget *int
 		if x.length() > *budget/8 {
 			m.fail(at, "JSON value exceeds size limit")
 		}
-		if numericStorageEnabled && x.rawNumbers() != nil && depth < 128 {
+		if numericStorageEnabled && x.rawNumbers() != nil && depth < jsonOutputMaxDepth {
 			// Every raw element is a finite scalar: retain the per-element
 			// cancellation and step checkpoints without allocating boxes.
 			for i := 0; i < x.length(); i++ {

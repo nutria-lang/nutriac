@@ -10,31 +10,39 @@ const typedJSONSchemaVersion = "https://json-schema.org/draft/2020-12/schema"
 
 func schemaDocumentCall(m *machine, at token.Pos, args []any) any {
 	if len(args) < 1 || len(args) > 2 {
-		panic(wrongArgumentCount(at, "json.Schema", 1, len(args)))
+		panic(wrongArgumentCount(at, "json.Contract", 1, len(args)))
 	}
 	target, ok := args[0].(*typedJSONShape)
 	if !ok || target == nil {
-		panic(&token.Diagnostic{At: at, Code: token.InvalidJSONTarget, Message: "json.Schema requires a static Nutria type operand"})
+		panic(&token.Diagnostic{At: at, Code: token.InvalidJSONTarget, Message: "json.Contract requires a static Nutria type operand"})
 	}
 	profile := "standard"
 	if len(args) == 2 {
 		profile, ok = args[1].(string)
 		if !ok {
-			panic(typedJSONArgumentDiagnostic(m, at, 1, "json.Schema profile must be String"))
+			panic(typedJSONArgumentDiagnostic(m, at, 1, "json.Contract profile must be String"))
 		}
 	}
-	if profile != "standard" && profile != "closed_record" {
-		panic(&token.Diagnostic{At: at, Code: token.InvalidJSONTarget, Message: "unsupported JSON Schema profile; expected standard or closed_record"})
+	if profile != "standard" && profile != "closed_record" && profile != "exact_invariants" {
+		panic(&token.Diagnostic{At: at, Code: token.InvalidJSONTarget, Message: "unsupported JSON Schema profile; expected standard, closed_record or exact_invariants"})
 	}
 	if profile == "closed_record" && (target.record == nil || target.nullable) {
 		panic(&token.Diagnostic{At: at, Code: token.InvalidJSONTarget, Message: "closed_record JSON Schema profile requires a non-nullable record root"})
 	}
-	s := emitTypedJSONSchema(m, at, target, profile)
+	state := contractSchemaState{profile: profile}
+	s := emitTypedJSONSchema(m, at, target, &state)
 	s.put("$schema", typedJSONSchemaVersion)
-	return s
+	m.charge(at, 3)
+	out := newOrderedSized(false, 2)
+	out.put("schema", s)
+	out.put("invariants", &list{boxed: state.invariants})
+	if !state.fitsJSONDepth(m, at, out, 0, false) {
+		panic(&token.Diagnostic{At: at, Code: token.JSONDocumentLimit, Message: "JSON contract exceeds serializer nesting limit"})
+	}
+	return out
 }
 
-func emitTypedJSONSchema(m *machine, at token.Pos, s *typedJSONShape, profile string) *ordered {
+func emitTypedJSONSchema(m *machine, at token.Pos, s *typedJSONShape, state *contractSchemaState) *ordered {
 	m.charge(at, 2)
 	if s.nullable {
 		n := *s
@@ -42,7 +50,10 @@ func emitTypedJSONSchema(m *machine, at token.Pos, s *typedJSONShape, profile st
 		out := newOrderedSized(false, 1)
 		null := newOrderedSized(false, 1)
 		null.put("type", "null")
-		out.put("anyOf", &list{boxed: []any{emitTypedJSONSchema(m, at, &n, profile), null}})
+		restore := state.child("anyOf", "0")
+		inner := emitTypedJSONSchema(m, at, &n, state)
+		restore()
+		out.put("anyOf", &list{boxed: []any{inner, null}})
 		return out
 	}
 	out := newOrdered(false)
@@ -53,12 +64,17 @@ func emitTypedJSONSchema(m *machine, at token.Pos, s *typedJSONShape, profile st
 		properties := newOrderedSized(false, len(r.fields))
 		required := make([]any, len(r.fields))
 		for i, f := range r.fields {
-			properties.put(f.Name.Text, emitTypedJSONSchema(m, at, typedJSONFieldShape(r, i), profile))
+			restore := state.child("properties", f.Name.Text)
+			properties.put(f.Name.Text, emitTypedJSONSchema(m, at, typedJSONFieldShape(r, i), state))
+			restore()
 			required[i] = f.Name.Text
 		}
 		out.put("properties", properties)
 		out.put("required", &list{boxed: required})
 		out.put("additionalProperties", false)
+		if recordInvariantsEnabled && r.hasInvariants() {
+			state.projectRecord(m, at, r, out)
+		}
 		return out
 	}
 	if s.enum != nil {
@@ -85,13 +101,17 @@ func emitTypedJSONSchema(m *machine, at token.Pos, s *typedJSONShape, profile st
 		out.put("$comment", "Nutria additionally requires finite Float with exact canonical decimal round-trip; JSON Schema cannot express this local check.")
 	case "List":
 		out.put("type", "array")
-		out.put("items", emitTypedJSONSchema(m, at, s.elem, profile))
+		restore := state.child("items")
+		out.put("items", emitTypedJSONSchema(m, at, s.elem, state))
+		restore()
 	case "Dict":
-		if profile == "closed_record" {
+		if state.profile == "closed_record" {
 			panic(&token.Diagnostic{At: at, Code: token.InvalidJSONTarget, Message: "closed_record JSON Schema profile cannot represent dynamic Dict keys"})
 		}
 		out.put("type", "object")
-		out.put("additionalProperties", emitTypedJSONSchema(m, at, s.elem, profile))
+		restore := state.child("additionalProperties")
+		out.put("additionalProperties", emitTypedJSONSchema(m, at, s.elem, state))
+		restore()
 	default:
 		panic("unvalidated internal JSON schema")
 	}

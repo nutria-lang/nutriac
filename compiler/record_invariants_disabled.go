@@ -4,6 +4,7 @@ package compiler
 
 import (
 	"github.com/nutria-lang/nutriac/ast"
+	"github.com/nutria-lang/nutriac/token"
 )
 
 const recordInvariantsEnabled = false
@@ -18,3 +19,5 @@ func (*recordType) invariantFailurePossible(*function, *ast.Expr, map[*ast.Expr]
 	return false
 }
 func (*recordType) hasInvariants() bool { return false }
+
+func (*machine) visitInvariantFailures(*recordValue, token.Pos, func(recordInvariantFailure) bool) {}

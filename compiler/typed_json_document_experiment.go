@@ -44,6 +44,7 @@ type documentDiagnostic struct {
 	code, path, message, expected, actual string
 	start, end                            int
 	pathTruncated                         bool
+	invariant                             *recordInvariantInfo
 }
 
 type documentKind uint8
@@ -153,17 +154,23 @@ func typedJSONRetain(m *replStateMeter, value any) {
 		m.collection(v, 0, 96+len(v.source)+v.tokens.retainedBytes())
 	case *inputFailure:
 		if d := v.details; d != nil {
-			size := 128 + len(d.code) + len(d.path) + len(d.message) + len(d.expected) + len(d.actual)
-			size += 128 * cap(v.moreDetails)
+			size := 144 + len(d.code) + len(d.path) + len(d.message) + len(d.expected) + len(d.actual)
+			if d.invariant != nil {
+				size += d.invariant.bytes()
+			}
+			size += 144 * cap(v.moreDetails)
 			for _, e := range v.moreDetails {
 				size += len(e.code) + len(e.path) + len(e.message) + len(e.expected) + len(e.actual)
+				if e.invariant != nil {
+					size += e.invariant.bytes()
+				}
 			}
 			m.collection(d, 0, size)
 		}
 	}
 }
 func typedJSONNative(name string) bool {
-	return name == "json.Parse" || name == "json.TryParse" || name == "result.Details" || name == "json.Decode" || name == "json.TryDecode" || name == "json.Schema" || name == "json.Encode" || name == "json.TryEncode"
+	return name == "json.Parse" || name == "json.TryParse" || name == "result.Details" || name == "json.Decode" || name == "json.TryDecode" || name == "json.Contract" || name == "json.Encode" || name == "json.TryEncode"
 }
 func registerTypedJSON(mod *module) *module {
 	if mod.callModes == nil {
@@ -205,6 +212,16 @@ func registerTypedJSONResult(mod *module) *module {
 			e.put("expected", d.expected)
 			e.put("actual", d.actual)
 			e.put("message", d.message)
+			if i := d.invariant; recordInvariantsEnabled && i != nil {
+				m.charge(at, 6+(i.bytes()+15)/16)
+				meta := newOrderedSized(false, 5)
+				meta.put("record", i.record)
+				meta.put("name", i.name)
+				meta.put("expression", i.expression)
+				meta.put("expression_truncated", i.truncated)
+				meta.put("declared_at", i.declaration)
+				e.put("invariant", meta)
+			}
 			return e
 		}
 		more := r.failure.moreDetails

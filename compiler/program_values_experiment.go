@@ -69,6 +69,15 @@ func (b *programBoundary) recordFieldMatches(kind *recordType, i int, v any) boo
 	}
 	return b.m.recordFieldMatches(kind, i, b.at, v)
 }
+func (b *programBoundary) checkInvariantBoundary(r *recordValue) {
+	before := b.m.steps
+	defer func() { b.stats.BoundarySteps += b.m.steps - before }()
+	b.m.visitInvariantFailures(r, b.at, func(f recordInvariantFailure) bool {
+		info := f.info(b.m, b.at, false)
+		b.invalid(info.message() + ": " + info.expression)
+		return false
+	})
+}
 func (b *programBoundary) invalid(message string) {
 	side, code := "input", token.InvalidEmbedConfig
 	if b.output {
@@ -273,9 +282,6 @@ func (b *programBoundary) into(v any, h *hostType, depth int) any {
 		if kind == nil || len(x.Fields) != len(kind.fields) {
 			b.invalid("unknown record or incorrect field count")
 		}
-		if recordInvariantsEnabled && kind.hasInvariants() {
-			b.invalid("prepared-program input boundary does not yet support invariants on " + kind.updateLabel())
-		}
 		defer b.restoreReservation(b.reserve(len(kind.fields)))
 		defer b.enterGo(3, uintptr(reflect.ValueOf(x.Fields).UnsafePointer()), len(x.Fields))()
 		r := newRecordValue(kind, len(kind.fields))
@@ -295,6 +301,9 @@ func (b *programBoundary) into(v any, h *hostType, depth int) any {
 				b.invalid("wrong record field kind " + kind.name.Text + "." + f.Name.Text)
 			}
 			r.values[i] = item
+		}
+		if recordInvariantsEnabled && kind.hasInvariants() {
+			b.checkInvariantBoundary(r)
 		}
 		return r
 	case ProgramEnum:
@@ -385,9 +394,6 @@ func (b *programBoundary) out(v any, h *hostType, depth int) any {
 		if x == nil || x.kind == nil {
 			b.invalid("invalid record")
 		}
-		if recordInvariantsEnabled && x.kind.hasInvariants() {
-			b.invalid("prepared-program output boundary does not yet support invariants on " + x.kind.updateLabel())
-		}
 		name := b.text(x.kind.updateLabel())
 		if b.p.recordTypes[name] != x.kind || len(x.values) != len(x.kind.fields) {
 			b.invalid("unknown or incompatible record")
@@ -405,6 +411,9 @@ func (b *programBoundary) out(v any, h *hostType, depth int) any {
 				expected = host.fields[i]
 			}
 			fields[b.text(f.Name.Text)] = b.out(x.values[i], expected, depth+1)
+		}
+		if recordInvariantsEnabled && x.kind.hasInvariants() {
+			b.checkInvariantBoundary(x)
 		}
 		return ProgramRecord{Type: name, Fields: fields}
 	case *enumValue:

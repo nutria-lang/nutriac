@@ -129,7 +129,7 @@ var docCalls = map[string]string{
 	"json.TryDecode":         `json.Parse("1")` + "\nInt",
 	"json.Encode":            "1\nInt",
 	"json.TryEncode":         "1\nInt",
-	"json.Schema":            "Int\n\"standard\"",
+	"json.Contract":            "Int\n\"standard\"",
 	"json.Parse":             `"[1]"`,
 	"json.TryParse":          `"[1]"`,
 	"result.Details":         `result.Failure("invalid_age", "Age must be positive")`,

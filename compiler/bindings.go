@@ -123,7 +123,7 @@ func (m *machine) validateBindingsIn(fn *function, visible map[string]token.Pos)
 						nominalNodes = append(nominalNodes, nominalNode{expr: e, proof: proof})
 					}
 					// The type operand is resolved by the linker, never a lexical expression.
-					if e.Args[0].Text == "Schema" {
+					if e.Args[0].Text == "Contract" {
 						if len(e.Args) == 3 {
 							pending = append(pending, e.Args[2])
 						}

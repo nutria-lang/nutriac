@@ -34,6 +34,7 @@ type recordInvariantState struct {
 type recordInvariant struct {
 	name      token.Token
 	predicate *invariantExpr
+	declared  token.Pos
 }
 
 type invariantType struct {
@@ -103,7 +104,7 @@ func (m *machine) finalizeRecordInvariants(pkg *module, files []*ast.Program) {
 						Message: fmt.Sprintf("%s.%s: %v", r.updateLabel(), name.Text, err)})
 					continue
 				}
-				r.invariants = append(r.invariants, recordInvariant{name: name, predicate: plan})
+				r.invariants = append(r.invariants, recordInvariant{name: name, predicate: plan, declared: invariantDeclarationPosition(m.root, name.At)})
 			}
 			r.invariantImports = nil
 			r.invariantAmbiguousImports = nil
@@ -537,7 +538,7 @@ func invariantViolation(kind *recordType, clause recordInvariant, e *ast.Expr) *
 	// Exact construction-site span and separate named declaration witness.
 	return &token.Diagnostic{At: e.At, Range: e.Range, Code: token.RecordInvariantViolation,
 		Message: "record invariant " + kind.updateLabel() + "." + clause.name.Text + " failed",
-		Details: []string{"declared at " + clause.name.At.String()}}
+		Details: []string{"declared at " + clause.declared.String()}}
 }
 
 func (m *machine) enforceRecordInvariants(out *recordValue, e *ast.Expr) {
@@ -552,6 +553,25 @@ func (m *machine) enforceRecordInvariants(out *recordValue, e *ast.Expr) {
 		v, ok := ctx.eval(clause.predicate)
 		if !ok || v != true {
 			panic(invariantViolation(out.kind, clause, e))
+		}
+	}
+}
+
+// Boundary values have completed all ordinary shape checks. The same
+// metered immutable predicates govern strict and recoverable validation.
+func (m *machine) visitInvariantFailures(out *recordValue, at token.Pos, visit func(recordInvariantFailure) bool) {
+	if !out.kind.hasInvariants() {
+		return
+	}
+	if len(out.kind.invariants) != len(out.kind.invariantDecls) {
+		panic(&token.Diagnostic{At: at, Code: token.InvalidRecordInvariant, Message: "record invariants were not fully linked"})
+	}
+	ctx := invariantEvaluation{machine: m, at: at, record: out}
+	for i, clause := range out.kind.invariants {
+		if v, ok := ctx.eval(clause.predicate); !ok || v != true {
+			if !visit(recordInvariantFailure{record: out.kind.updateLabel(), name: clause.name, predicate: out.kind.invariantDecls[i].Predicate, declared: clause.declared}) {
+				return
+			}
 		}
 	}
 }

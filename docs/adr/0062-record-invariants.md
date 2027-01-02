@@ -1,6 +1,6 @@
 # 0062: Named immutable record invariants
 
-**Status:** Experimental core prototype for [#118](https://github.com/nutria-lang/nutriac/issues/118).
+**Status:** Experimental core and external boundary prototype for [#118](https://github.com/nutria-lang/nutriac/issues/118).
 Requires the source-build tag **nutria_experimental_record_invariants**; not enabled by either release profile.
 
 ## Application and minimal design
@@ -65,22 +65,35 @@ budget or unmetered validation.
 
 ## Staging and boundaries
 
-The core is deliberately separate from the typed JSON and prepared boundary integration. In
-slice 1, a typed JSON target graph containing an invariant-bearing record is rejected (N3044),
-including schema generation and typed encoding. Prepared-program named input/output contracts
-containing such records are rejected, including rich typed collection edges. Detect those records by a memoized traversal of distinct linked declarations and shapes across entrypoints, independently of JSON Schema expansion limits; invariant-free sharing graphs retain prior acceptance. Generic values
-cannot smuggle an invariant-bearing record through a detached input or output. Internal
-construction and scalar results are supported. Host-defined record conversion rejects
-invariant-bearing targets defensively. Build identity lists the tag. Ordinary runtime,
-checker/formatter and release profiles do not enable it.
+Slice 1 rejected invariant-bearing external targets defensively. Slice 2
+enables typed JSON and prepared-program boundary integration, still only
+under the experimental source-build tags. All creation paths validate the
+completed record after type and nested checks. Prepared conversion validates
+both directions, including generic nested data and rich typed collections;
+boundary work is included in the ordinary run budget and BoundarySteps.
+Incorrect values return a Go error at the existing boundary, not a guest
+Result or a partially published output. Host-defined synthetic records
+do not acquire guest invariant declarations through their host signatures.
 
-Slice 2 will implement the strict/Try/Go error separation, deterministic bounded aggregation
-for typed JSON after the field shapes are valid, structured rule expressions and declaration
-witnesses, and per-profile schema coverage. Export the whole exactly representable clause
-or omit it explicitly (never partially project an OR/NOT). Keep the provider schema clean
-and pair it with record-level named invariant metadata, including expression and whether the
-selected schema profile can express it. Exact profiles refuse unsupported clauses; local
-validation always applies. No schema is authority. This is deferred, not a claim of support.
+Strict JSON decode/encode uses N3045 for the first encountered invariant
+when no earlier shape errors exist. Try variants retain invalid_shape with
+up to 16 deterministic structured errors; an invariant error names the
+clause, expression, source-root-relative declaration and record JSON Pointer. Shape failure in
+a record suppresses evaluation of that record's predicates, not independent
+valid siblings. No cancellation or limit failure becomes a recoverable
+shape error. Strict mode does not evaluate or render independent later invariant failures after an earlier shape error. Strict decode reports N3045 in failure discovery when its resolved target graph contains invariants; the installed native descriptor includes the conditional outcome only when invariants are linked.
+
+`json.Contract(T, profile)` replaces the experimental `json.Schema`; it
+returns a clean standard JSON Schema paired with record-level invariant
+metadata. Export a whole faithfully representable clause or omit it
+explicitly (never partially project an OR/NOT). Metadata includes the
+record, name, expression, truncation status, schemaPath and
+jsonSchemaRepresentable. The exact_invariants profile refuses unsupported
+clauses; schema projection is conditional on ordinary structural validity
+and cannot promise the additional Float decimal round-trip constraint.
+Local validation always applies. No schema is authority. Projection and metadata have independent bounded work, occurrence and byte ceilings. Flatten homogeneous Boolean chains, and omit entire clauses whose schema fragments exceed the serializer depth ceiling (the exact profile rejects them). The final envelope is checked against the same depth limit. No declaration location is rendered or billed for metadata consumers that do not return it.
+Build identity lists the two experimental features; regular runtime
+and release profiles do not enable them.
 
 ## Evidence required before graduation
 
@@ -90,3 +103,25 @@ parity where available, prepared concurrent invocations and nested boundary reje
 a valid workload with equivalent manual checks and with no validation; report steps,
 allocations and latency separately from ordinary release size. Do not change caps to enable
 an experiment. Experimental results cannot themselves authorize graduation.
+
+### Slice 2 local boundary evidence
+
+Apple M1, Go 1.27.4, three 200 ms samples per case (median wall time).
+Identical pre-parsed JSON documents with three fields as used in review
+findings (line, category, text); the invariant version additionally
+checks a positive line and nonempty category/text. No manual-check
+baseline or throughput guarantee is implied.
+
+| Decoded records | Shape only | Shape + 3 invariants | Billed steps (plain / checked) | Allocations/op (both) |
+| --- | ---: | ---: | ---: | ---: |
+| 1 | 329.5 ns | 405.2 ns | 22 / 31 | 11 |
+| 1,000 | 198.6 µs | 291.2 µs | 21,001 / 30,001 | 6,005 |
+
+Both 1,000-record cases allocate approximately 161,104 B/op. The
+additional nine steps per record are the three invariant comparisons,
+not hidden work. Reproduce with:
+
+```sh
+go test -tags 'nutria_experimental_record_invariants nutria_experimental_typed_json' \
+  ./compiler -run '^$' -bench '^BenchmarkRecordInvariantJSONBoundary$' -benchmem -count=3 -benchtime=200ms
+```

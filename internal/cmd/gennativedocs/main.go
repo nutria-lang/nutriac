@@ -71,15 +71,23 @@ type shapeRelationship struct {
 	ArgumentIndex *int   `json:"argument_index"`
 }
 type shapeField struct {
-	Name  string `json:"name"`
-	Shape shape  `json:"shape"`
+	Name           string `json:"name"`
+	Shape          shape  `json:"shape"`
+	Optional       bool   `json:"optional,omitempty"`
+	BuildCondition string `json:"build_condition,omitempty"`
+}
+type conditionalFatalCode struct {
+	Code           string `json:"code"`
+	Category       string `json:"category"`
+	BuildCondition string `json:"build_condition"`
 }
 type failures struct {
-	RecoverableCodes             []string `json:"recoverable_codes"`
-	RecoverableCodeArgumentIndex *int     `json:"recoverable_code_argument_index,omitempty"`
-	RecoverableComplete          *bool    `json:"recoverable_complete"`
-	FatalCategories              []string `json:"fatal_categories"`
-	FatalCodes                   []string `json:"fatal_codes"`
+	RecoverableCodes             []string               `json:"recoverable_codes"`
+	RecoverableCodeArgumentIndex *int                   `json:"recoverable_code_argument_index,omitempty"`
+	RecoverableComplete          *bool                  `json:"recoverable_complete"`
+	FatalCategories              []string               `json:"fatal_categories"`
+	FatalCodes                   []string               `json:"fatal_codes"`
+	ConditionalFatalCodes        []conditionalFatalCode `json:"conditional_fatal_codes,omitempty"`
 }
 type capability struct {
 	Category      string `json:"category"`
@@ -99,6 +107,7 @@ type availability struct {
 }
 
 const typedJSONTag = "nutria_experimental_typed_json"
+const invariantTag = "nutria_experimental_record_invariants"
 const jsonPathTag = "nutria_experimental_jsonpath"
 const mapCondition = "!nutria_experimental_typed_loop || nutria_experimental_parallel"
 
@@ -128,7 +137,7 @@ func typeOperandIndex(key, condition string) int {
 		switch key {
 		case "enc/json.Decode", "enc/json.TryDecode", "enc/json.Encode", "enc/json.TryEncode":
 			return 1
-		case "enc/json.Schema":
+		case "enc/json.Contract":
 			return 0
 		}
 	}
@@ -174,7 +183,7 @@ func checkShape(s shape, r *argumentRule, typeOperand, depth int) bool {
 		}
 		seen := map[string]bool{}
 		for _, field := range s.Fields {
-			if field.Name == "" || seen[field.Name] || !checkShape(field.Shape, r, typeOperand, depth+1) {
+			if field.Name == "" || seen[field.Name] || (field.BuildCondition != "" && (!field.Optional || field.BuildCondition != invariantTag)) || !checkShape(field.Shape, r, typeOperand, depth+1) {
 				return false
 			}
 			seen[field.Name] = true
@@ -313,7 +322,7 @@ var requiredNativeExports = []string{
 	"enc/json.Parse",
 	"enc/json.Query",
 	"enc/json.QueryPaths",
-	"enc/json.Schema",
+	"enc/json.Contract",
 	"enc/json.TryCompilePath",
 	"enc/json.TryDecode",
 	"enc/json.TryEncode",
@@ -541,6 +550,19 @@ func generate(check bool) {
 					if len(code) != 5 || code[0] != 'N' || strings.Trim(code[1:], "0123456789") != "" {
 						fail("invalid fatal diagnostic: %s", key)
 					}
+				}
+				conditional := map[string]bool{}
+				for _, f := range c.Failures.ConditionalFatalCodes {
+					if e.BuildCondition != typedJSONTag || f.BuildCondition != invariantTag || f.Category != "contract" ||
+						len(f.Code) != 5 || f.Code[0] != 'N' || strings.Trim(f.Code[1:], "0123456789") != "" || conditional[f.Code] {
+						fail("invalid conditional fatal diagnostic: %s", key)
+					}
+					for _, code := range c.Failures.FatalCodes {
+						if code == f.Code {
+							fail("duplicate conditional fatal diagnostic: %s", key)
+						}
+					}
+					conditional[f.Code] = true
 				}
 				if len(c.Failures.RecoverableCodes) != 0 && !hasRecoverableReturn(c.Returns) {
 					fail("recoverable codes require a Result or Result item stream: %s", key)

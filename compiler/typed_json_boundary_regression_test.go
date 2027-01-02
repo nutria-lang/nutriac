@@ -75,7 +75,7 @@ func TestTypedJSONREPLContracts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, line := range []string{"import enc/json as wire", "wire.Decode(wire.Parse(\"42\"), Int)", "wire.Schema(List[Int?])"} {
+	for _, line := range []string{"import enc/json as wire", "wire.Decode(wire.Parse(\"42\"), Int)", "wire.Contract(List[Int?])"} {
 		if err := r.Eval(line); err != nil {
 			t.Fatalf("%s: %v", line, err)
 		}
@@ -85,7 +85,7 @@ func TestTypedJSONREPLContracts(t *testing.T) {
 	}
 	for _, line := range []string{
 		"import collections/list", "record R { ids: List[Int] }",
-		"let r = R { ids: [1] }", "wire.Schema(R?)",
+		"let r = R { ids: [1] }", "wire.Contract(R?)",
 		"fun Take(x: R) Int { return Len(x.ids) }",
 		"list.Append(r.ids, \"bad\")",
 	} {
@@ -154,7 +154,7 @@ func TestTypedJSONREPLDeclarationRollback(t *testing.T) {
 		"import enc/json",
 		"fun DecodeR(s: String) R { return json.Decode(json.Parse(s), R) }",
 		"let r = DecodeR(\"{\\\"ids\\\":[1]}\")",
-		"json.Schema(Dict[String,List[R?]])",
+		"json.Contract(Dict[String,List[R?]])",
 		"Println(r.ids)",
 	} {
 		if err := submit(line); err != nil {

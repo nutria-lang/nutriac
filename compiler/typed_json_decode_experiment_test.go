@@ -168,8 +168,8 @@ func TestTypedJSONDecodeAggregates(t *testing.T) {
 
 func TestTypedJSONSchema(t *testing.T) {
 	src := typedFindingSource + `fun Main() {
-    Println(wire.Dumps(wire.Schema(Report)))
-    Println(wire.Dumps(wire.Schema(List[Int])))
+    Println(wire.Dumps(wire.Contract(Report)))
+    Println(wire.Dumps(wire.Contract(List[Int])))
 }
 `
 	got, err := runTypedJSONGuest(t, src)
@@ -184,6 +184,7 @@ func TestTypedJSONSchema(t *testing.T) {
 	if err := json.Unmarshal([]byte(lines[0]), &s); err != nil {
 		t.Fatal(err)
 	}
+	s = s["schema"].(map[string]any)
 	if s["$schema"] != typedJSONSchemaVersion || s["type"] != "object" || s["additionalProperties"] != false {
 		t.Fatal(s)
 	}
@@ -207,7 +208,7 @@ func TestTypedJSONSchema(t *testing.T) {
 	if !strings.Contains(lines[1], `"minimum":-9223372036854775808`) || !strings.Contains(lines[1], `"maximum":9223372036854775807`) {
 		t.Fatal(lines[1])
 	}
-	for _, body := range []string{`let _ = wire.Schema(Report, "closed_record")`, `let _ = wire.Schema(Int, "closed_record")`, `let _ = wire.Schema(Report, "unknown-profile")`} {
+	for _, body := range []string{`let _ = wire.Contract(Report, "closed_record")`, `let _ = wire.Contract(Int, "closed_record")`, `let _ = wire.Contract(Report, "unknown-profile")`} {
 		_, err := runTypedJSONGuest(t, typedFindingSource+"fun Main(){ "+body+" }")
 		var d *token.Diagnostic
 		if !errors.As(err, &d) || d.Code != token.InvalidJSONTarget {
@@ -217,7 +218,7 @@ func TestTypedJSONSchema(t *testing.T) {
 	_, err = runTypedJSONGuest(t, `pkg main
 import enc/json
 record R { name: String, tags: List[String], note: String? }
-fun Main() { let _ = json.Schema(R, "closed_record") }
+fun Main() { let _ = json.Contract(R, "closed_record") }
 `)
 	if err != nil {
 		t.Fatal(err)
@@ -269,15 +270,15 @@ func TestTypedJSONStaticTargets(t *testing.T) {
 		`pkg main
 import enc/json
 record R { thing }
-fun Main(){let _ = json.Schema(R)}`,
+fun Main(){let _ = json.Contract(R)}`,
 		`pkg main
 import enc/json
 record R { children: List[R] }
-fun Main(){let _ = json.Schema(R)}`,
+fun Main(){let _ = json.Contract(R)}`,
 		`pkg main
 import enc/json
 record R { items: List }
-fun Main(){let _ = json.Schema(R)}`,
+fun Main(){let _ = json.Contract(R)}`,
 	} {
 		p := source(t, t.TempDir(), "main.nutria", src)
 		if ds := Check(p, nil).Diagnostics; len(ds) == 0 {
@@ -320,10 +321,10 @@ func TestTypedJSONSchemaDetached(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	first := schemaDocumentCall(&machine{}, token.Pos{}, []any{target}).(*ordered)
+	first := schemaDocumentCall(&machine{}, token.Pos{}, []any{target}).(*ordered).items["schema"].(*ordered)
 	first.put("type", "changed")
 	first.items["items"].(*ordered).items["anyOf"].(*list).item(0).(*ordered).put("type", "changed")
-	second := schemaDocumentCall(&machine{}, token.Pos{}, []any{target}).(*ordered)
+	second := schemaDocumentCall(&machine{}, token.Pos{}, []any{target}).(*ordered).items["schema"].(*ordered)
 	if second.items["type"] != "array" || second.items["items"].(*ordered).items["anyOf"].(*list).item(0).(*ordered).items["type"] != "integer" {
 		t.Fatal("schema shares mutable output")
 	}
@@ -432,7 +433,7 @@ func TestTypedJSONVMBoundary(t *testing.T) {
 	    let r = wire.Decode(wire.Parse(%q), Report)
 	    let tags = Produce(r.findings[0].tags)
 	    Println(tags)
-	    Println(wire.Dumps(wire.Schema(Report)))
+	    Println(wire.Dumps(wire.Contract(Report)))
 	}`, goodReport)
 	path := source(t, t.TempDir(), "main.nutria", src)
 	var ref string

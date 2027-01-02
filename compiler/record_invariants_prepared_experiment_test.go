@@ -14,10 +14,7 @@ import (
 func TestRecordInvariantPreparedBoundary(t *testing.T) {
 	ctx := context.Background()
 	base := "pkg main\n" + invariantFinding + "fun Internal(n: Int) Int { let f = Finding { firstLine: n, lastLine: 9 }; return f.firstLine }\nfun Direct(f: Finding) Int { return f.firstLine }\nfun Generic(xs: List) Int { return Len(xs) }\nfun Output(n: Int) List { return [Finding { firstLine: n, lastLine: 9 }] }\n"
-	if _, err := CompileProgram(ctx, CompileOptions{Source: base, Entrypoints: []string{"Direct"}}); err == nil || !strings.Contains(err.Error(), "does not yet support invariants") {
-		t.Fatalf("direct input %v", err)
-	}
-	p, err := CompileProgram(ctx, CompileOptions{Source: base, Entrypoints: []string{"Internal", "Generic", "Output"}})
+	p, err := CompileProgram(ctx, CompileOptions{Source: base, Entrypoints: []string{"Internal", "Generic", "Output", "Direct"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -37,12 +34,21 @@ func TestRecordInvariantPreparedBoundary(t *testing.T) {
 	invariantDiagnostic(t, err, token.RecordInvariantViolation, "positive")
 	forged := ProgramRecord{Type: "main.Finding", Fields: map[string]any{"firstLine": int64(0), "lastLine": int64(9)}}
 	_, err = p.Run(ctx, ProgramRunOptions{Entry: "Generic", Inputs: []any{[]any{forged}}})
-	if err == nil || !strings.Contains(err.Error(), "input boundary does not yet support invariants") {
+	if err == nil || !strings.Contains(err.Error(), "Finding.positive") {
 		t.Fatalf("nested input %v", err)
 	}
-	_, err = p.Run(ctx, ProgramRunOptions{Entry: "Output", Inputs: []any{int64(1)}})
-	if err == nil || !strings.Contains(err.Error(), "output boundary does not yet support invariants") {
-		t.Fatalf("nested output %v", err)
+	_, err = p.Run(ctx, ProgramRunOptions{Entry: "Direct", Inputs: []any{forged}})
+	if err == nil || !strings.Contains(err.Error(), "Finding.positive") {
+		t.Fatalf("direct input %v", err)
+	}
+	valid := ProgramRecord{Type: "main.Finding", Fields: map[string]any{"firstLine": int64(1), "lastLine": int64(9)}}
+	got, err := p.Run(ctx, ProgramRunOptions{Entry: "Direct", Inputs: []any{valid}})
+	if err != nil || got.Value != int64(1) || got.Stats.BoundarySteps+got.Stats.GuestSteps != got.Stats.Steps {
+		t.Fatalf("valid input %+v %v", got, err)
+	}
+	got, err = p.Run(ctx, ProgramRunOptions{Entry: "Output", Inputs: []any{int64(1)}})
+	if err != nil || got.Value.([]any)[0].(ProgramRecord).Fields["firstLine"] != int64(1) {
+		t.Fatalf("nested output %+v %v", got, err)
 	}
 	found := false
 	for _, tag := range programBuildIdentity().Features {

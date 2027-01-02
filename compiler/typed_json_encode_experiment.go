@@ -28,7 +28,7 @@ func encodeTypedJSONCall(try bool) builtin {
 		if !ok || target == nil {
 			panic(&token.Diagnostic{At: at, Code: token.InvalidJSONTarget, Message: "typed JSON target must be a statically resolved contract"})
 		}
-		e := typedJSONEncoder{m: m, at: at}
+		e := typedJSONEncoder{m: m, at: at, strict: !try}
 		e.value(args[0], target, 0)
 		if len(e.errors) != 0 {
 			f := &inputFailure{
@@ -69,6 +69,7 @@ type typedJSONEncoder struct {
 	path      []documentPathPart
 	errors    []documentDiagnostic
 	truncated bool
+	strict    bool
 }
 
 func (e *typedJSONEncoder) limit(message string) {
@@ -251,6 +252,7 @@ func (e *typedJSONEncoder) value(v any, s *typedJSONShape, depth int) {
 			e.wrong(s, v)
 			return
 		}
+		before := len(e.errors)
 		e.byte('{')
 		for i, f := range s.record.fields {
 			if e.truncated {
@@ -268,6 +270,21 @@ func (e *typedJSONEncoder) value(v any, s *typedJSONShape, depth int) {
 			e.path = e.path[:len(e.path)-1]
 		}
 		e.byte('}')
+		if recordInvariantsEnabled && x.kind.hasInvariants() && !e.truncated && len(e.errors) == before && (!e.strict || before == 0) {
+			e.m.visitInvariantFailures(x, e.at, func(f recordInvariantFailure) bool {
+				if len(e.errors) >= maxTypedJSONErrors {
+					e.truncated = true
+					return false
+				}
+				info := f.info(e.m, e.at, true)
+				if e.strict && len(e.errors) == 0 {
+					panic(strictInvariantBoundaryDiagnostic(e.m, e.at, info, e.path, -1, -1))
+				}
+				e.invalid("invariant_violation", "true", "false", info.message())
+				e.errors[len(e.errors)-1].invariant = info
+				return true
+			})
+		}
 		return
 	}
 	if s.enum != nil {

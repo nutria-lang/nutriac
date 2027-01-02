@@ -1403,6 +1403,46 @@
                                 "shape": {
                                   "kind": "String"
                                 }
+                              },
+                              {
+                                "name": "invariant",
+                                "shape": {
+                                  "kind": "Dict",
+                                  "fields": [
+                                    {
+                                      "name": "record",
+                                      "shape": {
+                                        "kind": "String"
+                                      }
+                                    },
+                                    {
+                                      "name": "name",
+                                      "shape": {
+                                        "kind": "String"
+                                      }
+                                    },
+                                    {
+                                      "name": "expression",
+                                      "shape": {
+                                        "kind": "String"
+                                      }
+                                    },
+                                    {
+                                      "name": "expression_truncated",
+                                      "shape": {
+                                        "kind": "Bool"
+                                      }
+                                    },
+                                    {
+                                      "name": "declared_at",
+                                      "shape": {
+                                        "kind": "String"
+                                      }
+                                    }
+                                  ]
+                                },
+                                "optional": true,
+                                "build_condition": "nutria_experimental_record_invariants"
                               }
                             ]
                           }
@@ -2862,6 +2902,13 @@
                 "N3031",
                 "N3043",
                 "N3044"
+              ],
+              "conditional_fatal_codes": [
+                {
+                  "code": "N3045",
+                  "category": "contract",
+                  "build_condition": "nutria_experimental_record_invariants"
+                }
               ]
             },
             "capabilities": {
@@ -2974,6 +3021,13 @@
                 "N3043",
                 "N3044",
                 "N3042"
+              ],
+              "conditional_fatal_codes": [
+                {
+                  "code": "N3045",
+                  "category": "contract",
+                  "build_condition": "nutria_experimental_record_invariants"
+                }
               ]
             },
             "capabilities": {
@@ -3046,9 +3100,9 @@
           }
         },
         {
-          "name": "Schema",
-          "declaration": "Schema(target, profile = \"standard\") Dict",
-          "summary": "Export versioned JSON Schema for a statically resolved contract.",
+          "name": "Contract",
+          "declaration": "Contract(target, profile = \"standard\") Dict",
+          "summary": "Export a JSON Schema and named invariant repair metadata for a static contract.",
           "arguments": {
             "min_args": 1,
             "max_args": 2,
@@ -3068,9 +3122,64 @@
             "returns": [
               {
                 "kind": "Dict",
-                "element": {
-                  "kind": "json_value"
-                }
+                "fields": [
+                  {
+                    "name": "schema",
+                    "shape": {
+                      "kind": "Dict",
+                      "element": {
+                        "kind": "json_value"
+                      }
+                    }
+                  },
+                  {
+                    "name": "invariants",
+                    "shape": {
+                      "kind": "List",
+                      "element": {
+                        "kind": "Dict",
+                        "fields": [
+                          {
+                            "name": "record",
+                            "shape": {
+                              "kind": "String"
+                            }
+                          },
+                          {
+                            "name": "name",
+                            "shape": {
+                              "kind": "String"
+                            }
+                          },
+                          {
+                            "name": "expression",
+                            "shape": {
+                              "kind": "String"
+                            }
+                          },
+                          {
+                            "name": "expressionTruncated",
+                            "shape": {
+                              "kind": "Bool"
+                            }
+                          },
+                          {
+                            "name": "jsonSchemaRepresentable",
+                            "shape": {
+                              "kind": "Bool"
+                            }
+                          },
+                          {
+                            "name": "schemaPath",
+                            "shape": {
+                              "kind": "String"
+                            }
+                          }
+                        ]
+                      }
+                    }
+                  }
+                ]
               }
             ],
             "failures": {
@@ -3083,7 +3192,8 @@
               "fatal_codes": [
                 "N3025",
                 "N3031",
-                "N3044"
+                "N3044",
+                "N3042"
               ]
             },
             "capabilities": {

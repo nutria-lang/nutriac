@@ -68,6 +68,11 @@ func TestNativeDescriptorCatalogParity(t *testing.T) {
 			if e.BuildCondition != "" {
 				avail["build_condition"] = e.BuildCondition
 			}
+			if recordInvariantsEnabled && typedJSONEnabled && pkg.Path == "enc/json" && (e.Name == "Decode" || e.Name == "Encode") {
+				f := want["failures"].(map[string]any)
+				f["fatal_codes"] = append(f["fatal_codes"].([]any), "N3045")
+				f["fatal_categories"] = append(f["fatal_categories"].([]any), "contract")
+			}
 			if !reflect.DeepEqual(actual, want) {
 				t.Fatalf("%s: got %#v, want %#v", name, actual, want)
 			}
@@ -132,7 +137,7 @@ fun Main() {
     Println(result.Code(bad))
     let d = result.Details(bad)
     Println(d["errors"][0]["path"], d["truncated"])
-    Println(json.Schema(List[Int])["type"])
+    Println(json.Contract(List[Int])["schema"]["type"])
 }`
 	var out bytes.Buffer
 	if err := RunEmbedded(context.Background(), EmbeddedOptions{Source: src, Stdout: &out}); err != nil ||
@@ -212,5 +217,39 @@ fun Main() {
 }`
 	if err := RunEmbedded(context.Background(), EmbeddedOptions{Source: src, Stdout: &out}); err != nil || out.String() != "[1,null,{\"name\":\"a\"}]\n[1,null,{\"name\":\"a\"}]\n" {
 		t.Fatalf("%q %v", out.String(), err)
+	}
+}
+
+func TestNativeDescriptorInvariantConditionalMetadata(t *testing.T) {
+	if !typedJSONEnabled {
+		t.Skip("experimental typed JSON disabled")
+	}
+	for _, name := range []string{"json.Decode", "json.Encode"} {
+		c := descriptorContract(t, name)
+		f := c["failures"].(map[string]any)
+		found := false
+		for _, code := range f["fatal_codes"].([]any) {
+			if code == "N3045" {
+				found = true
+			}
+		}
+		if found != recordInvariantsEnabled {
+			t.Fatalf("%s: N3045 presence %t differs from invariant build %t", name, found, recordInvariantsEnabled)
+		}
+		conditional := f["conditional_fatal_codes"].([]any)
+		if len(conditional) != 1 || conditional[0].(map[string]any)["code"] != "N3045" {
+			t.Fatal(conditional)
+		}
+	}
+	d := descriptorContract(t, "result.Details")
+	fields := d["returns"].([]any)[0].(map[string]any)["options"].([]any)[1].(map[string]any)["fields"].([]any)
+	errFields := fields[0].(map[string]any)["shape"].(map[string]any)["element"].(map[string]any)["fields"].([]any)
+	last := errFields[len(errFields)-1].(map[string]any)
+	if last["name"] != "invariant" || last["optional"] != true || last["build_condition"] != "nutria_experimental_record_invariants" {
+		t.Fatal(last)
+	}
+	fields = last["shape"].(map[string]any)["fields"].([]any)
+	if len(fields) != 5 || fields[4].(map[string]any)["name"] != "declared_at" {
+		t.Fatal(fields)
 	}
 }

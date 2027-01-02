@@ -37,7 +37,7 @@ fun Main() {
             Println(json.Dumps(result.Details(attempt)))
         }
     }
-    Println(json.Dumps(json.Schema(Finding)))
+    Println(json.Dumps(json.Contract(Finding)))
 }
 ```
 
@@ -100,8 +100,7 @@ cancelling exponent); they remain subject to input and step limits.
 
 TryDecode returns `invalid_shape` for invalid data, never a partial
 record. Wrong argument kinds/counts, invalid static targets, limits and
-cancellation remain fatal. Strict Decode reports N3043; unsupported
-target/profile configuration reports N3044.
+cancellation remain fatal. Strict Decode reports N3043 for structural shape errors, or N3045 for an invariant failure encountered before any shape error; unsupported target/profile configuration reports N3044.
 
 `result.Details` returns detached diagnostic data with a deterministic
 list of up to 16 errors and a truncation flag. Validation traverses
@@ -113,30 +112,61 @@ brace. Expected/actual kinds and a stable error code accompany the
 message. Pointer truncation remains explicitly marked. A malformed
 Document itself still stops parsing at the first lexical/syntax error.
 
-## JSON Schema export
+## Machine-readable contract export
 
-`json.Schema(Target)` returns a freshly owned Dict for JSON Schema
-Draft 2020-12; `json.Dumps` renders the schema. It exports closed records
-with required names and `additionalProperties: false`; enum names;
-typed array `items`; typed dictionary `additionalProperties`; nullable
-`anyOf`; signed-64 integer bounds; and a number schema plus a comment
-disclosing Float's additional local decimal round-trip check.
+`json.Contract(Target)` replaces the experimental `json.Schema` API. It
+returns a detached Dict with exactly two top-level keys: `schema` and
+`invariants`. Pass only `schema` to a JSON Schema consumer; keep the
+named rule metadata for agent repair and local enforcement. For example:
 
-Two explicit profiles are supported:
+```nutria
+let contract = json.Contract(Finding)
+Println(json.Dumps(contract["schema"]))
+Println(json.Dumps(contract["invariants"]))
+```
 
-- `"standard"` (default): the declared standard JSON Schema subset.
-- `"closed_record"`: requires a non-nullable record root and rejects
-  dynamic-key Dicts anywhere rather than weakening that compatibility
-  restriction. This is an explicit conservative subset, **not** a
-  promise that a particular AI provider accepts the schema.
+The schema is Draft 2020-12: required closed records, enum names,
+typed array items, dictionary additionalProperties, nullable anyOf,
+signed-64 integer bounds, and a number schema disclosing Float's local
+decimal round-trip check. With the additional experimental build tag
+`nutria_experimental_record_invariants`, declared invariant predicates
+also apply at JSON boundaries. Supported field-versus-literal scalar
+comparisons and fully representable Boolean combinations project into
+the schema as whole clauses. Unsupported cross-field comparisons (and any Boolean clause containing one) are omitted, not partially projected. Consecutive AND/OR operators are flattened; over-deep fragments are omitted whole, and the exact_invariants profile rejects them.
 
-Unsupported profiles or unsupported declarations fail explicitly.
-Schema validity is not a proof of a claim, credential, fact, or
-authorized action; always validate locally before use. The schema
-cannot express the exact Float round-trip policy.
+Each metadata entry includes the record and clause name, canonical
+expression, expressionTruncated, jsonSchemaRepresentable and the
+JSON Pointer schemaPath for the occurrence. An omitted clause still
+runs locally. With no record invariants the list is empty.
 
-Typed encoding, record invariants, productive recursion, external schema
-import and provider-specific schema adapters are future work.
+Profiles:
+
+- `"standard"` (default): standard projection, unsupported invariants
+  explicitly marked in the envelope.
+- `"closed_record"`: non-nullable closed record root, no dynamic-key
+  Dicts anywhere. This is not a promise of compatibility with a
+  specific model provider.
+- `"exact_invariants"`: standard structural schema and complete
+  invariant projection required; reject if a clause cannot be
+  represented. This does not claim that all JSON numbers represent
+  Nutria Float's exact local round-trip policy.
+
+Strict Decode/Encode stop with N3045 at the first invariant failure
+when no earlier shape error has occurred; TryDecode/TryEncode retain
+the invalid_shape Result code. Their bounded result.Details errors carry
+invariant_violation, the record object's JSON Pointer, record byte span
+for decoding, and optional nested invariant information (name, record, expression,
+expression_truncated, declared_at using source-root-relative declaration paths). Validate a record's predicates only
+after its fields have passed shape and nested invariant checks. Resource
+exhaustion and cancellation are always fatal. No partially validated
+value escapes. Contract export limits projection work to 8,192 units,
+metadata to 256 occurrences and 1 MiB, and marks expressions longer
+than 4,096 bytes as truncated.
+
+Schema validity is not a proof of a claim, credential, fact or
+authorized action; local enforcement remains authoritative. Productive
+recursion, external schema import and provider-specific schema adapters
+remain future work.
 
 See [ADR 0056](../adr/0056-typed-json-decode.md) and
 [boundary measurements](../performance/typed-json-boundaries.md).
