@@ -1,6 +1,6 @@
 # ADR-0063: Opt-in static resource discovery
 
-**Status:** Experimental; prototype for #121. Not enabled in distributed
+**Status:** Experimental; prototype for #121 ([implementing PR #210](https://github.com/nutria-lang/nutriac/pull/210)). Not enabled in distributed
 builds, not a permanent language or enforcement contract.
 
 ## Context and design gate
@@ -66,8 +66,11 @@ for the schema and examples.
   authoritative. No estimate derived from the universal execution
   budget; no claim of exact wall time or physical allocation behavior.
 - Cap analysis at 4,096 function/closure nodes, 65,536 captured call
-  sites, 100,000 source visits for the primary scan plus a separate
-  100,000-visit allowance for on-demand zero proof, depth 64 for
+  sites, admitting selected roots and resolved callees first; unrelated
+  declarations cannot consume entry-only allowances. Count the assignment
+  prepass and expression traversal in the 100,000 source-visit primary
+  allowance, stopping before unaffordable argument suffixes, plus a separate
+  100,000-visit allowance shared by on-demand reachable-only zero proofs, depth 64 for
   blocks/call descent and 128 expression depth. Terms have at most 64
   nodes. Keep eight distinct reason witnesses per bound; sort identities
   and preserve the first deterministic origin. At most 64 operation
@@ -93,6 +96,8 @@ runtime accounting/limits and positive-growth recursion proofs to
 independently evaluated work.
 
 ## Evidence
+
+Implementation and regression witnesses: [resource scanner](https://github.com/nutria-lang/nutriac/blob/fa4e3747ada3564f13edd1b44ec90869267c7370/compiler/resources_experiment.go), [logical execution oracles](https://github.com/nutria-lang/nutriac/blob/fa4e3747ada3564f13edd1b44ec90869267c7370/compiler/resources_experiment_test.go), and [prepared-program and alias controls](https://github.com/nutria-lang/nutriac/blob/fa4e3747ada3564f13edd1b44ec90869267c7370/compiler/resources_program_experiment_test.go). The implementing PR includes the root-isolation, bounded traversal and downstream Go compatibility regressions.
 
 Tests use actual execution and independent public-expression evaluation:
 Duplicate with 0–12 inputs; prepared entry inputs 0–20; sieve (64 logical

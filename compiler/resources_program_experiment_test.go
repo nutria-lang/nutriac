@@ -7,8 +7,11 @@ import (
 	"context"
 	_ "embed"
 	"encoding/json"
+	"fmt"
 	"reflect"
+	"runtime"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -250,4 +253,23 @@ fun Read() Int {
 			t.Fatal(got)
 		}
 	}
+}
+
+func TestResourceInspectionPreparedRootAdmission(t *testing.T) {
+	if runtime.GOARCH == "wasm" {
+		t.Skip("large source stress fixture")
+	}
+	var src strings.Builder
+	src.WriteString("pkg main\n")
+	for i := 0; i < resourceNodeLimit; i++ {
+		fmt.Fprintf(&src, "fun Unused%d(){}\n", i)
+	}
+	src.WriteString("fun Helper() List {return [1,2]}\nfun Entry() List {return Helper()}\n")
+	p, err := CompileProgram(context.Background(), CompileOptions{Source: src.String(), Entrypoints: []string{"Entry"}, InspectResources: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := p.Descriptor().Entrypoints[0].Effects.Resources
+	wantResource(t, r.ListElements, 2)
+	wantResource(t, r.ExternalCalls, 0)
 }

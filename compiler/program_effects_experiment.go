@@ -182,17 +182,22 @@ func analyzeProgramEffects(checker *machine, pkg *module, entries map[string]*fu
 		return x.Column < y.Column
 	})
 	count := len(a.nodes)
-	for i := 0; i < count; i++ {
-		a.scan(a.nodes[i], nil)
+	var roots []*function
+	if ExperimentalResourcesAvailable && resources {
+		roots = make([]*function, 0, len(entries))
+		for _, fn := range entries {
+			roots = append(roots, fn)
+		}
+	}
+	if !ExperimentalResourcesAvailable || !a.scanResourceRoots(count, true, roots...) {
+		for i := 0; i < count; i++ {
+			a.scan(a.nodes[i], nil)
+		}
 	}
 	a.propagate()
 	a.propagateProgramEffects()
 	a.failures.propagate(a.nodes)
 	if ExperimentalResourcesAvailable && resources {
-		roots := make([]*function, 0, len(entries))
-		for _, fn := range entries {
-			roots = append(roots, fn)
-		}
 		a.finishResources(true, roots...)
 	}
 	allow := make(map[string]bool)

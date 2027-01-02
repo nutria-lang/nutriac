@@ -165,12 +165,8 @@ func (s *resourceScan) native(call resourceCall, args []resourceValue, at token.
 		v.length = resConst(uint64(textStreamLimit + 1))
 		v.stable = true
 		g = zeroResources()
-		// A Try variant wraps the stream in Result; do not treat that
-		// Result as a proven iterator.
-		if name == "text.TryLines" {
-			v.kind = ""
-			v.length = nil
-		}
+		// TryLines itself is a stream of Results, not a Result wrapping
+		// a stream. One terminal recoverable failure may be yielded.
 	case "json_stream":
 		v.kind = "jsonstream"
 		v.length = resConst(uint64(jsonStreamByteLimit + 1))

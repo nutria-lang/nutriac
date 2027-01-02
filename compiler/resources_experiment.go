@@ -17,42 +17,122 @@ const resourceCallLimit = 65536
 const resourceNodeLimit = 4096
 const resourceProjectionUnits = 64 << 10
 
-type resourceSummaryField struct {
+// EffectSummary extends the regular nine-field layout only in the opt-in build.
+type EffectSummary struct {
+	Package   string           `json:"package"`
+	Name      string           `json:"name"`
+	File      string           `json:"file"`
+	Line      int              `json:"line"`
+	Effects   []string         `json:"effects"`
+	Unknown   bool             `json:"unknown"`
+	MayFail   bool             `json:"may_fail"`
+	Pure      bool             `json:"pure"`
+	Failures  *FailureSummary  `json:"failures,omitempty"`
 	Resources *ResourceSummary `json:"resources,omitempty"`
 }
 type resourceCall struct{ callee, callback effectValue }
 type resourceEffectState struct {
-	resourceCalls    map[*ast.Expr]resourceCall
-	resourceAnalysis *resourceAnalysis
+	resourceCalls                  map[*ast.Expr]resourceCall
+	resourceAnalysis               *resourceAnalysis
+	resourceAdmitted               map[*effectNode]bool
+	resourceScanned                map[*effectNode]bool
+	resourcePending                []*effectNode
+	resourcePriority, resourceRest bool
 }
 
 func (a *effectAnalysis) enableResources(enabled bool) {
 	if enabled {
 		a.resourceCalls = make(map[*ast.Expr]resourceCall)
+		a.resourceAdmitted = make(map[*effectNode]bool)
+		a.resourceScanned = make(map[*effectNode]bool)
 	}
 }
-func (a *effectAnalysis) resourceCaptureEnabled() bool { return a.resourceCalls != nil }
+func (a *effectAnalysis) admitResourceNode(n *effectNode) bool {
+	if n == nil {
+		return false
+	}
+	if a.resourceAdmitted[n] {
+		return true
+	}
+	if len(a.resourceAdmitted) >= resourceNodeLimit {
+		return false
+	}
+	a.resourceAdmitted[n] = true
+	return true
+}
+
+// Scan selected roots and their resolved callees before unrelated named
+// declarations spend the resource-only node/call capture allowance. Ordinary
+// effect and failure discovery still visits every declaration.
+func (a *effectAnalysis) scanResourceRoots(namedCount int, entryOnly bool, entries ...*function) bool {
+	if a.resourceCalls == nil {
+		return false
+	}
+	a.resourcePriority = true
+	roots := make(map[*function]bool, len(entries))
+	for _, f := range entries {
+		roots[f] = true
+	}
+	for _, n := range a.nodes[:namedCount] {
+		if roots[n.fn] && a.admitResourceNode(n) {
+			a.resourcePending = append(a.resourcePending, n)
+		}
+	}
+	for i := 0; i < len(a.resourcePending); i++ {
+		n := a.resourcePending[i]
+		if !a.resourceScanned[n] {
+			a.scan(n, nil)
+		}
+	}
+	a.resourcePriority = false
+	a.resourcePending = nil
+	a.resourceRest = !entryOnly
+	for _, n := range a.nodes[:namedCount] {
+		if !a.resourceScanned[n] {
+			a.scan(n, nil)
+		}
+	}
+	a.resourceRest = false
+	return true
+}
+func (a *effectAnalysis) resourceScanStart(n *effectNode) {
+	if a.resourceCalls == nil {
+		return
+	}
+	if a.resourcePriority || a.resourceRest {
+		a.admitResourceNode(n)
+	}
+	// Only retain scan flags for admitted nodes. The remaining named pass
+	// visits each unadmitted node once; closure discovery owns its own cache.
+	if a.resourceAdmitted[n] {
+		a.resourceScanned[n] = true
+	}
+}
+func (a *effectAnalysis) resourceCaptureEnabled(n *effectNode) bool {
+	return a.resourceAdmitted[n] && len(a.resourceCalls) < resourceCallLimit
+}
 func (a *effectAnalysis) recordResourceCall(e *ast.Expr, callee, callback effectValue) {
-	if a.resourceCalls != nil && len(a.resourceCalls) < resourceCallLimit {
-		a.resourceCalls[e] = resourceCall{callee, callback}
+	if len(a.resourceCalls) >= resourceCallLimit {
+		return
+	}
+	a.resourceCalls[e] = resourceCall{callee, callback}
+	if a.resourcePriority {
+		for _, target := range []*effectNode{callee.target, callback.target} {
+			if target != nil && !a.resourceAdmitted[target] && a.admitResourceNode(target) {
+				a.resourcePending = append(a.resourcePending, target)
+			}
+		}
 	}
 }
 func (a *effectAnalysis) finishResources(entryOnly bool, entries ...*function) {
 	if a.resourceCalls == nil {
 		return
 	}
-	r := &resourceAnalysis{effects: a, states: make(map[*effectNode]*resourceState), remaining: resourceAnalysisWork}
+	r := &resourceAnalysis{effects: a, states: make(map[*effectNode]*resourceState), remaining: resourceAnalysisWork, zeroRemaining: resourceAnalysisWork}
 	a.resourceAnalysis = r
-	if len(a.nodes) > resourceNodeLimit {
-		return
-	}
-	for _, n := range a.nodes {
+	for n := range a.resourceAdmitted {
 		r.states[n] = &resourceState{}
 	}
-	// Selected roots are always analyzed and frozen first in source order,
-	// independent of the optional full projection. Transitive callees are
-	// analyzed on demand. Unrelated functions cannot change an entry's bound
-	// or consume its allowance even when a later zero proof is needed.
 	roots := make(map[*function]bool, len(entries))
 	for _, f := range entries {
 		roots[f] = true
@@ -65,6 +145,9 @@ func (a *effectAnalysis) finishResources(entryOnly bool, entries ...*function) {
 	budget := resourceProjectionUnits
 	freeze := func(n *effectNode) {
 		state := r.states[n]
+		if state == nil {
+			return
+		}
 		if !state.done {
 			state.cost = r.unknown(n.fn.decl.Name.At, "analysis_limit")
 			state.done = true
@@ -85,7 +168,7 @@ func (a *effectAnalysis) finishResources(entryOnly bool, entries ...*function) {
 		return
 	}
 	for _, n := range a.nodes {
-		if !roots[n.fn] {
+		if !roots[n.fn] && r.states[n] != nil {
 			r.analyze(n, 0, n.fn.decl.Name.At)
 		}
 	}
@@ -119,17 +202,17 @@ func InspectResourceEffects(filename string, entryOnly bool) (EffectReport, Chec
 }
 
 type resourceAnalysis struct {
-	effects       *effectAnalysis
-	states        map[*effectNode]*resourceState
-	collecting    *resourceState
-	zeroReady     bool
-	zeroAttempted bool
-	remaining     int
+	effects                  *effectAnalysis
+	states                   map[*effectNode]*resourceState
+	collecting               *resourceZeroNode
+	zeroNodes                map[*effectNode]*resourceZeroNode
+	zeroQueue                []*resourceZeroNode
+	remaining, zeroRemaining int
 }
 type resourceState struct {
 	cost           resourceCosts
-	callers        []*resourceState
 	mayGrow        uint8
+	zeroProven     bool
 	active, done   bool
 	fullProjection bool
 }
@@ -143,17 +226,21 @@ func (a *resourceAnalysis) unknown(at token.Pos, code string) resourceCosts {
 func (a *resourceAnalysis) analyze(n *effectNode, depth int, at token.Pos) resourceCosts {
 	state := a.states[n]
 	if state == nil {
+		if n != nil {
+			return a.unknown(at, "analysis_limit")
+		}
 		return a.unknown(at, "unresolved_call")
 	}
 	if a.collecting != nil {
-		state.callers = append(state.callers, a.collecting)
+		dep := a.zeroNode(n)
+		dep.callers = append(dep.callers, a.collecting)
 		return zeroResources()
 	}
 	if state.done {
 		return a.applyZero(state, state.cost)
 	}
 	if depth >= 64 || state.active || a.remaining <= 0 {
-		a.proveZero()
+		a.proveZero(n)
 		reason := "recursion"
 		if !state.active {
 			reason = "analysis_limit"
@@ -167,7 +254,7 @@ func (a *resourceAnalysis) analyze(n *effectNode, depth int, at token.Pos) resou
 	return state.cost
 }
 func (a *resourceAnalysis) applyZero(s *resourceState, c resourceCosts) resourceCosts {
-	if a.zeroReady {
+	if s.zeroProven {
 		for i := range c.bounds {
 			if s.mayGrow&(1<<uint(i)) == 0 {
 				c.bounds[i] = resKnown(resZero)
@@ -182,45 +269,74 @@ func (a *resourceAnalysis) applyZero(s *resourceState, c resourceCosts) resource
 	return c
 }
 
-// Treat calls as zero while collecting local growth and dependency edges.
-// Propagate may-grow bits to a fixed point, preserving safe zero claims even
-// for recursion/unknown iteration counts. Partial scans never prove zero.
-func (a *resourceAnalysis) proveZero() {
-	if a.zeroAttempted {
+// Each proof visits only the transitive resource-call graph of its root.
+// A successful proof can be reused; an interrupted scan proves nothing.
+type resourceZeroNode struct {
+	node    *effectNode
+	callers []*resourceZeroNode
+	mayGrow uint8
+}
+
+func (a *resourceAnalysis) zeroNode(n *effectNode) *resourceZeroNode {
+	if z := a.zeroNodes[n]; z != nil {
+		return z
+	}
+	z := &resourceZeroNode{node: n}
+	a.zeroNodes[n] = z
+	a.zeroQueue = append(a.zeroQueue, z)
+	return z
+}
+func (a *resourceAnalysis) proveZero(n *effectNode) {
+	if a.states[n].zeroProven || a.zeroRemaining <= 0 {
 		return
 	}
-	a.zeroAttempted = true
-	// Most programs are acyclic; do not duplicate their entire source scan.
-	// The fixed-point pass has its own bounded work allowance.
 	prior := a.remaining
-	a.remaining = resourceAnalysisWork
-	defer func() { a.remaining = prior }()
-	queue := make([]*resourceState, 0, len(a.states))
-	for _, n := range a.effects.nodes {
-		s := a.states[n]
-		a.collecting = s
-		for i, b := range a.scan(n, 0).bounds {
-			if !b.term.zero() {
-				s.mayGrow |= 1 << uint(i)
+	a.remaining = a.zeroRemaining
+	a.zeroNodes = make(map[*effectNode]*resourceZeroNode)
+	a.zeroNode(n)
+	defer func() {
+		a.collecting = nil
+		a.zeroNodes = nil
+		a.zeroQueue = nil
+		a.zeroRemaining = a.remaining
+		a.remaining = prior
+	}()
+	var growing []*resourceZeroNode
+	for i := 0; i < len(a.zeroQueue); i++ {
+		if a.remaining <= 0 {
+			return
+		}
+		z := a.zeroQueue[i]
+		state := a.states[z.node]
+		if state.zeroProven {
+			z.mayGrow = state.mayGrow
+		} else {
+			a.collecting = z
+			for j, b := range a.scan(z.node, 0).bounds {
+				if !b.term.zero() {
+					z.mayGrow |= 1 << uint(j)
+				}
 			}
 		}
-		if s.mayGrow != 0 {
-			queue = append(queue, s)
+		if z.mayGrow != 0 {
+			growing = append(growing, z)
 		}
 	}
-	a.collecting = nil
 	if a.remaining <= 0 {
 		return
 	}
-	for i := 0; i < len(queue); i++ {
-		for _, caller := range queue[i].callers {
-			if u := caller.mayGrow | queue[i].mayGrow; u != caller.mayGrow {
+	for i := 0; i < len(growing); i++ {
+		for _, caller := range growing[i].callers {
+			if u := caller.mayGrow | growing[i].mayGrow; u != caller.mayGrow {
 				caller.mayGrow = u
-				queue = append(queue, caller)
+				growing = append(growing, caller)
 			}
 		}
 	}
-	a.zeroReady = true
+	for _, z := range a.zeroQueue {
+		state := a.states[z.node]
+		state.mayGrow, state.zeroProven = z.mayGrow, true
+	}
 }
 
 type resourceValue struct {
@@ -274,11 +390,19 @@ func (a *resourceAnalysis) scan(n *effectNode, depth int) resourceCosts {
 		return a.unknown(n.fn.decl.Name.At, "analysis_limit")
 	}
 	s := resourceScan{a: a, node: n, locals: map[string]resourceValue{}, assigned: map[string]bool{}, depth: depth}
-	effectWrites(n.fn.decl.Body, s.assigned)
+	if !s.writes(n.fn.decl.Body, 0) {
+		return a.unknown(n.fn.decl.Name.At, "analysis_limit")
+	}
 	for _, p := range n.fn.decl.Params {
+		if !s.tick() {
+			return a.unknown(p.At, "analysis_limit")
+		}
 		s.locals[p.Text] = resourceValue{}
 	}
 	for _, c := range n.fn.contracts {
+		if !s.tick() {
+			return a.unknown(n.fn.decl.Name.At, "analysis_limit")
+		}
 		// Use only directly audited outer collection/scalar contracts; a
 		// nullable or more complex typed contract is intentionally unknown.
 		typ := c.typedShapeLabel(c.kind)
@@ -310,9 +434,46 @@ func (s *resourceScan) bind(name string, v resourceValue) {
 	}
 	s.locals[name] = v
 }
-func (s *resourceScan) tick() bool { s.a.remaining--; return s.a.remaining >= 0 }
+func (s *resourceScan) tick() bool {
+	if s.a.remaining <= 0 {
+		return false
+	}
+	s.a.remaining--
+	return true
+}
+
+// The assignment prepass must consume the same allowance as the main
+// traversal; incomplete mutation facts cannot justify a symbolic bound.
+func (s *resourceScan) writes(body []ast.Stmt, depth int) bool {
+	if len(body) == 0 {
+		return true
+	}
+	if depth > 64 {
+		return false
+	}
+	for _, stmt := range body {
+		if !s.tick() {
+			return false
+		}
+		if stmt.Kind == "assign" && len(stmt.Names) > 0 {
+			s.assigned[stmt.Names[0].Text] = true
+		}
+		if !s.writes(stmt.Body, depth+1) || !s.writes(stmt.Else, depth+1) {
+			return false
+		}
+		if stmt.Match != nil && (!s.writes(stmt.Match.Success.Body, depth+1) || !s.writes(stmt.Match.Failure.Body, depth+1)) {
+			return false
+		}
+		for _, arm := range stmt.Cases {
+			if !s.tick() || !s.writes(arm.Body, depth+1) {
+				return false
+			}
+		}
+	}
+	return true
+}
 func (s *resourceScan) block(body []ast.Stmt, names []token.Token, level int) resourceCosts {
-	if level > 64 {
+	if level > 64 || len(names) > s.a.remaining {
 		return s.a.unknown(s.node.fn.decl.Name.At, "analysis_limit")
 	}
 	introduced := make([]string, 0, len(names))
@@ -323,6 +484,9 @@ func (s *resourceScan) block(body []ast.Stmt, names []token.Token, level int) re
 		}
 	}
 	for _, n := range names {
+		if !s.tick() {
+			return s.a.unknown(n.At, "analysis_limit")
+		}
 		bind(n, resourceValue{})
 	}
 	total := zeroResources()
@@ -337,6 +501,9 @@ func (s *resourceScan) block(body []ast.Stmt, names []token.Token, level int) re
 			bind(stmt.Names[0], v)
 		case "letTuple":
 			for _, name := range stmt.Names {
+				if !s.tick() {
+					return total.combine("add", s.a.unknown(name.At, "analysis_limit"), r)
+				}
 				bind(name, resourceValue{})
 			}
 		case "indexAssign":
@@ -368,7 +535,14 @@ func (s *resourceScan) block(body []ast.Stmt, names []token.Token, level int) re
 		case "matchValue":
 			arms := s.block(stmt.Else, nil, level+1)
 			for _, arm := range stmt.Cases {
+				if !s.tick() {
+					arms = arms.combine("max", s.a.unknown(stmt.At, "analysis_limit"), r)
+					break
+				}
 				for _, name := range arm.Names {
+					if !s.tick() {
+						return total.combine("add", s.a.unknown(name.At, "analysis_limit"), r)
+					}
 					s.bind(name.Text, resourceValue{})
 				}
 				_, guard := s.expr(arm.Guard, 0)
@@ -402,6 +576,12 @@ func (s *resourceScan) expr(e *ast.Expr, depth int) (resourceValue, resourceCost
 	if e.Kind == "closure" {
 		return resourceValue{kind: "nonstream"}, c
 	}
+	// Every child needs at least one visit. Do not allocate scratch for
+	// a suffix the remaining allowance cannot possibly inspect.
+	if len(e.Args) > s.a.remaining {
+		s.a.remaining = 0
+		return v, s.a.unknown(e.At, "analysis_limit")
+	}
 	var localArgs [4]resourceValue
 	args := localArgs[:0]
 	if len(e.Args) <= len(localArgs) {
@@ -411,6 +591,9 @@ func (s *resourceScan) expr(e *ast.Expr, depth int) (resourceValue, resourceCost
 	}
 	reason := s.reason(e.At, "expression_limit", e.Kind)
 	for i, x := range e.Args {
+		if s.a.remaining <= 0 {
+			return v, c.combine("add", s.a.unknown(e.At, "analysis_limit"), reason)
+		}
 		av, ac := s.expr(x, depth+1)
 		args[i] = av
 		c = c.combine("add", ac, reason)
@@ -484,7 +667,7 @@ func (s *resourceScan) expr(e *ast.Expr, depth int) (resourceValue, resourceCost
 	case "call":
 		call, ok := s.a.effects.resourceCalls[e]
 		if !ok {
-			return v, c.combine("add", s.a.unknown(e.At, "unresolved_call"), reason)
+			return v, c.combine("add", s.a.unknown(e.At, "analysis_limit"), reason)
 		}
 		if call.callee.native != "" {
 			v, n := s.native(call, args[1:], e.At)
