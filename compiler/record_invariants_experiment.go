@@ -112,7 +112,7 @@ type invariantCompiler struct {
 
 func (c *invariantCompiler) compile(e *ast.Expr, depth int) (*invariantExpr, error) {
 	c.remaining--
-	if c.remaining < 0 || depth > maxInvariantDepth {
+	if c.remaining < 0 || depth >= maxInvariantDepth {
 		return nil, fmt.Errorf("invariant expression exceeds size or nesting limit")
 	}
 	if value, typ, ok := invariantScalarLiteral(e); ok {

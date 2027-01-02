@@ -137,6 +137,34 @@ func TestRecordInvariantRejectUnsupportedDeclarations(t *testing.T) {
 	}
 }
 
+func TestRecordInvariantExpressionDepthBoundary(t *testing.T) {
+	// A left-associated chain of n Boolean operands has n expression levels.
+	// Both cases are well within the independent expression-node ceiling.
+	for _, levels := range []int{64, 65} {
+		t.Run(fmt.Sprint(levels), func(t *testing.T) {
+			predicate := strings.Repeat("true && ", levels-1) + "true"
+			entry := source(t, t.TempDir(), "main.nutria", "pkg main\nrecord R {\n x: Int\n invariant bounded: "+predicate+"\n}\nfun Main(){ Println(R { x: 1 }.x) }\n")
+			ds := Check(entry, nil).Diagnostics
+			var out bytes.Buffer
+			err := Run(entry, &out)
+			if levels == 64 {
+				if len(ds) != 0 || err != nil || out.String() != "1\n" {
+					t.Fatalf("at limit: check %v, run %v, output %q", ds, err, &out)
+				}
+				return
+			}
+			if len(ds) != 1 {
+				t.Fatalf("above limit: expected one diagnostic, got %v", ds)
+			}
+			invariantDiagnostic(t, ds[0], token.InvalidRecordInvariant, "nesting limit")
+			invariantDiagnostic(t, err, token.InvalidRecordInvariant, "nesting limit")
+			if out.Len() != 0 {
+				t.Fatalf("above limit: unexpected output %q", &out)
+			}
+		})
+	}
+}
+
 func TestRecordInvariantNestedImportedAndAlias(t *testing.T) {
 	entry := recordProject(t, map[string]string{
 		"types/phase.nutria": "pkg types\nenum Phase { Pending, Failed }\nrecord State { phase: Phase, count: Int }\n",
