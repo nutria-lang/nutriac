@@ -454,3 +454,61 @@ func TestRecordInvariantDefinitionReferences(t *testing.T) {
 		}
 	}
 }
+
+// Inspection is conditional on reaching a successful construction boundary.
+// A spread base of the exact nominal record type has already been validated.
+func TestRecordInvariantUnrelatedSpreadProof(t *testing.T) {
+	const src = `pkg main
+record State { count: Int }
+record R {
+ x: Int
+ y: Int
+ state: State
+ invariant positive: x > 0
+ invariant nested: state.count > 0
+}
+fun Change(r: R) R { return R { ...r, y: 2 } }
+fun ChangeAny(r) R { return R { ...r, y: 2 } }
+fun Keep(r: R) R { return R { ...r, y: 1 } }
+fun ChangeX(r: R, n: Int) R { return R { ...r, x: n } }
+fun ChangeState(r: R, n: Int) R { return R { ...r, state: State { count: n } } }
+fun ChangeKnown(r: R) R { return R { ...r, x: 1 } }
+fun Later(r: R, n: Int) R {
+ let unchanged = R { ...r, y: 2 }
+ return R { ...unchanged, x: n }
+}
+fun Main() {
+ let r = R { x: 1, y: 1, state: State { count: 1 } }
+ Println(Change(r).y, ChangeAny(r).y, Keep(r).x, ChangeKnown(r).x)
+}
+`
+	p := source(t, t.TempDir(), "main.nutria", src)
+	r, c := InspectEffects(p)
+	if len(c.Diagnostics) != 0 {
+		t.Fatal(c.Diagnostics)
+	}
+	for _, name := range []string{"Change", "ChangeAny", "Keep", "ChangeKnown"} {
+		for _, f := range findEffect(t, r, name).Failures.Fatal.Findings {
+			if f.Code == token.RecordInvariantViolation {
+				t.Errorf("%s: spurious invariant failure %+v", name, f)
+			}
+		}
+	}
+	findFailure(t, findEffect(t, r, "ChangeAny").Failures.Fatal, token.RecordUpdateBase)
+	for _, name := range []string{"ChangeX", "ChangeState"} {
+		findFailure(t, findEffect(t, r, name).Failures.Fatal, token.RecordInvariantViolation)
+	}
+	f := findFailure(t, findEffect(t, r, "Later").Failures.Fatal, token.RecordInvariantViolation)
+	if f.Origin.Line != 18 {
+		t.Errorf("expected changed spread witness on line 18, got %+v", f)
+	}
+	var out bytes.Buffer
+	if err := Run(p, &out); err != nil || out.String() != "2 2 1 1\n" {
+		t.Fatalf("runtime %q %v", &out, err)
+	}
+	for _, call := range []string{"ChangeX(r, 0)", "ChangeState(r, 0)", "Later(r, 0)"} {
+		bad := strings.Replace(src, "Println(Change(r).y, ChangeAny(r).y, Keep(r).x, ChangeKnown(r).x)", "let _ = "+call, 1)
+		entry := source(t, t.TempDir(), "main.nutria", bad)
+		invariantDiagnostic(t, Run(entry, io.Discard), token.RecordInvariantViolation, "")
+	}
+}

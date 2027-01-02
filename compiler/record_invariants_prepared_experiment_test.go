@@ -81,3 +81,23 @@ func TestRecordInvariantPreparedSpreadWitnessOrder(t *testing.T) {
 		t.Fatalf("wrong origin %+v, runtime %+v", f, d)
 	}
 }
+
+func TestRecordInvariantPreparedUnrelatedSpreadProof(t *testing.T) {
+	const src = "pkg main\nrecord R { x: Int, y: Int, invariant positive: x > 0 }\nfun Change(r: R, n: Int) R { return R { ...r, y: n } }\nfun Make(n: Int) Int { return Change(R { x: 1, y: 1 }, n).y }\n"
+	ctx := context.Background()
+	p, err := CompileProgram(ctx, CompileOptions{Source: src, Entrypoints: []string{"Make"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range p.Descriptor().Entrypoints[0].Effects.Failures.Fatal.Findings {
+		if f.Code == token.RecordInvariantViolation {
+			t.Fatalf("spurious prepared invariant failure %+v", f)
+		}
+	}
+	for _, n := range []int64{-1, 0, 2} {
+		got, err := p.Run(ctx, ProgramRunOptions{Entry: "Make", Inputs: []any{n}})
+		if err != nil || got.Value != n {
+			t.Fatalf("%d: %v %v", n, got, err)
+		}
+	}
+}
