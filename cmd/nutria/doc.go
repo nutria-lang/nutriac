@@ -10,7 +10,7 @@ import (
 )
 
 func runDoc(args []string, stdout, stderr io.Writer) int {
-	query, format, code, done := parseReport("doc", "[PACKAGE | PACKAGE.NAME | BUILTIN]", docHelp, 0, args, stdout, stderr, nil)
+	query, format, code, done := parseReport("doc", "[PACKAGE | PACKAGE.NAME | BUILTIN]", docHelp, 0, args, stdout, stderr, nil, nil)
 	if done {
 		return code
 	}

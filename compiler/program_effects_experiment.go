@@ -163,8 +163,9 @@ type programReplayEffects struct {
 	adapters []string
 }
 
-func analyzeProgramEffects(checker *machine, pkg *module, entries map[string]*function, schema []ProgramHostModule, allowed []string, origins map[string]programReplayEffects) (map[string]EffectSummary, error) {
+func analyzeProgramEffects(checker *machine, pkg *module, entries map[string]*function, schema []ProgramHostModule, allowed []string, origins map[string]programReplayEffects, resources bool) (map[string]EffectSummary, error) {
 	a := effectAnalysis{m: checker, named: make(map[*function]*effectNode), closures: make(map[*ast.Expr]*effectNode), programEffectState: newProgramEffectState(schema), failures: newFailureDiscovery("", true)}
+	a.enableResources(resources)
 	for _, f := range pkg.funcs {
 		a.addNamed(f)
 	}
@@ -187,6 +188,13 @@ func analyzeProgramEffects(checker *machine, pkg *module, entries map[string]*fu
 	a.propagate()
 	a.propagateProgramEffects()
 	a.failures.propagate(a.nodes)
+	if ExperimentalResourcesAvailable && resources {
+		roots := make([]*function, 0, len(entries))
+		for _, fn := range entries {
+			roots = append(roots, fn)
+		}
+		a.finishResources(true, roots...)
+	}
 	allow := make(map[string]bool)
 	if allowed != nil {
 		known := make(map[string]bool)
@@ -222,6 +230,7 @@ func analyzeProgramEffects(checker *machine, pkg *module, entries map[string]*fu
 		origins[name] = origin
 		s := a.programSummary(n)
 		s.Failures = a.failures.summary(n)
+		a.resourceSummary(n, &s)
 		if allowed != nil {
 			if s.Unknown {
 				return nil, embeddedConfigError(fmt.Sprintf("entry %s has unknown effects", name))

@@ -70,6 +70,7 @@ func programBuildIdentity() ProgramBuildIdentity {
 		{"nutria_experimental_jsonpath", effectNoParallel != 0}, {"nutria_experimental_tail", tailEnabled},
 		{"nutria_experimental_typed_json", typedJSONEnabled},
 		{"nutria_experimental_record_invariants", recordInvariantsEnabled},
+		{"nutria_experimental_resources", ExperimentalResourcesAvailable},
 	} {
 		if f.enabled {
 			b.Features = append(b.Features, f.tag)
@@ -238,6 +239,7 @@ func (p *Program) Descriptor() ProgramDescriptor {
 		d.Entrypoints[i].Parameters = slices.Clone(d.Entrypoints[i].Parameters)
 		d.Entrypoints[i].Effects.Effects = slices.Clone(d.Entrypoints[i].Effects.Effects)
 		d.Entrypoints[i].Effects.Failures = cloneFailureSummary(d.Entrypoints[i].Effects.Failures)
+		d.Entrypoints[i].Effects.cloneResources()
 	}
 	d.Records = slices.Clone(d.Records)
 	for i := range d.Records {

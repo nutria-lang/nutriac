@@ -39,3 +39,5 @@ before concluding either size or runtime feasibility.
 
 [Draft PR #48 and measurements](https://github.com/nutria-lang/nutriac/pull/48),
 [ADR-0010](0010-effect-propagation.md), [ADR-0015](0015-fixed-release-size-gate.md).
+
+The later opt-in experiment is documented in [ADR 0063](0063-static-resource-discovery.md). The original draft and its historical measurements remain deferred.
