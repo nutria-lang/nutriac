@@ -73,6 +73,7 @@ They are not new language requirements or guarantees of universal speedups.
 | [0061](0061-failure-discovery.md) | Conservative categorized failure encounters and bounded witnesses | Proposed (#120) |
 | [0062](0062-record-invariants.md) | Named immutable record invariants, core prototype | Experimental (#118) |
 | [0063](0063-static-resource-discovery.md) | Opt-in symbolic logical growth and external call bounds | Experimental |
+| [0064](0064-runtime-resource-contracts.md) | Opt-in prepared-program runtime resource contracts | Experimental |
 
 ## How to maintain these records
 

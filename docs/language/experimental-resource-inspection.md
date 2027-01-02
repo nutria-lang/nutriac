@@ -145,4 +145,4 @@ effect discovery still process the whole source graph.
 Run with real capabilities, step/output/input limits and cancellation.
 Host callbacks still require independent time, memory and spending
 limits. Billed steps, allocation enforcement, output byte contracts and
-admission policy are separate follow-up experiments.
+admission policy are separate follow-up experiments. See [runtime resource accounting](experimental-resource-runtime.md) for the opt-in prepared-program enforcement prototype.

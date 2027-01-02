@@ -35,6 +35,9 @@ func cliModule() *module {
 				m.fail(at, "cli.Args takes no arguments")
 			}
 			m.charge(at, len(m.scriptArgs))
+			if ExperimentalResourceRuntimeAvailable && m.resourceActive() {
+				m.resourceGrowth(at, runtimeResourceList, len(m.scriptArgs))
+			}
 			values := make([]any, len(m.scriptArgs))
 			for i, value := range m.scriptArgs {
 				values[i] = value

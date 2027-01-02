@@ -71,6 +71,9 @@ func listModule() *module {
 			}
 			m.step(at)
 			m.requireStorable(at, args[1])
+			if ExperimentalResourceRuntimeAvailable && m.resourceActive() {
+				m.resourceGrowth(at, runtimeResourceList, 1)
+			}
 			xs.appendItem(args[1])
 			return nil
 		},
@@ -83,6 +86,9 @@ func listModule() *module {
 			xs := m.requireList(at, "list.Reverse", args[0])
 			length := xs.length()
 			m.charge(at, length)
+			if ExperimentalResourceRuntimeAvailable && m.resourceActive() {
+				m.resourceGrowth(at, runtimeResourceList, length)
+			}
 			return xs.reverseCopy()
 		},
 		"Sorted": func(m *machine, at token.Pos, args []any) any {
@@ -95,6 +101,9 @@ func listModule() *module {
 				m.fail(at, "list.Sorted comparator must be a Nutria function with two parameters")
 			}
 			m.charge(at, xs.length())
+			if ExperimentalResourceRuntimeAvailable && m.resourceActive() {
+				m.resourceGrowth(at, runtimeResourceList, xs.length())
+			}
 			items := xs.copyBoxedRange(0, xs.length())
 			xs.sorting++
 			defer func() { xs.sorting-- }()
@@ -123,6 +132,9 @@ func listModule() *module {
 				m.fail(at, "list.Slice bounds [%d, %d) out of range for length %d", start, end, xs.length())
 			}
 			m.charge(at, int(end-start))
+			if ExperimentalResourceRuntimeAvailable && m.resourceActive() {
+				m.resourceGrowth(at, runtimeResourceList, int(end-start))
+			}
 			return xs.sliceCopy(int(start), int(end))
 		},
 	}}

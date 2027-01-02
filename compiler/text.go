@@ -67,6 +67,9 @@ func textModule() *module {
 			s := m.textArgument(at, "text.Words", args)
 			out := &list{}
 			m.scanWordRuns(at, s, true, func(word string) {
+				if ExperimentalResourceRuntimeAvailable {
+					m.resourceGrowth(at, runtimeResourceList, 1)
+				}
 				out.boxed = append(out.boxed, word)
 			})
 			return out
@@ -379,6 +382,9 @@ func (m *machine) splitText(at token.Pos, args []any) any {
 		fail("result exceeds 16,384 fields")
 	}
 	m.charge(at, fields)
+	if ExperimentalResourceRuntimeAvailable && m.resourceActive() {
+		m.resourceGrowth(at, runtimeResourceList, fields)
+	}
 	items := make([]any, fields)
 	for i := 0; i+1 < fields; i++ {
 		offset := strings.Index(s, sep)

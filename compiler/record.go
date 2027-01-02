@@ -354,6 +354,9 @@ func (m *machine) member(f *frame, e *ast.Expr, base any, calling bool) (any, *r
 			return fn, nil
 		}
 		if fn, ok := v.native[e.Text]; ok {
+			if ExperimentalResourceRuntimeAvailable && m.resourceActive() {
+				fn = m.resourceModuleValue(v, e.Text, fn)
+			}
 			switch v.callModes[e.Text] {
 			case nativeLine:
 				return lineBuiltin(fn), nil

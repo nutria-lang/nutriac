@@ -97,7 +97,7 @@ callable targets, and unsupported native growth can leave useful bounds
 unknown. A report cannot authorize execution or substitute for runtime
 enforcement. Defer billed-step/output-byte models, host-policy preflight,
 runtime accounting/limits and positive-growth recursion proofs to
-independently evaluated work.
+independently evaluated work. See [ADR 0064](0064-runtime-resource-contracts.md) for the separate runtime prototype.
 
 ## Evidence
 

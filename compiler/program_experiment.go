@@ -381,6 +381,9 @@ func programNeverInvoke(context.Context, []any) HostResult {
 
 func programSlotNative(path, name string) builtin {
 	return func(m *machine, at token.Pos, values []any) any {
+		if ExperimentalResourceRuntimeAvailable && m.resourceActive() {
+			m.resourceHostAttempt(at, path, name)
+		}
 		if m.embedded != nil && m.embedded.host != nil {
 			if pkg := m.embedded.host.modules[path]; pkg != nil {
 				if adapter := pkg.native[name]; adapter != nil {
@@ -463,10 +466,10 @@ func programValidateBindingKeys[T any](values map[string]T, slots map[string]pro
 // Already performed host effects or writes are not rolled back by a later
 // failure (including output conversion). Run never implicitly retries.
 func (p *Program) Run(ctx context.Context, opts ProgramRunOptions) (ProgramResult, error) {
-	return p.run(ctx, opts, nil)
+	return p.run(ctx, opts, nil, nil)
 }
 
-func (p *Program) run(ctx context.Context, opts ProgramRunOptions, replay *programReplaySession) (result ProgramResult, err error) {
+func (p *Program) run(ctx context.Context, opts ProgramRunOptions, replay *programReplaySession, meter *runtimeResourceMeter) (result ProgramResult, err error) {
 	if ctx == nil {
 		return result, embeddedConfigError("a context is required")
 	}
@@ -518,6 +521,9 @@ func (p *Program) run(ctx context.Context, opts ProgramRunOptions, replay *progr
 	m := machine{out: opts.Stdout, scriptArgs: append([]string(nil), opts.Args...), network: policy, clock: opts.Clock,
 		embedded: &embeddedRun{ctx: ctx, done: ctx.Done(), read: opts.ReadFS, create: opts.CreateFS, host: host},
 		closures: p.closures, knownCalls: p.knownCalls, recordLiterals: p.recordLiterals, enumValues: p.enumValues, hasEnums: p.hasEnums}
+	if ExperimentalResourceRuntimeAvailable {
+		m.setResourceMeter(meter)
+	}
 	if opts.MaxSteps != 0 {
 		m.stepBudgetDelta = opts.MaxSteps - DefaultRunSteps
 	}
