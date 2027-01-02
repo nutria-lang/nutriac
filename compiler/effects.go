@@ -493,11 +493,20 @@ func (s *effectScanner) expr(root *ast.Expr, borrowed bool) {
 		s.escape(root)
 	}
 	pending := []*ast.Expr{root}
+	var deferredInvariants []*ast.Expr
 	for len(pending) > 0 {
 		i := len(pending) - 1
 		e := pending[i]
 		pending = pending[:i]
 		if e == nil {
+			continue
+		}
+		if recordInvariantsEnabled && len(deferredInvariants) > 0 && deferredInvariants[len(deferredInvariants)-1] == e {
+			// Construction checks invariants only after the base and fields
+			// have been evaluated. Retain the first possible witness in
+			// that order, without recursive traversal or duplicate effects.
+			deferredInvariants = deferredInvariants[:len(deferredInvariants)-1]
+			s.a.failures.record(s.n, failureFatal, "contract", token.RecordInvariantViolation, e.At, "record_invariant")
 			continue
 		}
 		var borrowFirst bool
@@ -572,7 +581,8 @@ func (s *effectScanner) expr(root *ast.Expr, borrowed bool) {
 				classified := false
 				if kind != nil {
 					if recordInvariantsEnabled && kind.invariantFailurePossible(s.n.fn, e, s.a.m.enumValues) {
-						d.record(s.n, failureFatal, "contract", token.RecordInvariantViolation, e.At, "record_invariant")
+						deferredInvariants = append(deferredInvariants, e)
+						pending = append(pending, e)
 						classified = true
 					}
 					for _, field := range kind.fields {

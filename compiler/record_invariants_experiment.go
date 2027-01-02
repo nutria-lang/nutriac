@@ -25,9 +25,10 @@ const (
 // Plans belong to their nominal record declaration. They are immutable once
 // linking finishes, including in a shared prepared program.
 type recordInvariantState struct {
-	invariantDecls   []ast.RecordInvariant
-	invariantImports map[string]*module
-	invariants       []recordInvariant
+	invariantDecls            []ast.RecordInvariant
+	invariantImports          map[string]*module
+	invariantAmbiguousImports map[string]bool
+	invariants                []recordInvariant
 }
 
 type recordInvariant struct {
@@ -55,12 +56,13 @@ type invariantExpr struct {
 	literal     any
 }
 
-func (r *recordType) captureInvariants(decl ast.Record, imports map[string]*module) {
+func (r *recordType) captureInvariants(decl ast.Record, imports map[string]*module, ambiguousImports map[string]bool) {
 	if len(decl.Invariants) == 0 {
 		return
 	}
 	r.invariantDecls = decl.Invariants
 	r.invariantImports = imports
+	r.invariantAmbiguousImports = ambiguousImports
 }
 
 func (r *recordType) hasInvariants() bool {
@@ -77,6 +79,9 @@ func (m *machine) finalizeRecordInvariants(pkg *module, files []*ast.Program) {
 				continue
 			}
 			c := invariantCompiler{record: r, remaining: maxInvariantNodes}
+			if m.check != nil {
+				c.query = m.check.definition
+			}
 			names := make(map[string]bool, len(r.invariantDecls))
 			for _, clause := range r.invariantDecls {
 				if m.diagnosticLimitReached() {
@@ -101,6 +106,7 @@ func (m *machine) finalizeRecordInvariants(pkg *module, files []*ast.Program) {
 				r.invariants = append(r.invariants, recordInvariant{name: name, predicate: plan})
 			}
 			r.invariantImports = nil
+			r.invariantAmbiguousImports = nil
 		}
 	}
 }
@@ -108,6 +114,7 @@ func (m *machine) finalizeRecordInvariants(pkg *module, files []*ast.Program) {
 type invariantCompiler struct {
 	record    *recordType
 	remaining int
+	query     *definitionQuery
 }
 
 func (c *invariantCompiler) compile(e *ast.Expr, depth int) (*invariantExpr, error) {
@@ -206,19 +213,33 @@ func invariantScalarLiteral(e *ast.Expr) (any, invariantType, bool) {
 
 func (c *invariantCompiler) compilePath(e *ast.Expr) (*invariantExpr, error) {
 	var names []string
+	var positions []token.Pos
+	query := c.query
+	if query != nil && (c.record.pkg.partial || c.record.pkg.ambiguous[c.record.name.Text]) {
+		query = nil
+	}
 	for e.Kind == "member" && len(e.Args) == 1 {
 		if len(names) >= maxInvariantPath-1 {
 			return nil, fmt.Errorf("invariant field path exceeds nesting limit")
 		}
 		names = append(names, e.Text)
+		if query != nil {
+			positions = append(positions, e.At)
+		}
 		e = e.Args[0]
 	}
 	if e.Kind != "identifier" {
 		return nil, fmt.Errorf("invariants may only access fields and qualified enum literals")
 	}
 	names = append(names, e.Text)
+	if query != nil {
+		positions = append(positions, e.At)
+	}
 	for i, j := 0, len(names)-1; i < j; i, j = i+1, j-1 {
 		names[i], names[j] = names[j], names[i]
+		if query != nil {
+			positions[i], positions[j] = positions[j], positions[i]
+		}
 	}
 	c.remaining -= len(names) - 1
 	if c.remaining < 0 {
@@ -241,6 +262,12 @@ func (c *invariantCompiler) compilePath(e *ast.Expr) (*invariantExpr, error) {
 		}
 		if kind != nil {
 			if value := kind.variants[names[len(names)-1]]; value != nil {
+				if query != nil && !kind.pkg.partial && !kind.pkg.ambiguous[kind.name.Text] &&
+					(len(names) != 3 || !r.invariantAmbiguousImports[names[0]]) {
+					i := len(names) - 2
+					query.link(positions[i], names[i], kind.name.At, nil)
+					query.link(positions[i+1], names[i+1], value.name.At, nil)
+				}
 				return &invariantExpr{typ: invariantType{enum: kind}, op: "literal", literal: value}, nil
 			}
 		}
@@ -251,6 +278,14 @@ func (c *invariantCompiler) compilePath(e *ast.Expr) (*invariantExpr, error) {
 		slot, ok := r.slots[name]
 		if !ok {
 			return nil, fmt.Errorf("unknown invariant field %s.%s", r.updateLabel(), name)
+		}
+		if query != nil {
+			if recordEditorMemberKnown(r, name) {
+				query.link(positions[i], name, r.fields[slot].Name.At, nil)
+			} else {
+				// An ambiguous receiver cannot prove any later member.
+				query = nil
+			}
 		}
 		path = append(path, invariantField{record: r, slot: slot})
 		if i < len(names)-1 {

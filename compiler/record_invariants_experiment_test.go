@@ -386,3 +386,71 @@ func TestRecordInvariantReviewEnumWitness(t *testing.T) {
 	findFailure(t, r.Entry.Failures.Fatal, token.RecordInvariantViolation)
 	invariantDiagnostic(t, Run(p, io.Discard), token.RecordInvariantViolation, "Job.ready")
 }
+
+func TestRecordInvariantSpreadWitnessOrder(t *testing.T) {
+	for _, tc := range []struct{ name, body string }{
+		{"base", "let _ = R {\n ...R { x: n, y: 1 },\n y: 2\n }"},
+		{"field", "let _ = R { x: n, y: R { x: n, y: 1 }.y }"},
+		{"valid base", "let _ = R { ...R { x: 1, y: 1 }, x: n }"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			src := "pkg main\nrecord R { x: Int, y: Int, invariant positive: x > 0 }\nfun Build(n: Int) {\n " + tc.body + "\n}\nfun Main(){ Build(0) }\n"
+			p := source(t, t.TempDir(), "main.nutria", src)
+			r, c := InspectEffects(p)
+			if len(c.Diagnostics) != 0 {
+				t.Fatal(c.Diagnostics)
+			}
+			f := findFailure(t, r.Entry.Failures.Fatal, token.RecordInvariantViolation)
+			d := invariantDiagnostic(t, Run(p, io.Discard), token.RecordInvariantViolation, "R.positive")
+			if f.Origin.Line != d.At.Line || f.Origin.Column != d.At.Column {
+				t.Fatalf("wrong origin %+v, runtime %+v", f, d)
+			}
+		})
+	}
+}
+
+func TestRecordInvariantDefinitionReferences(t *testing.T) {
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	const dep = "pkg models\nenum Phase { Ready, Done }\nrecord State { count: Int, phase: Phase }\n"
+	const main = "pkg main\nimport models as m\nenum Local { Yes, No }\nrecord Job {\n state: m.State\n local: Local\n invariant positive: state.count > 0\n invariant ready: state.phase == m.Phase.Ready\n invariant yes: local == Local.Yes\n}\nfun Main(){}\n"
+	entry := source(t, root, "main.nutria", main)
+	models := source(t, root, "models/models.nutria", dep)
+	for _, tc := range []struct{ line, name, target, file, body string }{
+		{"positive:", "state", "state: m.State", entry, main},
+		{"positive:", "count", "record State", models, dep},
+		{"ready:", "phase", "record State", models, dep},
+		{"ready:", "Phase", "enum Phase", models, dep},
+		{"ready:", "Ready", "enum Phase", models, dep},
+		{"yes:", "local", "local: Local", entry, main},
+		{"yes:", "Local", "enum Local", entry, main},
+		{"yes:", "Yes", "enum Local", entry, main},
+	} {
+		t.Run(tc.line+tc.name, func(t *testing.T) {
+			at := occurrence(t, main, tc.line, tc.name)
+			want := occurrence(t, tc.body, tc.target, tc.name)
+			got := FindDefinition(entry, nil, entry, at)
+			span := token.WordSpan(token.Pos{File: tc.file, Line: int(want.Line), Column: int(want.Column)}, tc.name)
+			if got == nil || got.File != tc.file || got.Range != span {
+				t.Fatalf("definition = %+v, want %s %v", got, tc.file, span)
+			}
+		})
+	}
+	// Never navigate through an ambiguous import or to duplicate declarations.
+	for _, overlay := range []map[string]string{
+		{entry: strings.Replace(main, "import models as m", "import models as m\nimport models as m", 1)},
+		{models: dep + "enum Phase { Ready }\n"},
+	} {
+		body := main
+		if text, ok := overlay[entry]; ok {
+			body = text
+		}
+		for _, name := range []string{"Phase", "Ready"} {
+			if got := FindDefinition(entry, overlay, entry, occurrence(t, body, "ready:", name)); got != nil {
+				t.Fatalf("ambiguous %s resolved: %+v", name, got)
+			}
+		}
+	}
+}

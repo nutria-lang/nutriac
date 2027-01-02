@@ -452,7 +452,7 @@ func (m *machine) linkRecordContracts(pkg *module, decls []ast.Record, imports m
 			continue
 		}
 		if recordInvariantsEnabled {
-			kind.captureInvariants(decl, imports)
+			kind.captureInvariants(decl, imports, ambiguousImports)
 		}
 		for slot, field := range kind.fields {
 			name := field.Contract.Text

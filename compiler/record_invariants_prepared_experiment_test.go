@@ -67,3 +67,17 @@ func TestRecordInvariantReviewPreparedEnumWitness(t *testing.T) {
 		t.Fatalf("wrong origin %+v, runtime %+v", f, diag)
 	}
 }
+
+func TestRecordInvariantPreparedSpreadWitnessOrder(t *testing.T) {
+	const src = "pkg main\nrecord R { x: Int, y: Int, invariant positive: x > 0 }\nfun Make(n: Int) Int {\n let _ = R {\n ...R { x: n, y: 1 },\n y: 2\n }\n return 1\n}\n"
+	p, err := CompileProgram(context.Background(), CompileOptions{Source: src, Entrypoints: []string{"Make"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := findFailure(t, p.Descriptor().Entrypoints[0].Effects.Failures.Fatal, token.RecordInvariantViolation)
+	_, err = p.Run(context.Background(), ProgramRunOptions{Entry: "Make", Inputs: []any{int64(0)}})
+	d := invariantDiagnostic(t, err, token.RecordInvariantViolation, "R.positive")
+	if f.Origin.Line != 5 || f.Origin.Line != d.At.Line || f.Origin.Column != d.At.Column {
+		t.Fatalf("wrong origin %+v, runtime %+v", f, d)
+	}
+}
