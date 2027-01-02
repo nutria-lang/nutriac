@@ -5,8 +5,9 @@ package main
 import (
 	"encoding/json"
 	"fmt"
-	"github.com/nutria-lang/nutriac/compiler"
 	"io"
+
+	"github.com/nutria-lang/nutriac/compiler"
 )
 
 const resourceInspectHelp = "  --resources              Include experimental static resource bounds\n"
@@ -36,4 +37,27 @@ func printResourceSummary(out io.Writer, s compiler.EffectSummary) {
 			fmt.Fprintln(out, "    additional operation identities unknown")
 		}
 	}
+}
+
+// Stop forwarding writes after the first error (including a short write
+// without an error). A later successful write cannot hide lost output.
+type resourceTextWriter struct {
+	out    io.Writer
+	failed bool
+}
+
+func (w *resourceTextWriter) Write(p []byte) (int, error) {
+	if w.failed {
+		return 0, io.ErrClosedPipe
+	}
+	n, err := w.out.Write(p)
+	if err == nil && n != len(p) {
+		err = io.ErrShortWrite
+	}
+	w.failed = err != nil
+	return n, err
+}
+func trackResourceTextOutput(out io.Writer) (io.Writer, *bool) {
+	w := &resourceTextWriter{out: out}
+	return w, &w.failed
 }

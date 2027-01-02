@@ -43,8 +43,14 @@ func TestResourceInspectionPreparedOracle(t *testing.T) {
 	}
 	before, _ := json.Marshal(p.Descriptor())
 	// All pointers, expression children and slices must be detached.
-	*b.Expression.Args[0].Value = 999
-	*d.Entrypoints[0].Effects.Resources.DictEntries.Upper = 999
+	if !mutateResourceTestLeaf(b.Expression) {
+		t.Fatal("expected a mutable numeric expression leaf", b)
+	}
+	if upper := d.Entrypoints[0].Effects.Resources.DictEntries.Upper; upper != nil {
+		*upper = 999
+	} else {
+		t.Fatal("expected a constant Dict bound")
+	}
 	after, _ := json.Marshal(p.Descriptor())
 	if !bytes.Equal(before, after) {
 		t.Fatal("descriptor aliased")
@@ -296,8 +302,60 @@ func TestResourceInspectionPreparedLegacyFailureOrder(t *testing.T) {
 			}
 			got.Resources = nil
 			if !reflect.DeepEqual(got, want) {
-				t.Fatalf("prior descriptor changed, recoverable counts %d/%d", len(got.Failures.Recoverable.Findings), len(want.Failures.Recoverable.Findings))
+				t.Fatalf("prior descriptor changed, recoverable counts %d/%d", resourceRecoverableCount(got.Failures), resourceRecoverableCount(want.Failures))
 			}
 		})
+	}
+}
+
+// Prefer a constant leaf but don't depend on commutative operand order.
+// If the expression normalizes to only length leaves, mutate a slot instead.
+func mutateResourceTestLeaf(e *ResourceExpression) bool {
+	var leaves []*ResourceExpression
+	var visit func(*ResourceExpression)
+	visit = func(x *ResourceExpression) {
+		if x == nil {
+			return
+		}
+		if x.Op == "constant" && x.Value != nil || x.Op == "entry_length" && x.Parameter != nil {
+			leaves = append(leaves, x)
+		}
+		for _, child := range x.Args {
+			visit(child)
+		}
+	}
+	visit(e)
+	for _, leaf := range leaves {
+		if leaf.Op == "constant" {
+			*leaf.Value = 999
+			return true
+		}
+	}
+	for _, leaf := range leaves {
+		if leaf.Op == "entry_length" {
+			*leaf.Parameter = 999
+			return true
+		}
+	}
+	return false
+}
+func TestResourceInspectionDetachmentMutationOrder(t *testing.T) {
+	for _, constantFirst := range []bool{false, true} {
+		value := uint64(2)
+		slot := 0
+		c := &ResourceExpression{Op: "constant", Value: &value}
+		l := &ResourceExpression{Op: "entry_length", Parameter: &slot}
+		args := []*ResourceExpression{l, c}
+		if constantFirst {
+			args[0], args[1] = args[1], args[0]
+		}
+		e := &ResourceExpression{Op: "multiply", Args: args}
+		if !mutateResourceTestLeaf(e) || value != 999 || slot != 0 {
+			t.Fatal(value, slot)
+		}
+	}
+	slot := 0
+	if !mutateResourceTestLeaf(&ResourceExpression{Op: "entry_length", Parameter: &slot}) || slot != 999 || mutateResourceTestLeaf(nil) {
+		t.Fatal(slot)
 	}
 }
