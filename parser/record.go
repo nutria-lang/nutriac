@@ -12,6 +12,9 @@ func isRecordIntroducer(t token.Token) bool {
 func (p *parser) recordDecl() ast.Record {
 	out := ast.Record{Name: p.need(token.Identifier)}
 	p.need("{")
+	if recordInvariantSyntax {
+		return p.invariantRecordDecl(out)
+	}
 	p.markLast(RecordBrace)
 	p.nl()
 	for !p.eat("}") {

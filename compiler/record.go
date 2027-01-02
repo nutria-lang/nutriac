@@ -11,6 +11,7 @@ import (
 // Each resolved declaration has its own identity, even across packages
 // that happen to declare identically named and shaped records.
 type recordType struct {
+	recordInvariantState
 	typedJSONRecordState
 	pkg             *module
 	name            token.Token
@@ -309,6 +310,9 @@ func (m *machine) constructRecord(f *frame, e *ast.Expr) *recordValue {
 	if typedJSONEnabled && (source != nil || plan.needsRecheck()) {
 		m.typedJSONUpdateFields(out, e.At)
 	}
+	if recordInvariantsEnabled {
+		m.enforceRecordInvariants(out, e)
+	}
 	return out
 }
 
@@ -446,6 +450,9 @@ func (m *machine) linkRecordContracts(pkg *module, decls []ast.Record, imports m
 		kind := pkg.records[decl.Name.Text]
 		if kind == nil || kind.name.At != decl.Name.At {
 			continue
+		}
+		if recordInvariantsEnabled {
+			kind.captureInvariants(decl, imports, ambiguousImports)
 		}
 		for slot, field := range kind.fields {
 			name := field.Contract.Text

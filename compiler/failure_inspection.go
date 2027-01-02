@@ -371,6 +371,9 @@ var fatalFailureGroups = [...]failureCategoryGroup{
 }
 
 func fatalFailureCategory(code string) string {
+	if recordInvariantsEnabled && code == token.RecordInvariantViolation {
+		return "contract"
+	}
 	return failureCategory(fatalFailureGroups[:], code)
 }
 

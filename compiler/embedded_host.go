@@ -463,6 +463,9 @@ func (t *hostType) convert(v any, intoGuest bool, b *hostBudget, depth int) (any
 			return nil, false
 		}
 		if intoGuest {
+			if recordInvariantsEnabled && r.hasInvariants() {
+				return nil, false
+			}
 			rec, ok := v.(map[string]any)
 			if !ok || len(rec) != len(t.fields) {
 				return nil, false

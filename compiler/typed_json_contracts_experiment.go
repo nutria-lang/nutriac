@@ -264,6 +264,9 @@ func validateTypedJSONShape(root *typedJSONShape, closed bool) error {
 		}
 		if s.record != nil {
 			r := s.record
+			if closed && recordInvariantsEnabled && r.hasInvariants() {
+				return fmt.Errorf("typed JSON boundary does not yet support invariants on %s", r.updateLabel())
+			}
 			if active[r] {
 				return fmt.Errorf("recursive typed contract through %s is not supported", r.name.Text)
 			}
@@ -437,4 +440,55 @@ func (m *machine) checkTypedJSONRecordFieldLiteral(r *recordType, slot int, valu
 		return
 	}
 	m.checkTypedJSONLiteral(value, s, proof, token.ContractMismatch, r.name.Text+"."+r.fields[slot].Name.Text)
+}
+
+// Prepared boundaries need a reachability check over the distinct linked
+// declarations, not JSON schema expansion. A shared DAG can describe an
+// ordinary, previously valid Go boundary even when its expanded JSON schema
+// would exceed the schema node limit. Memoize across all named entries.
+type invariantBoundaryGraph struct {
+	records map[*recordType]bool
+	shapes  map[*typedJSONShape]bool
+}
+
+func (g *invariantBoundaryGraph) check(c typedJSONContractState, bare *recordType) error {
+	var pending []*typedJSONShape
+	if bare != nil && !g.records[bare] {
+		pending = append(pending, &typedJSONShape{record: bare})
+	}
+	if c.shape != nil && !g.shapes[c.shape] {
+		pending = append(pending, c.shape)
+	}
+	if len(pending) == 0 {
+		return nil
+	}
+	if g.records == nil {
+		g.records = make(map[*recordType]bool)
+		g.shapes = make(map[*typedJSONShape]bool)
+	}
+	for len(pending) != 0 {
+		i := len(pending) - 1
+		s := pending[i]
+		pending = pending[:i]
+		if s == nil || g.shapes[s] {
+			continue
+		}
+		g.shapes[s] = true
+		if r := s.record; r != nil {
+			if g.records[r] {
+				continue
+			}
+			g.records[r] = true
+			if r.hasInvariants() {
+				return fmt.Errorf("named entry boundary does not yet support invariants on %s", r.updateLabel())
+			}
+			// Reverse push preserves declaration order for the witness.
+			for slot := len(r.fields) - 1; slot >= 0; slot-- {
+				pending = append(pending, typedJSONFieldShape(r, slot))
+			}
+		} else if s.elem != nil {
+			pending = append(pending, s.elem)
+		}
+	}
+	return nil
 }

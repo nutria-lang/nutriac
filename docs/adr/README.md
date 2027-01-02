@@ -71,6 +71,7 @@ They are not new language requirements or guarantees of universal speedups.
 | [0059](0059-complete-native-contract-coverage.md) | Complete native contracts across all build profiles | Proposed (#117) |
 | [0060](0060-prepared-program-replay.md) | Process-local deterministic prepared-program replay | Experimental (#122) |
 | [0061](0061-failure-discovery.md) | Conservative categorized failure encounters and bounded witnesses | Proposed (#120) |
+| [0062](0062-record-invariants.md) | Named immutable record invariants, core prototype | Experimental (#118) |
 
 ## How to maintain these records
 

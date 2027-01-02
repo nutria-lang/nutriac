@@ -41,6 +41,7 @@ remaining ones. Do not parse message wording to classify an error. The JSON omit
 | N2010 | Invalid capabilities file, incompatible capability options, or a file read grant that names a directory (CLI exit status 2) |
 | N2011 | Invalid or oversized exhaustive property domain or product |
 | N2012 | Cannot resolve an imported package |
+| N2013 | Invalid experimental record invariant declaration or expression |
 | N3001 | Argument contract mismatch |
 | N3002 | Index out of bounds |
 | N3008 | Invalid random-number call or system entropy unavailable |
@@ -69,6 +70,7 @@ remaining ones. Do not parse message wording to classify an error. The JSON omit
 | N3042 | Experimental JSON document byte, token or nesting limit exceeded |
 | N3043 | Experimental typed JSON data does not match its target contract |
 | N3044 | Unsupported or unresolved experimental typed JSON contract/profile |
+| N3045 | Failed named experimental record invariant at construction (including a provably invalid literal) |
 | N4001 | Program reported failure with `cli.Fail` |
 | N5002 | An HTTP call has no fixture for that exact URL in the current test |
 | N5003 | Required property input did not reach a test assertion |
