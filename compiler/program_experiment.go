@@ -32,18 +32,6 @@ type ProgramHostModule struct {
 
 type HostCallback = func(context.Context, []any) HostResult
 
-// CompileOptions contains only source and declarations, never run authority.
-type CompileOptions struct {
-	Source      string
-	HostModules []ProgramHostModule
-	// No entries defaults to Main; explicit named-only sources need no Main.
-	Entrypoints []string
-	// Nil is unrestricted; an empty non-nil allowlist permits pure entries.
-	AllowedEffects []string
-	// InspectResources requests experimental static resource metadata, not a budget or grant.
-	InspectResources bool
-}
-
 // ProgramRunOptions supplies one independent invocation. No source may be
 // substituted. A registered but unbound or ungranted host slot denies when
 // called; extra binding/grant keys are invalid configuration.
@@ -114,9 +102,6 @@ func CompileProgram(ctx context.Context, opts CompileOptions) (_ *Program, err e
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	if opts.InspectResources && !ExperimentalResourcesAvailable {
-		return nil, embeddedConfigError("resource inspection is not enabled in this build")
-	}
 	names, err := programEntryNames(opts.Entrypoints)
 	if err != nil {
 		return nil, err
@@ -184,7 +169,7 @@ func CompileProgram(ctx context.Context, opts CompileOptions) (_ *Program, err e
 		return nil, err
 	}
 	origins := make(map[string]programReplayEffects, len(checkedEntries))
-	effects, err := analyzeProgramEffects(&checker, checkedPkg, checkedEntries, schema, allowed, origins, opts.InspectResources)
+	effects, err := analyzeProgramEffects(&checker, checkedPkg, checkedEntries, schema, allowed, origins, opts.inspectResources())
 	if len(state.diagnostics) > 0 {
 		return nil, finishCheckResult(&checker, state).Diagnostics[0]
 	}

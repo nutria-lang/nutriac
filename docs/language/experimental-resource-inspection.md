@@ -23,7 +23,10 @@ existing nine-field EffectSummary layout; only the resource-tagged build
 adds the experimental field.
 With the independent prepared-program flag enabled as well, Go callers can
 choose `compiler.CompileOptions{Source: source, InspectResources: true}`
-(and any supported entrypoint allowlist). Read the resources under each
+(and any supported entrypoint allowlist). With only the prepared-program
+tag, CompileOptions retains its original four fields; specifying
+InspectResources is a Go compilation error, not a silently ignored option.
+Read the resources under each
 entry's `effects` descriptor. An ordinary or disabled build must not
 silently treat a missing resource section as zero.
 

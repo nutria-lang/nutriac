@@ -47,7 +47,8 @@ for the schema and examples.
   `inspect --resources` and `inspect --resources --entry-only` project the
   same entry summary; ordinary inspection omits it.
   `CompileOptions.InspectResources` requests the entry projection and
-  rejects the option if the experiment is disabled. Descriptor snapshots
+  is exposed only in resource-tagged builds; prepared-only builds preserve
+  the four-field public Go struct and reject the field at compile time. Descriptor snapshots
   are detached; build identity includes the experimental tag.
 - Compose nonnegative constant/entry-length terms by sum, maximum and
   multiplication, substituting entry facts only when sound. Checked
