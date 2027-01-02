@@ -9,9 +9,13 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/nutria-lang/nutriac/ast"
+	"github.com/nutria-lang/nutriac/token"
 )
 
 func resourceFixture(t *testing.T, body string) (string, EffectReport) {
@@ -485,4 +489,209 @@ fun Main(){Println(Len(list.ParallelFilter([`+strings.TrimSuffix(strings.Repeat(
 	wantResource(t, r.Entry.Resources.ListElements, 4*n)
 	wantResource(t, r.Entry.Resources.DictEntries, 0)
 	wantResource(t, r.Entry.Resources.ExternalCalls, 1)
+}
+
+// Use real source at the published limits. The synthetic work/zero tests
+// below run on every backend; skip these large parser fixtures on WASM.
+func TestResourceInspectionUnrelatedAdmissionLimits(t *testing.T) {
+	if runtime.GOARCH == "wasm" {
+		t.Skip("large source stress fixture; bounded scanner witnesses run on WASM")
+	}
+	const entry = "fun Helper(){Println(1)}\nfun Main(){Helper()}\n"
+	var noisy strings.Builder
+	for i := 0; i < resourceNodeLimit; i++ {
+		fmt.Fprintf(&noisy, "fun U%d(){}\n", i)
+	}
+	nodes := noisy.String()
+	noisy.Reset()
+	for i := 0; i < resourceCallLimit/1024+1; i++ {
+		fmt.Fprintf(&noisy, "fun U%d(){%s}\n", i, strings.Repeat("Println(0);", 1024))
+	}
+	calls := noisy.String()
+	for _, tc := range []struct{ name, prefix string }{{"nodes", nodes}, {"calls", calls}} {
+		t.Run(tc.name, func(t *testing.T) {
+			file := source(t, t.TempDir(), "main.nutria", "pkg main\n"+tc.prefix+entry)
+			r, c := InspectResourceEffects(file, true)
+			if len(c.Diagnostics) != 0 {
+				t.Fatal(c.Diagnostics)
+			}
+			wantResource(t, r.Entry.Resources.ExternalCalls, 1)
+			wantResource(t, r.Entry.Resources.ListElements, 0)
+			if len(r.Entry.Resources.Operations) != 1 || r.Entry.Resources.Operations[0].Operation != "core.Println" {
+				t.Fatal(r.Entry.Resources)
+			}
+			plain, c := InspectEntryEffects(file)
+			if len(c.Diagnostics) != 0 {
+				t.Fatal(c.Diagnostics)
+			}
+			r.Entry.Resources = nil
+			if !reflect.DeepEqual(r, plain) {
+				t.Fatal("resource discovery changed legacy report")
+			}
+			// Full projection must not change the selected entry.
+			full, c := InspectResourceEffects(file, false)
+			if len(c.Diagnostics) != 0 {
+				t.Fatal(c.Diagnostics)
+			}
+			wantResource(t, full.Entry.Resources.ExternalCalls, 1)
+			wantResource(t, full.Entry.Resources.ListElements, 0)
+		})
+	}
+}
+
+func TestResourceInspectionReachableNodeLimit(t *testing.T) {
+	if runtime.GOARCH == "wasm" {
+		t.Skip("large source stress fixture")
+	}
+	var src, body strings.Builder
+	src.WriteString("pkg main\n")
+	for i := 0; i < resourceNodeLimit; i++ {
+		fmt.Fprintf(&src, "fun U%d(){}\n", i)
+		fmt.Fprintf(&body, "U%d();", i)
+	}
+	fmt.Fprintf(&src, "fun Main(){%s}\n", body.String())
+	file := source(t, t.TempDir(), "main.nutria", src.String())
+	r, c := InspectResourceEffects(file, true)
+	if len(c.Diagnostics) != 0 {
+		t.Fatal(c.Diagnostics)
+	}
+	wantUnknownResource(t, r.Entry.Resources.ExternalCalls)
+	invalid := source(t, t.TempDir(), "main.nutria", "pkg main\nfun Unreachable(){missing()}\nfun Main(){}")
+	_, c = InspectResourceEffects(invalid, true)
+	if len(c.Diagnostics) == 0 {
+		t.Fatal("unreachable invalid source escaped checking")
+	}
+}
+
+func TestResourceInspectionZeroProofReachability(t *testing.T) {
+	// Construct a minimal resolved graph with an unrelated body exceeding
+	// the proof allowance. A reachable growing recursive helper is a
+	// positive control, not confused with a scalar-only cycle.
+	at := token.Pos{File: "main.nutria", Line: 1, Column: 1}
+	n := func(name string, body []ast.Stmt) *effectNode {
+		return &effectNode{fn: &function{decl: ast.Function{Name: token.Token{Text: name, At: at}, Body: body}}}
+	}
+	call := func() *ast.Expr {
+		return &ast.Expr{Kind: "call", At: at, Args: []*ast.Expr{{Kind: "identifier", Text: "A", At: at}}}
+	}
+	self := call()
+	pure := n("Pure", []ast.Stmt{{Kind: "expr", At: at, Value: self}})
+	growCall := call()
+	grow := n("Grow", []ast.Stmt{{Kind: "expr", At: at, Value: growCall}, {Kind: "expr", At: at, Value: &ast.Expr{Kind: "list", At: at, Args: []*ast.Expr{{Kind: "integer", Text: "1", At: at}}}}})
+	wide := n("Unused", make([]ast.Stmt, 101))
+	fx := &effectAnalysis{failures: newFailureDiscovery("", false), nodes: []*effectNode{wide, pure, grow}}
+	fx.resourceCalls = map[*ast.Expr]resourceCall{self: {callee: effectValue{target: pure}}, growCall: {callee: effectValue{target: grow}}}
+	a := &resourceAnalysis{effects: fx, states: map[*effectNode]*resourceState{wide: {}, pure: {}, grow: {}}, remaining: 100, zeroRemaining: 100}
+	for _, node := range []*effectNode{pure, grow} {
+		r := a.analyze(node, 0, at).report()
+		if node == pure {
+			wantResource(t, r.ListElements, 0)
+		} else {
+			wantUnknownResource(t, r.ListElements)
+		}
+		wantResource(t, r.DictEntries, 0)
+		wantResource(t, r.SetMembers, 0)
+		wantResource(t, r.ExternalCalls, 0)
+	}
+	if a.states[wide].zeroProven || a.zeroRemaining <= 0 {
+		t.Fatal("unrelated node consumed zero proof work")
+	}
+	// Exhausting the proof on a genuinely reachable wide body must never
+	// be interpreted as zero.
+	a.proveZero(wide)
+	if a.states[wide].zeroProven || a.zeroRemaining != 0 {
+		t.Fatal("partial zero proof was accepted")
+	}
+}
+func TestResourceInspectionWorkCutoffs(t *testing.T) {
+	at := token.Pos{File: "main.nutria", Line: 1, Column: 1}
+	fx := &effectAnalysis{failures: newFailureDiscovery("", false)}
+	a := &resourceAnalysis{effects: fx, remaining: 4}
+	s := &resourceScan{a: a, assigned: map[string]bool{}}
+	// A wide expression with one nested child consuming the allowance
+	// stops before the next child; no post-cutoff suffix merge.
+	deep := &ast.Expr{Kind: "list", At: at, Args: []*ast.Expr{{Kind: "integer", Text: "1", At: at}, {Kind: "integer", Text: "2", At: at}}}
+	e := &ast.Expr{Kind: "list", At: at, Args: []*ast.Expr{deep, {Kind: "integer", Text: "3", At: at}}}
+	_, c := s.expr(e, 0)
+	wantUnknownResource(t, c.report().ListElements)
+	if a.remaining != 0 {
+		t.Fatal(a.remaining)
+	}
+	// No scratch proportional to an impossible width; nil nodes are not
+	// dereferenced on the unvisited suffix.
+	a.remaining = 5
+	_, c = s.expr(&ast.Expr{Kind: "list", At: at, Args: make([]*ast.Expr, 10000)}, 0)
+	wantUnknownResource(t, c.report().ListElements)
+	if a.remaining != 0 {
+		t.Fatal(a.remaining)
+	}
+	// The assignment prepass must not scan unvisited statements or trust
+	// partial facts.
+	a.remaining = 2
+	body := []ast.Stmt{{Kind: "assign", Names: []token.Token{{Text: "first"}}}, {Kind: "assign", Names: []token.Token{{Text: "second"}}}, {Kind: "assign", Names: []token.Token{{Text: "suffix"}}}}
+	if s.writes(body, 0) || s.assigned["suffix"] || a.remaining != 0 {
+		t.Fatal(s.assigned, a.remaining)
+	}
+}
+
+func TestResourceInspectionTryLinesStream(t *testing.T) {
+	for _, tc := range []struct {
+		name, body string
+		exists     bool
+		yields     int
+	}{
+		{"normal", "first\nsecond\nlast", true, 3},
+		{"empty", "", true, 0},
+		{"invalid", "first\n\xff\nnever", true, 2},
+		{"missing", "", false, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			file, r := resourceFixture(t, `pkg main
+import io/text
+fun Main(){for line := text.TryLines("input.txt"){Println(1)}}`)
+			if tc.exists {
+				if err := os.WriteFile(filepath.Join(filepath.Dir(file), "input.txt"), []byte(tc.body), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			var out bytes.Buffer
+			if err := Run(file, &out); err != nil || out.String() != strings.Repeat("1\n", tc.yields) {
+				t.Fatal(err, out.String())
+			}
+			res := r.Entry.Resources
+			wantResource(t, res.ListElements, 0)
+			wantResource(t, res.DictEntries, 0)
+			wantResource(t, res.SetMembers, 0)
+			wantResource(t, res.ExternalCalls, textStreamLimit+2)
+			if !res.OperationsComplete || len(res.Operations) != 2 {
+				t.Fatal(res)
+			}
+			wantResource(t, res.Operations[0].Bound, textStreamLimit+1)
+			wantResource(t, res.Operations[1].Bound, 1)
+		})
+	}
+}
+
+func BenchmarkResourceInspectionWideLiteral(b *testing.B) {
+	path := filepath.Join(b.TempDir(), "main.nutria")
+	if err := os.WriteFile(path, []byte("pkg main\nfun Main(){let _ = ["+strings.Repeat("0,", 280000)+"0]}\n"), 0600); err != nil {
+		b.Fatal(err)
+	}
+	for _, mode := range []struct {
+		name    string
+		inspect func(string) (EffectReport, CheckResult)
+	}{
+		{"ordinary", InspectEntryEffects},
+		{"resources", func(p string) (EffectReport, CheckResult) { return InspectResourceEffects(p, true) }},
+	} {
+		b.Run(mode.name, func(b *testing.B) {
+			b.ReportAllocs()
+			for i := 0; i < b.N; i++ {
+				_, c := mode.inspect(path)
+				if len(c.Diagnostics) != 0 {
+					b.Fatal(c.Diagnostics)
+				}
+			}
+		})
+	}
 }

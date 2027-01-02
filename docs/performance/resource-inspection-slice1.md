@@ -130,3 +130,32 @@ Accelerated, 10.2% cap:
 | linux-arm64 | 3107323 | 3418509 | +10.01% | 3424269 | PASS |
 
 All eight local gates pass against the frozen baselines. Darwin arm64 regular has 167 compressed bytes of headroom; recheck exact signed-head artifacts before a PR.
+
+### Review follow-up: wide-literal work cutoff
+
+The review found that a 280,001-element List literal allocated scratch
+for every argument and kept merging unknown suffixes after exhausting the
+100,000-visit work allowance. Reserve no argument storage when the remaining
+visits cannot cover even its immediate children, and stop at the first
+exhausted sibling. The assignment-discovery prepass is metered too.
+Matched `BenchmarkResourceInspectionWideLiteral`, Apple M1, Go 1.27.4,
+`-benchtime=1x -count=3`, medians; original signed PR head fa4e374
+versus the review fix (same script and tagged compiler):
+
+| Version / projection | Cumulative B/op | Allocations/op |
+|---|---:|---:|
+| Original ordinary | 334,819,840 | 1,680,302 |
+| Original resources | 435,306,264 | 3,040,349 |
+| Fixed ordinary | 334,825,048 | 1,680,306 |
+| Fixed resources | 334,821,984 | 1,680,328 |
+
+Resource inspection now has approximately the same allocation cost as
+ordinary inspection on this deliberately over-limit workload, rather than
+allocating another 100 MB. These are cumulative allocations, not retained
+memory. The result remains explicitly unknown; the change does not weaken
+any limit. Three single-iteration timings were variable; no latency claim
+is made. The reproduction command is:
+
+```sh
+go test -tags 'nutria_experimental_resources nutria_experimental_prepared_program' ./compiler -run '^$' -bench '^BenchmarkResourceInspectionWideLiteral$' -benchtime=1x -count=3
+```

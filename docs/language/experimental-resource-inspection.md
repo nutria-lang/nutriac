@@ -14,6 +14,11 @@ go build -tags nutria_experimental_resources -o nutria ./cmd/nutria
 
 Both forms validate the entire source graph without running it. Entry-only
 projects the Main transitive summary; ordinary `inspect` is unchanged.
+Selected roots and resolved callees receive resource-analysis capacity first;
+recursive zero proofs visit their reachable calls only. The ordinary checker
+still validates unrelated declarations. Regular Go builds preserve the
+existing nine-field EffectSummary layout; only the resource-tagged build
+adds the experimental field.
 With the independent prepared-program flag enabled as well, Go callers can
 choose `compiler.CompileOptions{Source: source, InspectResources: true}`
 (and any supported entrypoint allowlist). Read the resources under each
@@ -76,7 +81,9 @@ appends); external calls have upper bound 1, associated with
   reached in guest code count as attempts. Each logical call counts once
   independently of internal requests, bytes, retries or underlying syscalls.
   A stream creation is counted at its guest call; iterating the stream does
-  not constitute a second guest call. Native consuming operations such as
+  not constitute a second guest call. Both text.Lines and text.TryLines
+  have a bounded traversal; TryLines yields Results directly, including
+  at most one terminal recoverable error. Native consuming operations such as
   WordCounts are counted when explicitly invoked. No actual I/O-operation
   count is promised.
 - `operations`: sorted canonical operation keys and respective bounds,

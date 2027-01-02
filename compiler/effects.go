@@ -22,19 +22,6 @@ type EffectReport struct {
 	EntryOnly            bool                         `json:"entry_only,omitempty"`
 }
 
-type EffectSummary struct {
-	resourceSummaryField
-	Package  string          `json:"package"`
-	Name     string          `json:"name"`
-	File     string          `json:"file"`
-	Line     int             `json:"line"`
-	Effects  []string        `json:"effects"`
-	Unknown  bool            `json:"unknown"`
-	MayFail  bool            `json:"may_fail"`
-	Pure     bool            `json:"pure"`
-	Failures *FailureSummary `json:"failures,omitempty"`
-}
-
 type effectSet jpEffectSet
 
 const (
@@ -120,9 +107,10 @@ func inspectEffectsWithResources(filename string, entryOnly, resources bool) (Ef
 		return x.Column < y.Column
 	})
 	namedCount := len(a.nodes)
-	for i := 0; i < namedCount; i++ {
-		node := a.nodes[i]
-		a.scan(node, nil)
+	if !ExperimentalResourcesAvailable || !a.scanResourceRoots(namedCount, entryOnly, entry) {
+		for i := 0; i < namedCount; i++ {
+			a.scan(a.nodes[i], nil)
+		}
 	}
 	a.propagate()
 	a.failures.propagate(a.nodes)
@@ -268,6 +256,9 @@ func effectWrites(body []ast.Stmt, assigned map[string]bool) {
 	}
 }
 func (a *effectAnalysis) scan(n *effectNode, captured map[string]effectValue) {
+	if ExperimentalResourcesAvailable {
+		a.resourceScanStart(n)
+	}
 	s := effectScanner{a: a, n: n, locals: make(map[string]effectValue), assigned: make(map[string]bool)}
 	effectWrites(n.fn.decl.Body, s.assigned)
 	// Captured values are scalar snapshots, never callable or record proofs.
@@ -533,7 +524,7 @@ func (s *effectScanner) expr(root *ast.Expr, borrowed bool) {
 		case "call":
 			s.n.effects |= effectFailure
 			c := s.value(e.Args[0], 0)
-			if ExperimentalResourcesAvailable && s.a.resourceCaptureEnabled() {
+			if ExperimentalResourcesAvailable && s.a.resourceCaptureEnabled(s.n) {
 				var callback effectValue
 				if len(e.Args) == 3 && (c.native == "list.Sorted" || (parallelExperimentEnabled && isParallelTransform(c.native))) {
 					callback = s.value(e.Args[2], 0)
