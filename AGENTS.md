@@ -23,10 +23,3 @@ Use existing constructs first. Identify tradeoffs, alternatives, and unanswered 
 
 Record the reasoning and evidence before committing to permanent behavior. If the answers reveal a simpler solution or insufficient benefit, narrow, defer, or reject the proposal.
 
-## Project positioning
-
-Use the following canonical wording in public-facing project descriptions and
-taglines. Preserve it verbatim unless the maintainer explicitly changes it.
-
-- **Description:** Nutria is a small programming language for building automation whose behavior can be understood, tested and controlled, whether written by humans or AI agents.
-- **Tagline:** Build tools you can reason about.
