@@ -210,7 +210,20 @@ func TestFailureInspectionNativeCatalogProjection(t *testing.T) {
 				_, _, contract.Failures.argumentRule, _, _ = docExportLine(section, path, ex.Name, "(")
 			}
 			key := alias + "." + ex.Name
-			if got := d.contract(key); !reflect.DeepEqual(got, contract.Failures) {
+			got := d.contract(key)
+			if recordInvariantsEnabled && typedJSONEnabled && path == "enc/json" && (ex.Name == "Decode" || ex.Name == "Encode") {
+				// Native documentation describes all outcomes possible on
+				// the installed build. The discovery cache retains the
+				// unconditional contract; its target-aware walker adds
+				// N3045 only to a strict decode of an invariant-bearing
+				// target. Compare the installed projection without
+				// mutating the immutable cache.
+				projected := *got
+				projected.FatalCodes = append(append([]string(nil), got.FatalCodes...), token.RecordInvariantViolation)
+				projected.FatalCategories = append(append([]string(nil), got.FatalCategories...), "contract")
+				got = &projected
+			}
+			if !reflect.DeepEqual(got, contract.Failures) {
 				t.Fatalf("%s projected %+v want %+v", key, got, contract.Failures)
 			}
 		}
