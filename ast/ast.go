@@ -34,11 +34,6 @@ type Enum struct {
 	Name     token.Token
 	Variants []token.Token
 }
-type Record struct {
-	RecordInvariantState
-	Name   token.Token
-	Fields []Field
-}
 type Field struct {
 	Name, Contract token.Token
 }

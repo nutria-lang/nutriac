@@ -4,7 +4,9 @@ package ast
 
 import "github.com/nutria-lang/nutriac/token"
 
-type RecordInvariantState struct {
+type Record struct {
+	Name       token.Token
+	Fields     []Field
 	Invariants []RecordInvariant
 }
 

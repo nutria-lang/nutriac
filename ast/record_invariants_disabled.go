@@ -2,5 +2,10 @@
 
 package ast
 
-// Empty in ordinary builds; placed before the existing record fields.
-type RecordInvariantState struct{}
+import "github.com/nutria-lang/nutriac/token"
+
+// Preserve the ordinary AST API and exact field layout.
+type Record struct {
+	Name   token.Token
+	Fields []Field
+}
